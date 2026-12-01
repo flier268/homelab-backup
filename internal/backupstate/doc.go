@@ -1,11 +1,13 @@
-// Package backupstate will replace homelab_backup/backup_state.py, BackupState
-// from homelab_backup/types.py (unless a types package is added).
+// Package backupstate replaces homelab_backup/backup_state.py: the
+// per-service state files under state_root and the scheduling decisions
+// made from them (due_status, success_age_threshold, success_staleness).
 //
-// Per-service backup state JSON, including the last_snapshot_fingerprint /
-// last_snapshot_context shims. config is allowed for the GlobalConfig type
-// (Python: types.py).
+// State documents are types.BackupState maps decoded with security.ReadJSON,
+// so numbers stay json.Number and survive load, modify and save unchanged.
+// The file format is shared with the Python implementation: key names,
+// value types and ISO-8601 timestamps with an offset. The retired
+// last_snapshot_fingerprint and last_snapshot_context keys are dropped on
+// load.
 //
-// Not ported yet; this file fixes the package boundary only.
-//
-// Allowed internal imports: config, errs, manifest, runner, schedule, security, shlex, stdio.
+// Allowed internal imports: errs, manifest, schedule, security, types.
 package backupstate
