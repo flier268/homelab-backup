@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 
@@ -39,9 +40,10 @@ func LoadYAML(path string, protected bool) (any, error) {
 		if err != nil {
 			return nil, errs.FromOS(err)
 		}
-		if text, err = errs.DecodeUTF8(data); err != nil {
-			return nil, err
+		if !utf8.Valid(data) {
+			return nil, errs.Value("%s is not valid UTF-8", path)
 		}
+		text = string(data)
 	}
 	return ParseYAML(text)
 }
@@ -160,17 +162,16 @@ func convert(n *yaml.Node, depth int) (any, error) {
 
 func convertMapping(n *yaml.Node, depth int) (any, error) {
 	out := map[string]any{}
-	// PyYAML puts merged entries before the node's own pairs, and among
-	// several merged mappings the earlier one wins. Apply merges last to
-	// first, then the explicit pairs.
+	// PyYAML puts merged entries before the node's own pairs; a later "<<"
+	// key overrides an earlier one, and within a list of merged mappings
+	// the earlier mapping wins. Explicit pairs come last.
 	var merges []*yaml.Node
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.Tag == "!!merge" {
 			merges = append(merges, n.Content[i+1])
 		}
 	}
-	for i := len(merges) - 1; i >= 0; i-- {
-		src := merges[i]
+	for _, src := range merges {
 		for src.Kind == yaml.AliasNode {
 			src = src.Alias
 		}
@@ -233,6 +234,10 @@ func convertKey(k *yaml.Node) (string, error) {
 	}
 	if s, ok := v.(string); ok {
 		return s, nil
+	}
+	if k.Style&yaml.TaggedStyle != 0 {
+		// "!!null version: 1" is the key None in PyYAML, never "version".
+		return "", fmt.Errorf("line %d: a tagged non-string key is not supported", k.Line)
 	}
 	return k.Value, nil
 }

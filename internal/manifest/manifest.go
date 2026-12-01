@@ -3,6 +3,7 @@ package manifest
 import (
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -57,7 +58,7 @@ func ServiceLabel(m types.ServiceManifest) string {
 	if !ok {
 		name = service
 	}
-	if name == service {
+	if reflect.DeepEqual(name, service) {
 		return str(service)
 	}
 	return str(name) + " [" + str(service) + "]"
@@ -122,7 +123,7 @@ func loadDiscovered(root, path string) (types.ServiceManifest, error) {
 	if _, err := ValidateServiceRelativeDirectory(rel, path+" parent directory"); err != nil {
 		return nil, err
 	}
-	if _, err := security.ValidateControlDirectory(dir, security.ControlDirectoryOptions{}); err != nil {
+	if _, err := security.ValidateControlDirectory(dir, false); err != nil {
 		return nil, err
 	}
 	v, err := config.LoadYAML(path, true)
@@ -159,7 +160,7 @@ type scanError struct {
 func manifestScan(c types.GlobalConfig) (*scan, error) {
 	s := &scan{byService: map[string][]types.ServiceManifest{}}
 	root, _ := c["services_root"].(string)
-	root, err := security.ValidateControlDirectory(root, security.ControlDirectoryOptions{})
+	root, err := security.ValidateControlDirectory(root, false)
 	if err != nil {
 		return nil, err
 	}

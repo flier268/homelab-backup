@@ -84,7 +84,7 @@ func load() (types.GlobalConfig, error) {
 	case err == nil:
 	case errs.Is(err, errs.FileNotFoundError):
 		return nil, errs.Die("missing " + CFG)
-	case errs.Is(err, errs.OSError) || errs.Is(err, errs.UnicodeError) || errs.Is(err, errs.ValueError) || errs.Is(err, YAMLError):
+	case errs.Is(err, errs.OSError) || errs.Is(err, errs.ValueError) || errs.Is(err, YAMLError):
 		return nil, errs.Die(errs.FormatRemediable("cannot securely read "+CFG, err))
 	default:
 		return nil, err

@@ -174,7 +174,7 @@ func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 	}
 	if env == "" {
 		env = "/dev/null"
-	} else if env, err = security.ValidateControlFile(env, security.ValidateControlFileOptions{}); err != nil {
+	} else if env, err = security.ValidateControlFile(env); err != nil {
 		return nil, err
 	}
 	cmd = append(cmd, "--env-file", env)
@@ -183,7 +183,7 @@ func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 		return nil, err
 	}
 	for _, f := range files {
-		if f, err = security.ValidateControlFile(f, security.ValidateControlFileOptions{}); err != nil {
+		if f, err = security.ValidateControlFile(f); err != nil {
 			return nil, err
 		}
 		cmd = append(cmd, "-f", f)

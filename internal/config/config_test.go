@@ -3,9 +3,10 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"github.com/flier268/homelab-backup/internal/types"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,8 +109,11 @@ func decodeTagged(raw json.RawMessage) any {
 	walk = func(v any) any {
 		switch x := v.(type) {
 		case json.Number:
-			n, _ := x.Int64()
-			return int(n)
+			if n, err := x.Int64(); err == nil {
+				return int(n)
+			}
+			f, _ := x.Float64()
+			return f
 		case []any:
 			for i := range x {
 				x[i] = walk(x[i])
@@ -131,8 +135,10 @@ func decodeTagged(raw json.RawMessage) any {
 func prefixes(lines []string) []string {
 	var out []string
 	for _, l := range lines {
-		if i := strings.Index(l, ":"); i > 0 {
-			out = append(out, l[:i])
+		for _, p := range []string{"WARNING", "ERROR"} {
+			if strings.HasPrefix(l, p+": ") {
+				out = append(out, p)
+			}
 		}
 	}
 	return out
@@ -217,19 +223,17 @@ func TestConfigFixtures(t *testing.T) {
 				t.Fatalf("accept=%v, want %v (err %v)", err == nil, c.Expected.OK, err)
 			}
 			wantLines := prefixes(c.Expected.Stderr)
-			if gotLines := prefixes(strings.Split(strings.TrimSpace(errOut.String()), "\n")); err == nil && fmt.Sprint(gotLines) != fmt.Sprint(wantLines) && len(wantLines)+len(gotLines) > 0 {
+			if gotLines := prefixes(strings.Split(strings.TrimSpace(errOut.String()), "\n")); !reflect.DeepEqual(gotLines, wantLines) {
 				t.Errorf("stderr prefixes %v, want %v", gotLines, wantLines)
 			}
 			if err != nil {
 				return
 			}
 			var want any = decodeTagged(c.Expected.Result)
-			if name == "cfg" {
-				// The result is a GlobalConfig; compare as a plain map.
-				b, _ := json.Marshal(got)
-				got = decodeTagged(b)
+			if c, ok := got.(types.GlobalConfig); ok {
+				got = map[string]any(c)
 			}
-			if fmt.Sprint(got) != fmt.Sprint(want) {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("result %v, want %v", got, want)
 			}
 		})
