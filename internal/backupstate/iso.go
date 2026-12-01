@@ -34,19 +34,19 @@ func ParseISO(value any) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	offset := 0
+	var offset time.Duration
 	if tz := rest[i:]; tz != "Z" {
-		th, tm, ts, _, ok := parseClock(tz[1:])
+		th, tm, ts, tmicro, ok := parseClock(tz[1:])
 		if !ok {
 			return time.Time{}, false
 		}
-		offset = th*3600 + tm*60 + ts
+		offset = time.Duration(th*3600+tm*60+ts)*time.Second + time.Duration(tmicro)*time.Microsecond
 		if tz[0] == '-' {
 			offset = -offset
 		}
 	}
 	y, mo, d := date.Date()
-	return time.Date(y, mo, d, h, m, sec, micro*1000, time.FixedZone("", offset)).UTC(), true
+	return time.Date(y, mo, d, h, m, sec, micro*1000, time.UTC).Add(-offset), true
 }
 
 // digits takes exactly n ASCII digits from the front of s.
