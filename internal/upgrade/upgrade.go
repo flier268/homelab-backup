@@ -119,8 +119,9 @@ func extract(archivePath, destination, rootName string) (string, error) {
 // Upgrade ports upgrade.upgrade.
 func Upgrade() error {
 	err := upgrade()
-	// except (OSError, tarfile.TarError) as err:
-	if err != nil && (errs.Is(err, errs.OSError) || errs.Is(err, TarError)) {
+	// Network, file, archive and installer-start failures are reported as
+	// upgrade failures; UpgradeErrors already carry their own message.
+	if err != nil && !errs.Is(err, UpgradeError) {
 		return upgradeError("upgrade failed: %w", err)
 	}
 	return err

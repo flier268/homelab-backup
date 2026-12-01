@@ -1,9 +1,10 @@
-// Package alerting will replace homelab_backup/alerting.py.
+// Package alerting replaces homelab_backup/alerting.py: optional, stateless
+// healthchecks pings.
 //
-// Healthchecks pings. notification_url reads the global config mapping; see
-// the types proposal in docs/go-port/NOTES.md.
+// The ping URL is a secret, so it is read from the private control file
+// named by alert.notify_url_file and never printed. Notify sends one POST
+// (a success ping, or a /fail ping with a text body); delivery problems are
+// WARNING lines on stderr, never errors.
 //
-// Not ported yet; this file fixes the package boundary only.
-//
-// Allowed internal imports: errs, runner, security, shlex, stdio.
+// Allowed internal imports: errs, security, stdio, types.
 package alerting

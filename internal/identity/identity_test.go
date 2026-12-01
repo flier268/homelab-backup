@@ -47,17 +47,6 @@ func TestValidateIdentityFieldName(t *testing.T) {
 	}
 }
 
-func TestValidateIdentityIntLimit(t *testing.T) {
-	// CPython raises its own ValueError once a numeric part has more than
-	// 4300 digits, before the range comparison.
-	_, err := ValidateIdentity(strings.Repeat("1", 4301)+":1", "user")
-	want := "Exceeds the limit (4300 digits) for integer string conversion: " +
-		"value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"
-	if err == nil || err.Error() != want || !errs.Is(err, errs.ValueError) {
-		t.Fatalf("got %v", err)
-	}
-}
-
 // Ports BeforeActionTests.test_numeric_uid_gid_does_not_require_passwd_entry.
 func TestNumericUIDGIDDoesNotRequirePasswdEntry(t *testing.T) {
 	record, err := AccountFor("12345:23456")

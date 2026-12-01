@@ -18,9 +18,6 @@ const MaxID = 1<<32 - 2
 // FixedPATH is the PATH of fixed_environment.
 const FixedPATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// pyIntMaxStrDigits is CPython's default int-from-string digit limit.
-const pyIntMaxStrDigits = 4300
-
 // Test seams, one per Python mock.patch target.
 var (
 	geteuid    = os.Geteuid
@@ -82,46 +79,23 @@ func userName(value string) bool {
 	return true
 }
 
-// parseID ports int(item) followed by the "<= MAX_ID" test. inRange is false
-// for values above MAX_ID. Like CPython, converting more than 4300 digits
-// raises ValueError instead.
-func parseID(digits string) (id uint32, inRange bool, err error) {
-	if len(digits) > pyIntMaxStrDigits {
-		return 0, false, errs.Value(
-			"Exceeds the limit (%d digits) for integer string conversion: "+
-				"value has %d digits; use sys.set_int_max_str_digits() to increase the limit",
-			pyIntMaxStrDigits, len(digits))
-	}
-	trimmed := strings.TrimLeft(digits, "0")
-	if len(trimmed) > 10 {
-		return 0, false, nil
-	}
-	if trimmed == "" {
-		return 0, true, nil
-	}
-	n, perr := strconv.ParseUint(trimmed, 10, 64)
-	if perr != nil || n > MaxID {
-		return 0, false, nil
-	}
-	return uint32(n), true, nil
-}
-
-// numericIdentity returns numeric=false when value is not of the UID:GID
-// shape. A numeric value above MAX_ID is reported as inRange=false.
-func numericIdentity(value string) (uid, gid uint32, numeric, inRange bool, err error) {
+// numericIdentity parses [0-9]+:[0-9]+. numeric is false for any other
+// shape; inRange is false when either id exceeds MaxID.
+func numericIdentity(value string) (uid, gid uint32, numeric, inRange bool) {
 	uidText, gidText, numeric := splitNumeric(value)
 	if !numeric {
-		return 0, 0, false, false, nil
+		return 0, 0, false, false
 	}
-	uid, uidOK, err := parseID(uidText)
-	if err != nil {
-		return 0, 0, true, false, err
+	parse := func(digits string) (uint32, bool) {
+		n, err := strconv.ParseUint(strings.TrimLeft(digits, "0")+"0", 10, 64)
+		if err != nil || n/10 > MaxID {
+			return 0, false
+		}
+		return uint32(n / 10), true
 	}
-	gid, gidOK, err := parseID(gidText)
-	if err != nil {
-		return 0, 0, true, false, err
-	}
-	return uid, gid, true, uidOK && gidOK, nil
+	uid, uidOK := parse(uidText)
+	gid, gidOK := parse(gidText)
+	return uid, gid, true, uidOK && gidOK
 }
 
 // ValidateIdentity ports validate_identity. It returns value when it is a
@@ -132,10 +106,7 @@ func ValidateIdentity(value any, field string) (string, error) {
 	if !isString {
 		return "", invalidIdentity(field)
 	}
-	_, _, numeric, inRange, err := numericIdentity(text)
-	if err != nil {
-		return "", err
-	}
+	_, _, numeric, inRange := numericIdentity(text)
 	if numeric {
 		if inRange {
 			return text, nil
@@ -154,10 +125,7 @@ func AccountFor(value any) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
-	uid, gid, numeric, _, err := numericIdentity(text)
-	if err != nil {
-		return Account{}, err
-	}
+	uid, gid, numeric, _ := numericIdentity(text)
 	if numeric {
 		return Account{Name: text, UID: uid, GID: gid, Home: "/"}, nil
 	}

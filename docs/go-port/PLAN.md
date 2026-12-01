@@ -140,6 +140,12 @@ Decisions taken after Phase 0a (see `NOTES.md` for the reasoning):
   private `_path` / `_dir` entries) and its error messages are part of the
   contract, so raw maps are the most direct port. Do not introduce structs
   for these three during the port.
+- JSON documents that Go loads, modifies and saves (state files, the Btrfs
+  journal) must be decoded with `security.ReadJSON` (numbers stay
+  `json.Number`) or into typed structs, never with a plain decode into
+  `map[string]any`: the Python side requires some fields to be integers,
+  and float64 loses precision above 2**53. Write with
+  `security.AtomicWriteJSON`.
 - `internal/lock`: `GlobalLock`, `global_lock_holder` and the retry
   constants from `common.py`. May import `security`.
 - `internal/restic`: `restic_env` and `clear_stale_restic_locks` from
