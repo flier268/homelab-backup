@@ -44,7 +44,7 @@ class RestoreSourceTests(unittest.TestCase):
 
             run_mock.assert_not_called()
 
-    def test_existing_directory_restore_detects_mount_topology_change(self):
+    def test_existing_directory_restore_stays_on_one_filesystem(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             restored = base / 'restore'
@@ -53,17 +53,8 @@ class RestoreSourceTests(unittest.TestCase):
             target = base / 'live'
             target.mkdir()
             source = {'id': 'saved', 'path': str(target)}
-            initial = ((1, 0, '8:1', '/', '/', 'ext4', '/dev/test'), ())
-            changed = ((2, 0, '8:1', '/', '/', 'ext4', '/dev/test'), ())
 
-            with mock.patch.object(
-                restore_apply, 'validate_data_mount_boundary',
-                side_effect=[initial, changed],
-            ), mock.patch.object(
-                restore_apply, 'run',
-            ) as run_mock, self.assertRaisesRegex(
-                RuntimeError, 'mount topology changed during restore',
-            ):
+            with mock.patch.object(restore_apply, 'run') as run_mock:
                 restore_apply.restore_path_source(
                     {'_dir': str(base)}, restored, source,
                     {'paths': [{

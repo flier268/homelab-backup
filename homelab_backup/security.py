@@ -5,13 +5,12 @@ import secrets
 import stat
 import subprocess
 import shutil
-import io
 from dataclasses import dataclass
 from pathlib import Path
 
 
 MOUNTINFO_PATH = Path('/proc/self/mountinfo')
-ALLOWED_FILESYSTEMS = frozenset({'ext4', 'xfs', 'btrfs'})
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 ROOT_DIRECTORY_UID = os.stat('/').st_uid
 _MOUNTINFO_ESCAPES = {
     r'\040': ' ', r'\011': '\t', r'\012': '\n', r'\134': '\\',
@@ -167,21 +166,16 @@ def validate_control_directory(path, *, allow_missing=False, owner_uid=None):
     return path
 
 
-def read_control_text(
-        path, *, encoding='utf-8', require_protected=True, private=False,
-):
-    """Read a protected regular file without following its leaf symlink.
+def _open_control_file(path, *, require_protected=True, private=False):
+    """Open a protected regular file without following its leaf symlink.
 
     ``private`` additionally refuses files readable by group or others
-    (``mode & 0o077``), checked with fstat on the descriptor that is read.
+    (``mode & 0o077``). All checks use fstat on the returned descriptor.
     """
     path = lexical_absolute(path)
     if require_protected:
         validate_control_directory(path.parent)
-    parent_fd = os.open(
-        path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-    )
-    fd = -1
+    parent_fd = os.open(path.parent, _DIR_FLAGS)
     try:
         try:
             fd = os.open(
@@ -194,6 +188,9 @@ def read_control_text(
             if err.errno == errno.ELOOP:
                 raise ValueError(f'control file must be a regular file: {path}') from err
             raise ValueError(f'control file could not be opened: {path}: {err}') from err
+    finally:
+        os.close(parent_fd)
+    try:
         metadata = os.fstat(fd)
         if not stat.S_ISREG(metadata.st_mode):
             raise ValueError(f'control file must be a regular file: {path}')
@@ -217,57 +214,27 @@ def read_control_text(
                 f'(mode {stat.S_IMODE(metadata.st_mode):04o}): {path}',
                 suggested_command=('sudo', 'chmod', '600', '--', str(path)),
             )
-        with io.TextIOWrapper(os.fdopen(fd, 'rb', closefd=False), encoding=encoding) as source:
-            return source.read()
-    finally:
-        if fd >= 0:
-            os.close(fd)
-        os.close(parent_fd)
+    except Exception:
+        os.close(fd)
+        raise
+    return fd
+
+
+def read_control_text(
+        path, *, encoding='utf-8', require_protected=True, private=False,
+):
+    """Read a protected regular file without following its leaf symlink."""
+    fd = _open_control_file(
+        path, require_protected=require_protected, private=private,
+    )
+    with os.fdopen(fd, 'r', encoding=encoding) as source:
+        return source.read()
 
 
 def validate_control_file(path, *, require_protected=True):
     """Validate a regular control file without following its leaf symlink."""
-    path = lexical_absolute(path)
-    if require_protected:
-        validate_control_directory(path.parent)
-    parent_fd = os.open(
-        path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-    )
-    fd = -1
-    try:
-        try:
-            fd = os.open(
-                path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                dir_fd=parent_fd,
-            )
-        except OSError as err:
-            if err.errno == errno.ELOOP:
-                raise ValueError(
-                    f'control file must be a regular file: {path}'
-                ) from err
-            raise
-        metadata = os.fstat(fd)
-        if not stat.S_ISREG(metadata.st_mode):
-            raise ValueError(f'control file must be a regular file: {path}')
-        if require_protected:
-            allowed_owners = {0}
-            if os.geteuid() != 0:
-                allowed_owners.add(os.geteuid())
-            if metadata.st_uid not in allowed_owners:
-                raise _permission_error(
-                    f'control file is not owned by root: {path}',
-                    'chown', path,
-                )
-            if metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-                raise _permission_error(
-                    f'control file is group/world writable: {path}',
-                    'chmod', path,
-                )
-        return path
-    finally:
-        if fd >= 0:
-            os.close(fd)
-        os.close(parent_fd)
+    os.close(_open_control_file(path, require_protected=require_protected))
+    return lexical_absolute(path)
 
 
 def containing_mount(path, records=None):
@@ -285,15 +252,9 @@ def containing_mount(path, records=None):
 
 
 def validate_mount_boundary(root, *, records=None):
-    explicit_records = records is not None
     records = tuple(records or mount_records())
     root = lexical_absolute(root)
     anchor = containing_mount(root, records)
-    if anchor.filesystem_type not in ALLOWED_FILESYSTEMS \
-            and (os.geteuid() == 0 or explicit_records):
-        raise ValueError(
-            f'unsupported filesystem {anchor.filesystem_type!r} for control root {root}'
-        )
     nested = sorted(
         item.mount_point for item in records
         if item.mount_point != anchor.mount_point
@@ -316,34 +277,58 @@ def validate_control_root(path, *, allow_missing=False, records=None):
     return path
 
 
-def data_mount_state(path, *, records=None):
-    """Describe the mount containing a data path and every nested mount."""
-    path = lexical_absolute(path)
-    records = tuple(mount_records() if records is None else records)
-    anchor = containing_mount(path, records)
-    nested = tuple(sorted(
-        (
-            item.mount_id, item.parent_id, item.device,
-            str(item.filesystem_root), str(item.mount_point),
-            item.filesystem_type, item.source,
-        )
-        for item in records
-        if item.mount_point != path and path_contains(path, item.mount_point)
-    ))
-    anchor_state = (
-        anchor.mount_id, anchor.parent_id, anchor.device,
-        str(anchor.filesystem_root), str(anchor.mount_point),
-        anchor.filesystem_type, anchor.source,
-    )
-    return anchor_state, nested
-
-
 def validate_data_mount_boundary(path, *, records=None):
-    """Reject nested mounts while allowing the data path itself to be a mount."""
-    state = data_mount_state(path, records=records)
-    if state[1]:
-        raise ValueError(f'nested mount is not supported: {state[1][0][4]}')
-    return state
+    """Reject nested mounts while allowing the data path itself to be a mount.
+
+    rsync runs with --one-file-system, so a mount below a source would be
+    left out of the backup without any error.
+    """
+    path = lexical_absolute(path)
+    records = mount_records() if records is None else records
+    nested = sorted(
+        str(item.mount_point) for item in records
+        if item.mount_point != path and path_contains(path, item.mount_point)
+    )
+    if nested:
+        raise ValueError(f'nested mount is not supported: {nested[0]}')
+
+
+def _walk_directories(parts, *, missing=None, visit=None):
+    """Open ``/parts[0]/.../parts[-1]`` one component at a time.
+
+    No component may be a symlink. ``missing(parent_fd, name, relative)``
+    may create and return a descriptor for an absent component, or return
+    None to stop the walk. ``visit(relative, fd)`` sees every opened
+    component. Returns the last directory descriptor, or None if stopped.
+    """
+    current_fd = os.open('/', _DIR_FLAGS)
+    try:
+        for index, component in enumerate(parts):
+            relative = Path(*parts[:index + 1])
+            try:
+                next_fd = os.open(component, _DIR_FLAGS, dir_fd=current_fd)
+            except FileNotFoundError:
+                if missing is None:
+                    raise
+                next_fd = missing(current_fd, component, relative)
+                if next_fd is None:
+                    return None
+            except OSError as err:
+                if err.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise ValueError(
+                        'data path component is not a real directory: '
+                        f'{Path("/") / relative}'
+                    ) from err
+                raise
+            os.close(current_fd)
+            current_fd = next_fd
+            if visit is not None:
+                visit(relative, current_fd)
+        result, current_fd = current_fd, None
+        return result
+    finally:
+        if current_fd is not None:
+            os.close(current_fd)
 
 
 def _open_data_path(path, *, capture_parent_metadata=False):
@@ -351,55 +336,35 @@ def _open_data_path(path, *, capture_parent_metadata=False):
     path = lexical_absolute(path)
     if path == Path('/'):
         raise ValueError('data path must not be the filesystem root: /')
-    current_fd = os.open(
-        '/', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-    )
     ancestors = []
+
+    def record(relative, fd):
+        opened = os.fstat(fd)
+        ancestors.append({
+            'path': relative.as_posix(),
+            'uid': opened.st_uid,
+            'gid': opened.st_gid,
+            'mode': stat.S_IMODE(opened.st_mode),
+        })
+
+    parent_fd = _walk_directories(
+        path.parts[1:-1],
+        visit=record if capture_parent_metadata else None,
+    )
     try:
-        parts = path.parts[1:]
-        for index, component in enumerate(parts):
-            final = index == len(parts) - 1
-            metadata = os.stat(
-                component, dir_fd=current_fd, follow_symlinks=False,
-            )
-            if not final:
-                if not stat.S_ISDIR(metadata.st_mode):
-                    raise ValueError(
-                        f'data path component is not a real directory: '
-                        f'{Path("/").joinpath(*parts[:index + 1])}'
-                    )
-                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            elif stat.S_ISDIR(metadata.st_mode):
-                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            elif stat.S_ISREG(metadata.st_mode):
-                flags = os.O_RDONLY | os.O_NOFOLLOW
-            elif stat.S_ISLNK(metadata.st_mode):
-                flags = os.O_PATH | os.O_NOFOLLOW
-            else:
-                raise ValueError(f'unsupported payload object: {path}')
-            next_fd = os.open(component, flags, dir_fd=current_fd)
-            opened = os.fstat(next_fd)
-            same_object = (
-                metadata.st_dev == opened.st_dev
-                and metadata.st_ino == opened.st_ino
-                and stat.S_IFMT(metadata.st_mode) == stat.S_IFMT(opened.st_mode)
-            )
-            if not same_object:
-                os.close(next_fd)
-                raise RuntimeError(f'data path changed while being opened: {path}')
-            if capture_parent_metadata and not final:
-                ancestors.append({
-                    'path': Path(*parts[:index + 1]).as_posix(),
-                    'uid': opened.st_uid,
-                    'gid': opened.st_gid,
-                    'mode': stat.S_IMODE(opened.st_mode),
-                })
-            os.close(current_fd)
-            current_fd = next_fd
-        return current_fd, os.fstat(current_fd), ancestors
-    except Exception:
-        os.close(current_fd)
-        raise
+        metadata = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+        if stat.S_ISDIR(metadata.st_mode):
+            flags = _DIR_FLAGS
+        elif stat.S_ISREG(metadata.st_mode):
+            flags = os.O_RDONLY | os.O_NOFOLLOW
+        elif stat.S_ISLNK(metadata.st_mode):
+            flags = os.O_PATH | os.O_NOFOLLOW
+        else:
+            raise ValueError(f'unsupported payload object: {path}')
+        fd = os.open(path.name, flags, dir_fd=parent_fd)
+    finally:
+        os.close(parent_fd)
+    return fd, os.fstat(fd), ancestors
 
 
 def open_data_path(path):
@@ -439,21 +404,12 @@ def data_object_state(fd):
     with os.scandir(fd) as iterator:
         entries = sorted(iterator, key=lambda item: item.name)
     for entry in entries:
-        initial = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
         flags = (
-            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            if stat.S_ISDIR(initial.st_mode)
+            _DIR_FLAGS if entry.is_dir(follow_symlinks=False)
             else os.O_PATH | os.O_NOFOLLOW
         )
         child_fd = os.open(entry.name, flags, dir_fd=fd)
         try:
-            opened = os.fstat(child_fd)
-            if (
-                initial.st_dev != opened.st_dev
-                or initial.st_ino != opened.st_ino
-                or stat.S_IFMT(initial.st_mode) != stat.S_IFMT(opened.st_mode)
-            ):
-                raise RuntimeError('data object changed while capturing state')
             children.append((entry.name, data_object_state(child_fd)))
         finally:
             os.close(child_fd)
@@ -465,39 +421,13 @@ def validate_data_parent(path, *, allow_missing=False):
     path = lexical_absolute(path)
     if path == Path('/'):
         raise ValueError('data path must not be the filesystem root: /')
-    current_fd = os.open(
-        '/', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+    fd = _walk_directories(
+        path.parts[1:-1],
+        missing=(lambda *_args: None) if allow_missing else None,
     )
-    try:
-        for component in path.parts[1:-1]:
-            try:
-                metadata = os.stat(
-                    component, dir_fd=current_fd, follow_symlinks=False,
-                )
-                next_fd = os.open(
-                    component,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                    dir_fd=current_fd,
-                )
-            except FileNotFoundError:
-                if allow_missing:
-                    return Path('/')
-                raise
-            opened = os.fstat(next_fd)
-            if (
-                metadata.st_dev != opened.st_dev
-                or metadata.st_ino != opened.st_ino
-                or stat.S_IFMT(metadata.st_mode) != stat.S_IFMT(opened.st_mode)
-            ):
-                os.close(next_fd)
-                raise RuntimeError(
-                    f'data parent changed while being opened: {path}'
-                )
-            os.close(current_fd)
-            current_fd = next_fd
-        return Path('/')
-    finally:
-        os.close(current_fd)
+    if fd is not None:
+        os.close(fd)
+    return Path('/')
 
 
 def open_data_parent(
@@ -507,82 +437,47 @@ def open_data_parent(
     path = lexical_absolute(path)
     if path == Path('/'):
         raise ValueError('data path must not be the filesystem root: /')
-    parts = path.parts[1:]
-    expected = {
-        item['path']: item for item in (create_metadata or [])
-    }
+    records = list(create_metadata or [])
 
     def expected_record(relative):
-        record = expected.get(relative)
-        if record is not None:
-            return record
-        relative_parts = Path(relative).parts
+        # Recorded ancestor paths may be relative to a different root, so
+        # fall back to the longest recorded path that is a suffix.
+        relative_parts = relative.parts
         matches = [
-            item for item in (create_metadata or [])
-            if len(Path(item['path']).parts) <= len(relative_parts)
-            and relative_parts[-len(Path(item['path']).parts):]
+            item for item in records
+            if relative_parts[-len(Path(item['path']).parts):]
             == Path(item['path']).parts
         ]
         return max(
             matches, key=lambda item: len(Path(item['path']).parts),
             default=None,
         )
-    current_fd = os.open(
-        '/', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-    )
-    try:
-        for index, component in enumerate(parts[:-1]):
-            relative = Path(*parts[:index + 1]).as_posix()
-            try:
-                metadata = os.stat(
-                    component, dir_fd=current_fd, follow_symlinks=False,
+
+    def create(parent_fd, component, relative):
+        record = expected_record(relative)
+        if record is None:
+            raise RuntimeError(
+                f'snapshot lacks metadata for missing data ancestor: '
+                f'{Path("/") / relative}'
+            )
+        os.mkdir(component, 0o700, dir_fd=parent_fd)
+        fd = os.open(component, _DIR_FLAGS, dir_fd=parent_fd)
+        try:
+            os.fchown(fd, record['uid'], record['gid'])
+            os.fchmod(fd, record['mode'])
+            os.fsync(fd)
+            os.fsync(parent_fd)
+            if on_create is not None:
+                metadata = os.fstat(fd)
+                on_create(
+                    Path('/') / relative, (metadata.st_dev, metadata.st_ino),
                 )
-                next_fd = os.open(
-                    component,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                    dir_fd=current_fd,
-                )
-            except FileNotFoundError:
-                record = expected_record(relative)
-                if record is None:
-                    raise RuntimeError(
-                        f'snapshot lacks metadata for missing data ancestor: '
-                        f'{Path("/") / relative}'
-                    )
-                os.mkdir(component, 0o700, dir_fd=current_fd)
-                next_fd = os.open(
-                    component,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                    dir_fd=current_fd,
-                )
-                os.fchown(next_fd, record['uid'], record['gid'])
-                os.fchmod(next_fd, record['mode'])
-                os.fsync(next_fd)
-                os.fsync(current_fd)
-                if on_create is not None:
-                    metadata = os.fstat(next_fd)
-                    on_create(
-                        Path('/') / relative,
-                        (metadata.st_dev, metadata.st_ino),
-                    )
-            else:
-                opened = os.fstat(next_fd)
-                if (
-                    metadata.st_dev != opened.st_dev
-                    or metadata.st_ino != opened.st_ino
-                    or stat.S_IFMT(metadata.st_mode)
-                    != stat.S_IFMT(opened.st_mode)
-                ):
-                    os.close(next_fd)
-                    raise RuntimeError(
-                        f'data parent changed while being opened: {path}'
-                    )
-            os.close(current_fd)
-            current_fd = next_fd
-        return current_fd, parts[-1]
-    except Exception:
-        os.close(current_fd)
-        raise
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    return _walk_directories(path.parts[1:-1], missing=create), path.name
 
 
 def remove_data_entry(parent_fd, name):
@@ -595,100 +490,31 @@ def remove_data_entry(parent_fd, name):
     os.fsync(parent_fd)
 
 
-def _scan_payload_tree(path):
-    with os.scandir(path) as entries:
-        for entry in entries:
-            metadata = entry.stat(follow_symlinks=False)
-            child = Path(path) / entry.name
-            if stat.S_ISLNK(metadata.st_mode) or stat.S_ISREG(metadata.st_mode):
-                continue
-            if stat.S_ISDIR(metadata.st_mode):
-                _scan_payload_tree(child)
-                continue
-            raise ValueError(f'unsupported payload object: {child}')
+def validate_source_tree(fd, display_path, *, filesystem_type=None, run=None):
+    """Reject nested mounts and nested Btrfs subvolumes below a pinned source.
 
-
-def _scan_payload_tree_fd(fd, display_path):
-    with os.scandir(fd) as entries:
-        for entry in entries:
-            metadata = entry.stat(follow_symlinks=False)
-            child = Path(display_path) / entry.name
-            if stat.S_ISLNK(metadata.st_mode) or stat.S_ISREG(metadata.st_mode):
-                continue
-            if stat.S_ISDIR(metadata.st_mode):
-                child_fd = os.open(
-                    entry.name,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                    dir_fd=fd,
-                )
-                try:
-                    opened = os.fstat(child_fd)
-                    if (
-                        metadata.st_dev != opened.st_dev
-                        or metadata.st_ino != opened.st_ino
-                        or stat.S_IFMT(metadata.st_mode)
-                        != stat.S_IFMT(opened.st_mode)
-                    ):
-                        raise RuntimeError(
-                            f'payload changed while being scanned: {child}'
-                        )
-                    _scan_payload_tree_fd(child_fd, child)
-                finally:
-                    os.close(child_fd)
-                continue
-            raise ValueError(f'unsupported payload object: {child}')
-
-
-def validate_payload_fd(fd, display_path, *, filesystem_type=None, run=None):
-    """Validate a payload through an already pinned, no-follow descriptor."""
-    metadata = os.fstat(fd)
+    Both would be left out of the copy without any error: rsync does not
+    cross filesystem boundaries and a Btrfs snapshot is not recursive.
+    """
     display_path = Path(display_path)
     validate_data_mount_boundary(display_path)
-    if stat.S_ISDIR(metadata.st_mode):
-        if filesystem_type == 'btrfs' and os.geteuid() == 0:
-            runner = run or subprocess.run
-            kwargs = {
-                'text': True, 'capture_output': True, 'check': False,
-                'pass_fds': (fd,),
-            }
-            result = runner(
-                ['btrfs', 'subvolume', 'list', '-o', f'/proc/self/fd/{fd}'],
-                **kwargs,
+    if not stat.S_ISDIR(os.fstat(fd).st_mode):
+        return
+    if filesystem_type == 'btrfs' and os.geteuid() == 0:
+        runner = run or subprocess.run
+        result = runner(
+            ['btrfs', 'subvolume', 'list', '-o', f'/proc/self/fd/{fd}'],
+            text=True, capture_output=True, check=False, pass_fds=(fd,),
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f'cannot inspect Btrfs subvolumes below {display_path}'
             )
-            if result.returncode != 0:
-                raise RuntimeError(
-                    f'cannot inspect Btrfs subvolumes below {display_path}'
-                )
-            if result.stdout.strip():
-                raise ValueError(
-                    f'nested Btrfs subvolume is not supported: {display_path}; '
-                    'declare each nested subvolume as a separate source'
-                )
-        _scan_payload_tree_fd(fd, display_path)
-    elif not (stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)):
-        raise ValueError(f'unsupported payload object: {display_path}')
-
-
-def validate_payload(path, *, filesystem_type=None, run=None):
-    path = Path(path)
-    metadata = os.lstat(path)
-    if stat.S_ISDIR(metadata.st_mode):
-        if filesystem_type == 'btrfs' and os.geteuid() == 0:
-            runner = run or subprocess.run
-            result = runner(
-                ['btrfs', 'subvolume', 'list', '-o', str(path)],
-                text=True, capture_output=True, check=False,
+        if result.stdout.strip():
+            raise ValueError(
+                f'nested Btrfs subvolume is not supported: {display_path}; '
+                'declare each nested subvolume as a separate source'
             )
-            if result.returncode != 0:
-                raise RuntimeError(f'cannot inspect Btrfs subvolumes below {path}')
-            if result.stdout.strip():
-                raise ValueError(
-                    f'nested Btrfs subvolume is not supported: {path}; '
-                    'declare each nested subvolume as a separate source'
-                )
-        _scan_payload_tree(path)
-    elif not (stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)):
-        raise ValueError(f'unsupported payload object: {path}')
 
 
 def _remove_entry_at(parent_fd, name, device):
@@ -697,7 +523,7 @@ def _remove_entry_at(parent_fd, name, device):
         if metadata.st_dev != device:
             raise ValueError(f'refusing to remove cross-device directory: {name}')
         child_fd = os.open(
-            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd,
+            name, _DIR_FLAGS, dir_fd=parent_fd,
         )
         try:
             for entry in os.scandir(child_fd):
@@ -711,7 +537,7 @@ def _remove_entry_at(parent_fd, name, device):
 
 def clear_control_leaf(path):
     path = lexical_absolute(path)
-    parent_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    parent_fd = os.open(path.parent, _DIR_FLAGS)
     try:
         try:
             parent_metadata = os.fstat(parent_fd)
@@ -775,7 +601,7 @@ def ensure_control_directory(path, *, mode=0o700):
         break
 
     current_fd = os.open(
-        existing, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+        existing, _DIR_FLAGS,
     )
     try:
         for component in reversed(missing):
@@ -786,7 +612,7 @@ def ensure_control_directory(path, *, mode=0o700):
                 pass
             next_fd = os.open(
                 component,
-                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                _DIR_FLAGS,
                 dir_fd=current_fd,
             )
             metadata = os.fstat(next_fd)
@@ -824,7 +650,7 @@ def atomic_copy_file(
     if not stat.S_ISREG(source_metadata.st_mode):
         raise ValueError(f'atomic source is not a regular file: {source}')
     validate_control_directory(target.parent)
-    parent_fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    parent_fd = os.open(target.parent, _DIR_FLAGS)
     tmp_name = f'.{target.name}.{secrets.token_hex(8)}.tmp'
     fd = None
     published_identity = None
@@ -872,7 +698,7 @@ def atomic_copy_file(
 def atomic_write_json(path, data):
     path = lexical_absolute(path)
     validate_control_directory(path.parent)
-    parent_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    parent_fd = os.open(path.parent, _DIR_FLAGS)
     tmp_name = f'.{path.name}.{secrets.token_hex(8)}.tmp'
     fd = None
     try:

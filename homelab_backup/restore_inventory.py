@@ -9,7 +9,7 @@ from .manifest import (
     validate_docker_volume_name, validate_service_relative_directory,
 )
 from .security import (
-    lexical_absolute, paths_overlap, read_control_text, validate_payload,
+    lexical_absolute, paths_overlap, read_control_text,
 )
 from .types import ServiceManifest
 
@@ -237,8 +237,6 @@ def validate_restore_sources(m: ServiceManifest, root, inventory):
         )
         if not exists:
             raise RuntimeError(f'restored {source_type} artifact is missing: {restored}')
-        if exists:
-            validate_payload(restored)
     if isinstance(inventory, RestoreInventoryModel):
         volume_entries = inventory.volumes_by_id
     else:
@@ -259,8 +257,6 @@ def validate_restore_sources(m: ServiceManifest, root, inventory):
             raise RuntimeError(
                 f'restored volume artifact is missing or not a real directory: {restored}'
             )
-        if restored.is_dir() and not restored.is_symlink():
-            validate_payload(restored)
 
 
 def validate_restore_path_separation(m: ServiceManifest, root, inventory):

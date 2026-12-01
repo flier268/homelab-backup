@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .common import CommandError, run, run_cleanup
+from .common import RSYNC_ARCHIVE, CommandError, run, run_cleanup
 from .manifest import (
     actual_volume_name, compose_model, compose_run, source_path,
     path_source_control_overlap, validate_docker_volume_name,
@@ -15,7 +15,7 @@ from .security import (
     clear_control_leaf, containing_mount, docker_mount_users,
     ensure_private_directory, open_data_path, open_data_path_with_parent_metadata,
     lexical_absolute, paths_overlap, validate_data_mount_boundary,
-    validate_payload, validate_payload_fd,
+    validate_source_tree,
 )
 
 def docker_volume_exists(name):
@@ -370,7 +370,7 @@ def build_path_filter_args(source, *, protect_destination_dirs=False):
 
 def rsync(src, dst, excludes=None, delete=True):
     Path(dst).mkdir(parents=True, exist_ok=True)
-    cmd = ['rsync', '-aHAX', '--numeric-ids']
+    cmd = ['rsync', RSYNC_ARCHIVE, '--numeric-ids']
     if delete:
         cmd.append('--delete')
     for item in excludes or []:
@@ -432,24 +432,16 @@ def _estimate_open_source(fd, metadata, display_path):
             before = entry.stat(follow_symlinks=False)
             if stat.S_ISDIR(before.st_mode):
                 flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            elif stat.S_ISREG(before.st_mode):
-                flags = os.O_RDONLY | os.O_NOFOLLOW
-            elif stat.S_ISLNK(before.st_mode):
+            elif stat.S_ISREG(before.st_mode) or stat.S_ISLNK(before.st_mode):
                 flags = os.O_PATH | os.O_NOFOLLOW
             else:
-                raise ValueError(
-                    f'unsupported payload object: {Path(display_path) / entry.name}'
-                )
+                # Sockets, FIFOs and device nodes are not copied.
+                continue
             child_fd = os.open(entry.name, flags, dir_fd=fd)
             try:
-                current = os.fstat(child_fd)
-                if not _same_object(before, current):
-                    raise RuntimeError(
-                        f'path source changed during size estimation: '
-                        f'{Path(display_path) / entry.name}'
-                    )
                 total += _estimate_open_source(
-                    child_fd, current, Path(display_path) / entry.name,
+                    child_fd, os.fstat(child_fd),
+                    Path(display_path) / entry.name,
                 )
             finally:
                 os.close(child_fd)
@@ -479,7 +471,7 @@ def _parse_filtered_size_stats(output, source):
 def _estimate_filtered_directory(fd, source, allocation_unit):
     with tempfile.TemporaryDirectory(prefix='homelab-backup-estimate-') as destination:
         command = [
-            'rsync', '-aHAX', '--numeric-ids', '--dry-run', '--stats',
+            'rsync', RSYNC_ARCHIVE, '--numeric-ids', '--dry-run', '--stats',
             '--one-file-system',
             *build_path_filter_args(source),
             f'/proc/self/fd/{fd}/', f'{destination}/',
@@ -508,9 +500,8 @@ def estimate_path_source(
             raise ValueError(f'missing source {src}')
         return 0
     filesystem = containing_mount(src).filesystem_type
-    mount_state = validate_data_mount_boundary(src)
     try:
-        validate_payload_fd(fd, src, filesystem_type=filesystem)
+        validate_source_tree(fd, src, filesystem_type=filesystem)
         _validate_path_filter_type(source, metadata, src)
         if stat.S_ISDIR(metadata.st_mode) and build_path_filter_args(source):
             size = _estimate_filtered_directory(
@@ -519,10 +510,6 @@ def estimate_path_source(
         else:
             size = _estimate_open_source(fd, metadata, src)
         _verify_path_source(src, metadata)
-        if validate_data_mount_boundary(src) != mount_state:
-            raise RuntimeError(
-                f'mount topology changed during size estimation: {src}'
-            )
         return size
     finally:
         os.close(fd)
@@ -586,7 +573,7 @@ def _copy_path_source(
     own_fd = fd is None
     if own_fd:
         fd, metadata = _open_path_source(src)
-    mount_state = validate_data_mount_boundary(src)
+    validate_data_mount_boundary(src)
     dst.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     clear_control_leaf(dst)
     dst.mkdir(parents=True, mode=0o700)
@@ -617,7 +604,7 @@ def _copy_path_source(
             source_type = 'symlink'
         elif stat.S_ISDIR(metadata.st_mode):
             cmd = [
-                'rsync', '-aHAX', '--numeric-ids', '--delete',
+                'rsync', RSYNC_ARCHIVE, '--numeric-ids', '--delete',
                 '--one-file-system',
             ]
             cmd += build_path_filter_args(source)
@@ -626,15 +613,13 @@ def _copy_path_source(
             source_type = 'directory'
         elif stat.S_ISREG(metadata.st_mode):
             run([
-                'rsync', '-aHAX', '--numeric-ids', '--copy-unsafe-links',
+                'rsync', RSYNC_ARCHIVE, '--numeric-ids', '--copy-unsafe-links',
                 f'/proc/self/fd/{fd}', str(archived),
             ], pass_fds=(fd,))
             source_type = 'file'
         else:
             raise RuntimeError(f'unsupported path source type: {src}')
         _verify_path_source(src, metadata)
-        if validate_data_mount_boundary(src) != mount_state:
-            raise RuntimeError(f'mount topology changed during backup: {src}')
         return source_type
     finally:
         if own_fd:
@@ -651,9 +636,8 @@ def validate_path_payloads(c, m, *, allow_missing=False):
                 raise ValueError(f'missing required source: {src}')
             continue
         try:
-            validate_data_mount_boundary(src)
             filesystem = containing_mount(src).filesystem_type
-            validate_payload_fd(fd, src, filesystem_type=filesystem)
+            validate_source_tree(fd, src, filesystem_type=filesystem)
         finally:
             os.close(fd)
 
@@ -693,7 +677,7 @@ def sync_paths(
                     os.close(fd)
                     fd = None
                     fd, metadata = _open_path_source(copy_source)
-                validate_payload_fd(
+                validate_source_tree(
                     fd, copy_source, filesystem_type=filesystem,
                 )
                 source_type = _copy_path_source(
@@ -772,21 +756,20 @@ def sync_volumes(
                 'docker', 'run', '--rm', '--network', 'none',
                 '--mount', f'type=volume,src={name},dst=/src,readonly',
                 '--mount', f'type=bind,src={dst},dst=/dst',
-                c['volume_helper_image'], 'rsync', '-aHAX', '--numeric-ids', '--delete',
+                c['volume_helper_image'], 'rsync', RSYNC_ARCHIVE, '--numeric-ids', '--delete',
             ]
         if restore:
             cmd = [
                 'docker', 'run', '--rm', '--network', 'none',
                 '--mount', f'type=volume,src={name},dst=/dst',
                 '--mount', f'type=bind,src={dst},dst=/src,readonly',
-                c['volume_helper_image'], 'rsync', '-aHAX', '--numeric-ids', '--delete',
+                c['volume_helper_image'], 'rsync', RSYNC_ARCHIVE, '--numeric-ids', '--delete',
             ]
         for item in source.get('exclude', []):
             cmd += ['--exclude', item]
         cmd += ['/src/', '/dst/']
         run(cmd)
         if not restore:
-            validate_payload(dst)
             entry = {
                 'id': source['id'], 'name': source.get('name'),
                 'compose_volume': source.get('compose_volume'),

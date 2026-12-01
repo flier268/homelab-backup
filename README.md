@@ -191,8 +191,11 @@ timestamped 密文。
   UID/GID 擁有。
 - NTFS 能保存的 UID/GID、mode、ACL、xattr、symlink 與 hardlink 語意取決於驅動
   與掛載選項，不保證能完整重建 POSIX metadata。
-- 支援普通檔案、目錄、symlink、ACL、xattr 與 payload 內 hardlink；拒絕 FIFO、
-  socket 與 device node。還原會保留原始數字 UID/GID 與 mode。
+- 支援普通檔案、目錄、symlink、ACL、xattr 與 payload 內 hardlink；FIFO、socket 與
+  device node 不會備份，rsync 會逐一列出被略過的項目，其餘內容照常備份。還原會保留
+  原始數字 UID/GID 與 mode。
+- 以 ext4 與 Btrfs 為支援對象；staging、restore 與資料路徑不依 filesystem 類型阻擋，
+  其他 filesystem 能否完整保存 metadata 取決於該 filesystem 本身。
 - `stop`、`hooks`、`external` 會拒絕已知 Docker writer；`live`、`files`
   與未完整受 Btrfs snapshot 保護的來源只提供 `best-effort` 一致性。
 - 不支援 remote/rootless Docker 與來源內 nested mount。NFS、autofs、FUSE、ZFS

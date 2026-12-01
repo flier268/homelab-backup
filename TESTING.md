@@ -23,7 +23,7 @@ Python 單元測試依 package 元件拆分為 `test_schedule.py`、`test_config
 fixture 集中在 `tests/helpers.py`。
 
 自動化測試涵蓋 manifest schema 與路徑安全、Cron 解析、staging 清理、
-staging symlink 防護、managed-leaf control parent、filesystem allowlist、控制路徑與工作 root 隔離、hook／精確服務重啟、壞
+staging symlink 防護、managed-leaf control parent、控制路徑與工作 root 隔離、hook／精確服務重啟、壞
 manifest／排程的逐服務隔離、單次停服後同步的 slot 清理、同步時產生的 path inventory、
 hook 動態產生 required path，以及 hook 前拒絕缺少的 required named volume、
 retention 錯誤彙總、maintenance 後 repository check、snapshot host 範圍、現有部署／全新重建 restore preflight、

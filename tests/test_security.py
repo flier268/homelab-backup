@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,18 +15,13 @@ class MountPolicyTests(unittest.TestCase):
             '/dev/test',
         )
 
-    def test_allowlist_accepts_ext4_xfs_and_btrfs_only(self):
-        for filesystem in ('ext4', 'xfs', 'btrfs'):
+    def test_no_filesystem_type_is_blocked(self):
+        for filesystem in ('ext4', 'btrfs', 'xfs', 'zfs', 'nfs', 'fuse', 'ntfs3'):
             with self.subTest(filesystem=filesystem):
-                security.validate_mount_boundary(
+                anchor = security.validate_mount_boundary(
                     '/srv/data', records=[self.record('/', filesystem)],
                 )
-        for filesystem in ('ext2', 'ext3', 'zfs', 'nfs', 'fuse'):
-            with self.subTest(filesystem=filesystem), \
-                    self.assertRaisesRegex(ValueError, 'unsupported filesystem'):
-                security.validate_mount_boundary(
-                    '/srv/data', records=[self.record('/', filesystem)],
-                )
+                self.assertEqual(anchor.filesystem_type, filesystem)
 
     def test_same_device_bind_mount_below_payload_is_rejected(self):
         records = [
@@ -42,17 +38,12 @@ class MountPolicyTests(unittest.TestCase):
             self.record('/', 'ext4', 1),
             self.record('/mnt/media', 'ntfs3', 2),
         ]
-        state = security.validate_data_mount_boundary(
-            '/mnt/media', records=records,
-        )
-        self.assertEqual(state[0][0], 2)
+        security.validate_data_mount_boundary('/mnt/media', records=records)
 
-    def test_control_root_rejects_unsupported_filesystem_and_nested_mount(self):
+    def test_control_root_accepts_any_filesystem_and_rejects_nested_mount(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            unsupported = [self.record('/', 'nfs')]
-            with self.assertRaisesRegex(ValueError, 'unsupported filesystem'):
-                security.validate_control_root(root, records=unsupported)
+            security.validate_control_root(root, records=[self.record('/', 'nfs')])
 
             nested = [
                 self.record('/', 'ext4', 1),
@@ -141,34 +132,40 @@ class ControlPathPermissionTests(unittest.TestCase):
             )
 
 
-class PayloadPolicyTests(unittest.TestCase):
+class SourceTreePolicyTests(unittest.TestCase):
     def test_btrfs_nested_subvolume_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             payload = Path(tmp) / 'payload'
             payload.mkdir()
             result = SimpleNamespace(returncode=0, stdout='ID 257 path child\n')
-            with mock.patch.object(security.os, 'geteuid', return_value=0), \
-                    self.assertRaisesRegex(ValueError, 'nested Btrfs'):
-                security.validate_payload(
-                    payload, filesystem_type='btrfs', run=lambda *_a, **_k: result,
-                )
-
-    def test_socket_payload_is_rejected(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            payload = Path(tmp) / 'payload'
-            payload.mkdir()
-            socket_path = payload / 'socket'
-            import socket
-            handle = socket.socket(socket.AF_UNIX)
+            fd = os.open(payload, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                try:
-                    handle.bind(str(socket_path))
-                except PermissionError:
-                    self.skipTest('sandbox does not permit Unix socket creation')
-                with self.assertRaisesRegex(ValueError, 'unsupported payload'):
-                    security.validate_payload(payload)
+                with mock.patch.object(security.os, 'geteuid', return_value=0), \
+                        mock.patch.object(
+                            security, 'validate_data_mount_boundary'), \
+                        self.assertRaisesRegex(ValueError, 'nested Btrfs'):
+                    security.validate_source_tree(
+                        fd, payload, filesystem_type='btrfs',
+                        run=lambda *_a, **_k: result,
+                    )
             finally:
-                handle.close()
+                os.close(fd)
+
+    def test_symlinked_path_component_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / 'real' / 'data').mkdir(parents=True)
+            (root / 'link').symlink_to(root / 'real')
+
+            fd, metadata = security.open_data_path(root / 'real' / 'data')
+            os.close(fd)
+            self.assertTrue(security.stat.S_ISDIR(metadata.st_mode))
+            with self.assertRaisesRegex(ValueError, 'not a real directory'):
+                security.open_data_path(root / 'link' / 'data')
+            with self.assertRaisesRegex(ValueError, 'not a real directory'):
+                security.validate_data_parent(root / 'link' / 'data' / 'leaf')
+            with self.assertRaisesRegex(ValueError, 'not a real directory'):
+                security.open_data_parent(root / 'link' / 'data' / 'leaf')
 
 
 class RuntimeCredentialTests(unittest.TestCase):
