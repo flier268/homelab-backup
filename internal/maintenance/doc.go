@@ -6,5 +6,5 @@
 //
 // Not ported yet; this file fixes the package boundary only.
 //
-// Allowed internal imports: alerting, backup, btrfs, config, errs, manifest, runner, schedule, security, shlex, state, stdio.
+// Allowed internal imports: alerting, backup, backupstate, btrfs, config, errs, manifest, runner, schedule, security, shlex, stdio.
 package maintenance

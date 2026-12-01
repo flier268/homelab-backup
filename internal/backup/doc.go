@@ -4,5 +4,5 @@
 //
 // Not ported yet; this file fixes the package boundary only.
 //
-// Allowed internal imports: actions, config, errs, identity, manifest, runner, security, shlex, staging, state, stdio, storage.
+// Allowed internal imports: actions, backupstate, config, errs, identity, manifest, runner, security, shlex, staging, stdio, storage.
 package backup

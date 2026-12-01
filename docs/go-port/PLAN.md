@@ -72,7 +72,7 @@ internal/
   manifest/       backup.yaml discovery and validation, compose helpers
   inventory/      snapshot inventory models
   actions/        action runner
-  state/          per-service backup state
+  backupstate/    per-service backup state (not `state/`: that name is gitignored)
   storage/        path/volume sync, estimates, docker helpers
   btrfs/          snapshot transaction and journal
   capture/        consistency-mode capture
@@ -89,6 +89,25 @@ parity/           black-box harness and golden fixtures (see below)
 
 One Go package per Python module group, same dependency direction as the
 Python import graph. No cycles.
+
+Decisions taken after Phase 0a (see `NOTES.md` for the reasoning):
+
+- `internal/types` (leaf): `GlobalConfig`, `ServiceManifest` and
+  `BackupState` are named `map[string]any` types with typed accessor
+  helpers, mirroring the Python dicts. Validation in Python inspects raw
+  YAML values (`type(value) is not int`, unknown keys, retired keys,
+  private `_path` / `_dir` entries) and its error messages are part of the
+  contract, so raw maps are the most direct port. Do not introduce structs
+  for these three during the port.
+- `internal/lock`: `GlobalLock`, `global_lock_holder` and the retry
+  constants from `common.py`. May import `security`.
+- `internal/restic`: `restic_env` and `clear_stale_restic_locks` from
+  `common.py`. May import `security` and `runner`.
+- `load_yaml` goes in `internal/config` next to the YAML library choice;
+  `manifest` imports it from there.
+- Each new package gets a `doc.go` with its `Allowed internal imports:`
+  line when the phase that ports it creates it; `internal/layering`
+  enforces the line.
 
 ## Verification
 
