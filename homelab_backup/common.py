@@ -11,9 +11,9 @@ from pathlib import Path
 import yaml
 
 
-# Archive mode without -D: sockets, FIFOs and device nodes are skipped (rsync
-# reports each one) instead of being copied or failing the whole backup.
-RSYNC_ARCHIVE = '-rlptgoHAX'
+# Archive mode keeps sockets, FIFOs and device nodes (-D) so that a restore
+# with --delete does not remove them from a live tree.
+RSYNC_ARCHIVE = '-aHAX'
 MIN_FREE_BYTES = 1024**3
 
 

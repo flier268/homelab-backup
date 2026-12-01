@@ -435,13 +435,19 @@ def _estimate_open_source(fd, metadata, display_path):
             elif stat.S_ISREG(before.st_mode) or stat.S_ISLNK(before.st_mode):
                 flags = os.O_PATH | os.O_NOFOLLOW
             else:
-                # Sockets, FIFOs and device nodes are not copied.
+                # Sockets, FIFOs and device nodes carry no content.
+                total += before.st_blocks * 512
                 continue
             child_fd = os.open(entry.name, flags, dir_fd=fd)
             try:
+                current = os.fstat(child_fd)
+                if stat.S_IFMT(current.st_mode) != stat.S_IFMT(before.st_mode):
+                    raise RuntimeError(
+                        f'path source changed during size estimation: '
+                        f'{Path(display_path) / entry.name}'
+                    )
                 total += _estimate_open_source(
-                    child_fd, os.fstat(child_fd),
-                    Path(display_path) / entry.name,
+                    child_fd, current, Path(display_path) / entry.name,
                 )
             finally:
                 os.close(child_fd)
@@ -510,6 +516,8 @@ def estimate_path_source(
         else:
             size = _estimate_open_source(fd, metadata, src)
         _verify_path_source(src, metadata)
+        # A mount that appeared meanwhile would have been left out.
+        validate_data_mount_boundary(src)
         return size
     finally:
         os.close(fd)
@@ -620,6 +628,8 @@ def _copy_path_source(
         else:
             raise RuntimeError(f'unsupported path source type: {src}')
         _verify_path_source(src, metadata)
+        # A mount that appeared during the copy was skipped by rsync.
+        validate_data_mount_boundary(src)
         return source_type
     finally:
         if own_fd:

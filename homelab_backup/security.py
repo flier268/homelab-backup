@@ -364,7 +364,11 @@ def _open_data_path(path, *, capture_parent_metadata=False):
         fd = os.open(path.name, flags, dir_fd=parent_fd)
     finally:
         os.close(parent_fd)
-    return fd, os.fstat(fd), ancestors
+    opened = os.fstat(fd)
+    if stat.S_IFMT(opened.st_mode) != stat.S_IFMT(metadata.st_mode):
+        os.close(fd)
+        raise RuntimeError(f'data path changed while being opened: {path}')
+    return fd, opened, ancestors
 
 
 def open_data_path(path):
@@ -404,12 +408,15 @@ def data_object_state(fd):
     with os.scandir(fd) as iterator:
         entries = sorted(iterator, key=lambda item: item.name)
     for entry in entries:
-        flags = (
-            _DIR_FLAGS if entry.is_dir(follow_symlinks=False)
-            else os.O_PATH | os.O_NOFOLLOW
+        is_directory = entry.is_dir(follow_symlinks=False)
+        child_fd = os.open(
+            entry.name,
+            _DIR_FLAGS if is_directory else os.O_PATH | os.O_NOFOLLOW,
+            dir_fd=fd,
         )
-        child_fd = os.open(entry.name, flags, dir_fd=fd)
         try:
+            if stat.S_ISDIR(os.fstat(child_fd).st_mode) != is_directory:
+                raise RuntimeError('data object changed while capturing state')
             children.append((entry.name, data_object_state(child_fd)))
         finally:
             os.close(child_fd)

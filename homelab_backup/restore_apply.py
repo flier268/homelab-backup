@@ -263,6 +263,8 @@ def restore_path_source(
                 os.close(target_fd)
     finally:
         os.close(parent_fd)
+    # A mount that appeared during the restore was skipped by rsync.
+    validate_data_mount_boundary(target)
     return identity
 
 

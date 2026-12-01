@@ -126,7 +126,7 @@ sources:
       <li>來源本身是 symlink 時只保存 link 與目標字串，不跟隨 referent。</li>
       <li>NTFS 的 UID/GID、mode、ACL、xattr、symlink 與 hardlink 保存能力取決於驅動與掛載選項。</li>
       <li>一般 path source 可位於 Linux 可存取的 filesystem；NFS、autofs、FUSE、ZFS 等非 Btrfs filesystem 也可作 file-level、best-effort 備份，但斷線或 automount 尚未就緒時不保證可用，metadata 與 POSIX 語意取決於 filesystem 和 mount options，且不提供 snapshot consistency。來源內 nested mount 不支援。</li>
-      <li>保存普通檔案、目錄、symlink、ACL、xattr 與 hardlink；FIFO、socket 與 device node 不會備份，rsync 會逐一列出被略過的項目，其餘內容照常備份。</li>
+      <li>保存普通檔案、目錄、symlink、ACL、xattr 與 hardlink；來源目錄內的 FIFO、socket 與 device node 會原樣複製，不會讓備份失敗；socket 還原後不會重建，由服務啟動時自行產生。來源路徑本身必須是檔案、目錄或 symlink。</li>
       <li>inventory 保存數字 UID/GID 與 mode，讓全新 rebuild 能重建正確的資料祖先。</li>
     </ul>
     <h3>Compose named volume</h3>
