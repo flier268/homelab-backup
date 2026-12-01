@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 TimeoutStartSec=5min
-# Always logs an ALERT line to the journal; additionally pushes to the URL in
-# alert.notify_url_file (ntfy or healthchecks) when one is configured.
+# Always logs an ALERT line to the journal and, when alert.notify_url_file is
+# configured, sends a healthchecks /fail ping with the unit's journal tail.
+# Every failure pings; healthchecks only notifies on a state change.
 ExecStart=/usr/local/sbin/backupctl notify-failure %i
