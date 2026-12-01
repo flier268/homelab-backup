@@ -13,7 +13,6 @@ from .common import (
     format_remediable_error,
 )
 from .config import cfg, config_lock_file
-from .docs import DocsError, cmd_docs
 from .maintenance import (
     cmd_check, cmd_list, cmd_maintenance, cmd_notify_failure, cmd_run_due,
     cmd_snapshots, cmd_status, cmd_unlock, print_unit_failure_alert,
@@ -154,7 +153,6 @@ def build_parser():
                     'unit resets this.',
     )
     command.add_argument('unit')
-    sub.add_parser('docs')
     sub.add_parser('upgrade')
     return parser
 
@@ -162,9 +160,6 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        if args.cmd == 'docs':
-            cmd_docs(args)
-            return
         if os.geteuid() != 0:
             print('ERROR: backupctl must run as root', file=sys.stderr)
             raise SystemExit(1)
@@ -198,7 +193,7 @@ def main(argv=None):
                     continue
                 COMMANDS[args.cmd](config, args)
                 break
-    except (DocsError, UpgradeError) as err:
+    except UpgradeError as err:
         print(f'ERROR: {err}', file=sys.stderr)
         raise SystemExit(1)
     except CommandError as err:
