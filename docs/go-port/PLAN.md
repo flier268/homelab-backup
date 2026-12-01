@@ -29,6 +29,12 @@ Must match Python:
   PyYAML spellings) are booleans; duplicate keys, last wins. Other YAML 1.1
   oddities (octal `010`, base-60 `1:30`, bare dates) follow the Go library.
 
+- `BACKUPCTL_FAILURE_TYPE` passed to `on_failure` actions keeps the Python
+  class names (`CommandError`, `ActionTimeoutError`, `RuntimeError`,
+  `ValueError`, ...), because user scripts may branch on it. This is the
+  one place a kind name still leaves the process.
+  `BACKUPCTL_FAILURE_REASON` is free text.
+
 Free to differ:
 
 - Wording of every message after its prefix. Write clear messages; do not

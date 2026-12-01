@@ -79,3 +79,7 @@ here instead.
 - **Inventory integers beyond int64** in `uid`/`gid` are rejected; pydantic
   accepts them. Lone surrogate escapes in inventory JSON are accepted
   (replaced with U+FFFD); pydantic rejects them.
+- **Actions change directory after switching user.** Go's `exec` applies
+  the credential before `chdir`; CPython does the reverse. An action whose
+  `run_as` user cannot enter the service directory (or a parent) fails to
+  start in Go, where Python ran it.
