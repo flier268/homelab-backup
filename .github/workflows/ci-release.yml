@@ -70,6 +70,33 @@ jobs:
           ./backupctl --help >/dev/null
           ./backupctl --version
 
+  go:
+    name: Go port
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      # scripts/go-test.sh runs the pinned Go image as an unprivileged user,
+      # with the same tools (rsync, acl, attr) as on developer machines, so CI
+      # and local runs cannot drift apart.
+      - name: Format check, vet and test
+        run: scripts/go-test.sh
+
+      - name: Build static linux/amd64 and linux/arm64 binaries
+        run: scripts/go-test.sh build
+
+      - name: Smoke-test the amd64 binary
+        run: |
+          test "$(dist/backupctl-linux-amd64 --version)" = "backupctl $(python3 -c 'import homelab_backup; print(homelab_backup.VERSION)')"
+
+      - name: Upload Go binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: backupctl-go
+          path: dist/backupctl-linux-*
+          if-no-files-found: error
+
   frontend:
     name: Documentation app
     runs-on: ubuntu-24.04
