@@ -12,13 +12,8 @@
 // os.open descriptors: close them with unix.Close and pass them to children
 // through runner.Options.PassFDs. Every descriptor is opened O_CLOEXEC.
 //
-// Path arguments are strings; results that Python returns as Path are the
-// str() of that Path. Python's None for records= is a nil slice; see
-// ContainingMount and ValidateDataMountBoundary for the difference between
-// nil and empty that Python has.
-//
-// JSON written by AtomicWriteJSON must use *JSONObject for objects, so key
-// order matches Python's dict order byte for byte; Go maps are refused.
+// OS errors are wrapped *os.PathError / *os.SyscallError values; errs.Is
+// classifies them by errno (FileNotFoundError, FileExistsError, ...).
 //
 // The geteuid() != 0 relaxations of the Python module are kept exactly
 // (through the geteuid test seam); production runs as root.
