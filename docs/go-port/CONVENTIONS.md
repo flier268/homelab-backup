@@ -1,5 +1,10 @@
 # Go port conventions
 
+> **Parity level changed after phase 1.** Read "Parity level: behaviour, not
+> text" in `PLAN.md` first. Where this page asks for Python's exact message
+> text, class names in output, or byte-identical JSON, that no longer
+> applies: match behaviour and write short idiomatic Go.
+
 Every phase follows these, on top of the rules in `PLAN.md`.
 
 ## Running tests and builds

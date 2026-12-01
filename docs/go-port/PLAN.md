@@ -3,6 +3,47 @@
 Port `backupctl` from Python to Go so hosts no longer need a Python runtime,
 then use the single binary to simplify installation.
 
+## Parity level: behaviour, not text (decided after phase 1)
+
+Phase 1 showed that reproducing Python's output text byte for byte makes the
+Go code about five times the size of the Python it replaces. The owner chose
+behaviour parity instead. **This section overrides any later sentence in
+this plan, in `CONVENTIONS.md`, in `parity/README.md` or in
+`parity/FINDINGS.md` that asks for exact text.**
+
+Must match Python:
+
+- CLI surface: subcommands, flags, exit codes.
+- Every external command: argv, order, working directory, environment
+  additions, identity it runs as, and which fds it receives.
+- Accept/reject decisions for config, manifest, state and inventory
+  documents, including the retired-field shims.
+- On-disk data that outlives one run or is read by the other
+  implementation: key names, value types and meaning in state JSON and
+  `_meta/inventory.json`; the staging layout; restic tags; the Btrfs
+  journal. A file written by Go must load in Python and the reverse.
+- Scheduling results (previous/next occurrence, due decisions).
+- Which output lines carry the `ALERT:`, `SKIP:`, `WARNING:` and `ERROR:`
+  prefixes, how many, and in what order, plus the `+ cmd` echo lines.
+- YAML: booleans written as yes/no/on/off/true/false (any of the three
+  PyYAML spellings) are booleans; duplicate keys, last wins. Other YAML 1.1
+  oddities (octal `010`, base-60 `1:30`, bare dates) follow the Go library.
+
+Free to differ:
+
+- Wording of every message after its prefix. Write clear messages; do not
+  imitate Python reprs, exception class names, `[Errno N]` formats, or the
+  text of urllib, tarfile, pydantic, cronsim or PyYAML.
+- Free-text fields such as `last_error` (keep it a string; no class-name
+  prefix needed).
+- JSON whitespace and key order in files and in `status` output.
+- How a library-provided behaviour is achieved, as long as the outcome is
+  the same: for example extracting an archive safely, or opening a browser
+  with `xdg-open`. Prefer the short idiomatic Go solution.
+
+Error *kinds* in `internal/errs` stay, because control flow and exit codes
+depend on them; their names no longer appear in output.
+
 ## Rules for every phase
 
 1. **Port behaviour 1:1.** No redesign, no feature changes, no "while I am
