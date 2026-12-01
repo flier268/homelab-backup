@@ -3,8 +3,9 @@
 The release's SHA256SUMS names the archive and its digest. The archive is
 downloaded over HTTPS, checked against that digest, unpacked with tarfile's
 ``data`` filter (nothing lands outside the unpack directory; traversal,
-links out of the tree and device nodes are refused), and handed to the ``install.sh`` it contains, which switches
-the installed release atomically or leaves the current one active.
+links out of the tree and device nodes are refused), and handed to the
+``install.sh`` it contains, which switches the installed release atomically
+or leaves the current one active.
 """
 import hashlib
 import re
