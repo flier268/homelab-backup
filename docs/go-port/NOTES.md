@@ -66,3 +66,16 @@ here instead.
    `version`, plus the test-only `layering` and `runner/runnertest`. Every
    package needs them, and `version` must be importable by both `cli` and
    `upgrade`, as `homelab_backup.VERSION` is in Python.
+
+## Deviations recorded during phase 1
+
+- **`run_as` names resolve from `/etc/passwd` only.** Python uses
+  `pwd.getpwnam` (NSS). The static Go binary uses `os/user` without cgo,
+  which ignores `/etc/nsswitch.conf`, so a user that exists only in LDAP,
+  SSSD or systemd-homed is reported as `local user does not exist`. The
+  numeric `"UID:GID"` form is unaffected.
+- **`ParseDuration` overflow.** A number too large for int64 seconds is
+  rejected immediately with `<field> is too large`; Python fails later.
+- **Inventory integers beyond int64** in `uid`/`gid` are rejected; pydantic
+  accepts them. Lone surrogate escapes in inventory JSON are accepted
+  (replaced with U+FFFD); pydantic rejects them.
