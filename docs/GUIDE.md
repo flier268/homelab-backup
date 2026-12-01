@@ -721,7 +721,18 @@ systemctl list-timers 'homelab-backup*'
 systemctl status homelab-backup.timer
 ```
 
-每 5 分鐘 timer 執行 `backupctl run-due`，只備份當下到期的服務。每週 maintenance 執行 retention 與 prune，check timer 另外執行 `restic check`；status timer 每 6 小時執行 `backupctl status --notify`（不等全域鎖），服務太久沒有成功備份、或全域鎖被持有超過 `alert.max_lock_age`（預設 13h）時回傳 2；同一問題只在變化或超過 `alert.renotify_after`（預設 24h）後才再推送，healthchecks 另會收到成功 ping。任一 service 失敗都會觸發 `homelab-backup-notify@`，在 journal 記錄 ALERT，並在設定 `alert.notify_url_file`（root 擁有、0600、https）時推送含錯誤第一行與該 unit 最後 30 行 journal 的通知；run-due 的失敗依服務分別節流，只推送剛失敗或超過 `alert.renotify_after` 的服務，run-due 本身 crash／逾時則依結果類型另外推送；這些內容會離開主機，請使用私人 topic 或信任的服務。
+每 5 分鐘 timer 執行 `backupctl run-due`，只備份當下到期的服務。每週 maintenance 執行 retention 與 prune，check timer 另外執行 `restic check`。
+
+告警只支援 healthchecks（`https://hc-ping.com/<uuid>`，或路徑含 `/ping/` 的自架 healthchecks），本機不保存任何告警狀態；何時通知、是否重複通知都由 healthchecks 決定。將 ping URL 寫入 `alert.notify_url_file` 指向的檔案（root 擁有、0600、https），並在 healthchecks 端把該 check 設為 period 6 小時、grace 至少 1 小時。
+
+- status timer 每 6 小時執行 `backupctl status --notify`（不等全域鎖），是唯一會送出成功 ping 的指令，而且只在一切正常時送出。
+- 下列任一情況會改送 `/fail` 並附上每個問題一行的說明：服務太久沒有成功備份、全域鎖被持有超過 `alert.max_lock_age`（預設 13h）、status 本身出錯、有排程的服務最近一次備份失敗、或 backup／maintenance／check unit 仍被 systemd 標記為 failed。
+- `status` 的結束碼不變：服務過期或鎖卡住時回傳 2，status 本身出錯回傳 1；後兩種情況只影響 ping，不影響結束碼。
+- 任一 service 失敗都會觸發 `homelab-backup-notify@`：一律在 journal 記錄 ALERT，並送出含 unit 名稱、systemd 結果與該 unit 最後 30 行 journal 的 `/fail`。重複失敗每次都會 ping，check 已經是 down 時 healthchecks 不會重複通知。
+- 問題排除後，check 要到下一次 status 執行才會恢復（最多 6 小時），也可手動執行 `sudo systemctl start homelab-backup-status.service`。
+- 未設定 URL、或 URL 不是 healthchecks ping URL 時只會印出 WARNING 並略過 ping，journal 的 ALERT 與結束碼照常。
+
+通知內容會離開主機，請使用自己的 healthchecks 專案或信任的自架服務。
 
 ## 20. 監控與 repository 維護
 

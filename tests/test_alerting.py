@@ -444,11 +444,11 @@ class AlertConfigTests(unittest.TestCase):
         })
         self.assertEqual(loaded['alert']['max_success_age'], '36h')
 
-    def test_removed_renotify_after_is_rejected_by_name(self):
-        with self.assertRaises(SystemExit):
-            self._load({'renotify_after': '24h'})
+    def test_retired_renotify_after_is_ignored_with_warning(self):
+        loaded = self._load({'renotify_after': '24h', 'max_lock_age': '13h'})
+        self.assertEqual(loaded['alert'], {'max_lock_age': '13h'})
         self.assertIn(
-            "unsupported alert fields: ['renotify_after']", self.stderr.getvalue(),
+            'alert.renotify_after is no longer used', self.stderr.getvalue(),
         )
 
     def test_invalid_alert_values_are_rejected(self):
