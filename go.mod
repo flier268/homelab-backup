@@ -2,4 +2,7 @@ module github.com/flier268/homelab-backup
 
 go 1.27.4
 
-require golang.org/x/sys v0.50.0
+require (
+	go.yaml.in/yaml/v4 v4.0.0
+	golang.org/x/sys v0.50.0
+)
