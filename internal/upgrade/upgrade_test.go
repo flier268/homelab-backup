@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -231,7 +232,7 @@ func TestDigestMismatchOrTruncationNeverReachesTheInstaller(t *testing.T) {
 	}
 }
 
-func TestAbsoluteMemberIsConfinedToTheTemporaryTree(t *testing.T) {
+func TestAbsoluteMemberIsRejectedAndNothingIsInstalled(t *testing.T) {
 	outside := "/tmp/homelab-backup-upgrade-test-escape"
 	os.Remove(outside)
 	archive := releaseArchive(t, "9.9.9", []entry{
@@ -242,8 +243,9 @@ func TestAbsoluteMemberIsConfinedToTheTemporaryTree(t *testing.T) {
 		"SHA256SUMS":                  checksums(archive, "9.9.9"),
 		"homelab-backup-9.9.9.tar.gz": archive,
 	}, 0)
-	if r.err != nil {
-		t.Fatal(r.err)
+	assertUpgradeError(t, r.err, "absolute")
+	if len(r.installs) != 0 {
+		t.Fatal("installer ran")
 	}
 	if _, err := os.Lstat(outside); err == nil {
 		os.Remove(outside)
@@ -318,7 +320,7 @@ func TestInstallerStartFailureIsAnUpgradeFailure(t *testing.T) {
 		"SHA256SUMS":                  checksums(archive, "9.9.9"),
 		"homelab-backup-9.9.9.tar.gz": archive,
 	}, 0)
-	assertUpgradeError(t, r.err, `^upgrade failed: \[Errno 2\] No such file or directory: '/bin/bash'$`)
+	assertUpgradeError(t, r.err, `^upgrade failed: .*/bin/bash`)
 	opts := r.installs[0].opts
 	if !opts.Quiet || !opts.NoCheck {
 		t.Fatalf("subprocess.run is called directly: no echo line, check=False; got %+v", opts)
@@ -327,10 +329,10 @@ func TestInstallerStartFailureIsAnUpgradeFailure(t *testing.T) {
 
 func TestNetworkFailureIsReportedAsUpgradeError(t *testing.T) {
 	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS": errs.New(URLError, "<urlopen error no route>"),
+		"SHA256SUMS": errors.New("no route"),
 	}, 0)
 	assertUpgradeError(t, r.err, "no route")
-	if r.err.Error() != "upgrade failed: <urlopen error no route>" {
+	if r.err.Error() != "upgrade failed: no route" {
 		t.Fatal(r.err)
 	}
 }
