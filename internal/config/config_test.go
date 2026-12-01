@@ -1,0 +1,416 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/stdio"
+)
+
+// skipFixtures lists fixture cases whose outcome depends on a YAML 1.1
+// number form that Go's library resolves differently from PyYAML (the plan
+// leaves these to the library): 0o1 is an integer here and a string in
+// PyYAML. Nothing else is skipped.
+var skipFixtures = map[string]string{
+	"version-0o1": "0o1 is a YAML 1.2 octal integer in the Go library, a string in PyYAML",
+}
+
+// capture swaps stdio and returns the stderr buffer.
+func capture(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	t.Cleanup(stdio.Swap(&out, &errOut))
+	return &errOut
+}
+
+// useConfig points CFG at a fresh path and resets the once-per-process flag.
+func useConfig(t *testing.T) string {
+	t.Helper()
+	old, oldLoad := CFG, loadYAML
+	CFG = filepath.Join(t.TempDir(), "config.yaml")
+	trustedRootsWarningShown = false
+	t.Setenv("HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE", "")
+	t.Cleanup(func() { CFG, loadYAML = old, oldLoad })
+	return CFG
+}
+
+func baseData(root string) map[string]any {
+	return map[string]any{
+		"version": 1, "host_id": "host", "repository": "repo",
+		"password_file": root + "/password", "rclone_config": root + "/rclone.conf",
+		"cache_root": root + "/cache", "volume_helper_image": "helper",
+		"state_root": root + "/state", "lock_file": root + "/lock",
+		"services_root": root + "/services", "staging_root": root + "/staging",
+		"restore_root": root + "/restore",
+	}
+}
+
+func with(base map[string]any, over map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range over {
+		if v == nil {
+			delete(out, k)
+		} else {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func mockLoad(data map[string]any) {
+	loadYAML = func(string, bool) (any, error) { return data, nil }
+}
+
+func wantDie(t *testing.T, err error) {
+	t.Helper()
+	if !errs.Is(err, errs.SystemExit) {
+		t.Fatalf("want SystemExit, got %v", err)
+	}
+}
+
+// fixture types, see parity/README.md.
+type fixtureCase struct {
+	ID       string `json:"id"`
+	Function string `json:"function"`
+	Input    struct {
+		Text      *string           `json:"text"`
+		FileMode  string            `json:"file_mode"`
+		FileOwner string            `json:"file_owner"`
+		DirMode   string            `json:"dir_mode"`
+		Symlink   bool              `json:"symlink"`
+		Env       map[string]string `json:"env"`
+	} `json:"input"`
+	Expected struct {
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+		Stderr []string        `json:"stderr"`
+	} `json:"expected"`
+}
+
+func decodeTagged(raw json.RawMessage) any {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		panic(err)
+	}
+	var walk func(any) any
+	walk = func(v any) any {
+		switch x := v.(type) {
+		case json.Number:
+			n, _ := x.Int64()
+			return int(n)
+		case []any:
+			for i := range x {
+				x[i] = walk(x[i])
+			}
+		case map[string]any:
+			if f, ok := x["$float"].(string); ok && len(x) == 1 {
+				n, _ := strconv.ParseFloat(f, 64)
+				return n
+			}
+			for k := range x {
+				x[k] = walk(x[k])
+			}
+		}
+		return v
+	}
+	return walk(v)
+}
+
+func prefixes(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if i := strings.Index(l, ":"); i > 0 {
+			out = append(out, l[:i])
+		}
+	}
+	return out
+}
+
+func TestConfigFixtures(t *testing.T) {
+	raw, err := os.ReadFile("../../parity/fixtures/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Cases []fixtureCase `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string][2]int{}
+	for _, c := range doc.Cases {
+		c := c
+		t.Run(c.ID, func(t *testing.T) {
+			name := c.Function[strings.LastIndex(c.Function, ".")+1:]
+			tally := counts[name]
+			tally[1]++
+			defer func() {
+				if !t.Failed() && !t.Skipped() {
+					tally[0]++
+				}
+				counts[name] = tally
+			}()
+			if why, ok := skipFixtures[c.ID]; ok {
+				t.Skip(why)
+			}
+			if c.Input.FileOwner != "" && c.Input.FileOwner != "0:0" && os.Geteuid() != 0 {
+				t.Skip("requires root to chown the fixture file")
+			}
+			errOut := capture(t)
+			path := useConfig(t)
+			for k, v := range c.Input.Env {
+				t.Setenv(k, v)
+			}
+			dir := filepath.Dir(path)
+			if c.Input.Text != nil {
+				target := path
+				if c.Input.Symlink {
+					target = filepath.Join(dir, "target.yaml")
+				}
+				mode := os.FileMode(0o600)
+				if c.Input.FileMode != "" {
+					n, _ := strconv.ParseUint(c.Input.FileMode, 8, 32)
+					mode = os.FileMode(n)
+				}
+				if err := os.WriteFile(target, []byte(*c.Input.Text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(target, mode); err != nil {
+					t.Fatal(err)
+				}
+				if c.Input.Symlink {
+					if err := os.Symlink(target, path); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if c.Input.DirMode != "" {
+				n, _ := strconv.ParseUint(c.Input.DirMode, 8, 32)
+				mode := os.FileMode(n & 0o777)
+				if n&0o1000 != 0 {
+					mode |= os.ModeSticky
+				}
+				if err := os.Chmod(dir, mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var got any
+			if strings.HasSuffix(c.Function, "config_lock_file") {
+				got, err = LockFile()
+			} else {
+				got, err = Cfg()
+			}
+			if c.Expected.OK != (err == nil) {
+				t.Fatalf("accept=%v, want %v (err %v)", err == nil, c.Expected.OK, err)
+			}
+			wantLines := prefixes(c.Expected.Stderr)
+			if gotLines := prefixes(strings.Split(strings.TrimSpace(errOut.String()), "\n")); err == nil && fmt.Sprint(gotLines) != fmt.Sprint(wantLines) && len(wantLines)+len(gotLines) > 0 {
+				t.Errorf("stderr prefixes %v, want %v", gotLines, wantLines)
+			}
+			if err != nil {
+				return
+			}
+			var want any = decodeTagged(c.Expected.Result)
+			if name == "cfg" {
+				// The result is a GlobalConfig; compare as a plain map.
+				b, _ := json.Marshal(got)
+				got = decodeTagged(b)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("result %v, want %v", got, want)
+			}
+		})
+	}
+	t.Cleanup(func() {
+		for name, n := range counts {
+			t.Logf("fixtures %s: %d/%d passed", name, n[0], n[1])
+		}
+	})
+}
+
+// ports GlobalConfigValidationTests.
+
+func TestSecureConfigReadErrorIncludesSuggestedFix(t *testing.T) {
+	errOut := capture(t)
+	useConfig(t)
+	loadYAML = func(string, bool) (any, error) {
+		return nil, errs.NewRemediableCommand("control file is group/world writable",
+			"sudo", "chmod", "go-w", "--", "/etc/homelab-backup/config.yaml")
+	}
+	_, err := Cfg()
+	wantDie(t, err)
+	if !strings.Contains(errOut.String(), "suggested fix: sudo chmod go-w -- /etc/homelab-backup/config.yaml") {
+		t.Errorf("stderr: %q", errOut.String())
+	}
+}
+
+func TestGlobalVersionMustBeOne(t *testing.T) {
+	for _, version := range []any{nil, 2, true} {
+		capture(t)
+		root := useConfig(t)
+		mockLoad(with(baseData(filepath.Dir(root)), map[string]any{"version": version}))
+		_, err := Cfg()
+		wantDie(t, err)
+	}
+}
+
+func TestGlobalConfigSymlinkAndWritableAreRejected(t *testing.T) {
+	for _, name := range []string{"symlink", "group-writable", "lock-symlink"} {
+		capture(t)
+		path := useConfig(t)
+		target := path
+		if name != "group-writable" {
+			target = filepath.Join(filepath.Dir(path), "target.yaml")
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(target, []byte("version: 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if name == "group-writable" {
+			if err := os.Chmod(target, 0o660); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var err error
+		if name == "lock-symlink" {
+			_, err = LockFile()
+		} else {
+			_, err = Cfg()
+		}
+		wantDie(t, err)
+	}
+}
+
+func TestReleaseHelperImageOverridesPersistentConfig(t *testing.T) {
+	capture(t)
+	path := useConfig(t)
+	t.Setenv("HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE", "homelab/volume-rsync:release.test")
+	mockLoad(baseData(filepath.Dir(path)))
+	c, err := Cfg()
+	if err != nil || c["volume_helper_image"] != "homelab/volume-rsync:release.test" {
+		t.Fatalf("%v %v", c["volume_helper_image"], err)
+	}
+}
+
+func TestTrustedDataRootsIsIgnoredWithOneDeprecationWarning(t *testing.T) {
+	errOut := capture(t)
+	path := useConfig(t)
+	data := with(baseData(filepath.Dir(path)), map[string]any{"trusted_data_roots": []any{"relative"}})
+	mockLoad(data)
+	c, err := Cfg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c["trusted_data_roots"]; ok {
+		t.Error("trusted_data_roots kept")
+	}
+	data["trusted_data_roots"] = []any{"relative"}
+	if _, err := Cfg(); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(errOut.String(), "deprecated and ignored"); n != 1 {
+		t.Errorf("warning printed %d times: %q", n, errOut.String())
+	}
+}
+
+func TestOptionalSectionsMustBeMappingsWithKnownFields(t *testing.T) {
+	for _, over := range []map[string]any{
+		{"rclone": []any{"not-a-mapping"}},
+		{"check": "not-a-mapping"},
+		{"rclone": map[string]any{"unknown": "value"}},
+		{"check": map[string]any{"unknown": "value"}},
+		{"rclone": map[string]any{"bwlimit": 10}},
+		{"check": map[string]any{"read_data_subset": 5}},
+		{"unexpected": true},
+	} {
+		capture(t)
+		path := useConfig(t)
+		mockLoad(with(baseData(filepath.Dir(path)), over))
+		_, err := Cfg()
+		wantDie(t, err)
+	}
+}
+
+func TestOptionalSectionErrorsPrecedeRootSeparationErrors(t *testing.T) {
+	errOut := capture(t)
+	path := useConfig(t)
+	data := baseData(filepath.Dir(path))
+	data["rclone"] = []any{}
+	data["staging_root"] = data["restore_root"]
+	mockLoad(data)
+	_, err := Cfg()
+	wantDie(t, err)
+	if got := errOut.String(); !strings.HasPrefix(got, "ERROR: ") || !strings.Contains(got, "rclone must be a mapping") || strings.Contains(got, "overlap") {
+		t.Errorf("stderr: %q", got)
+	}
+}
+
+func TestPrimaryRootsMustBePairwiseSeparate(t *testing.T) {
+	names := []string{"services_root", "staging_root", "restore_root"}
+	for i, left := range names {
+		for _, right := range names[i+1:] {
+			for _, relation := range []string{"equal", "left-parent", "right-parent"} {
+				capture(t)
+				path := useConfig(t)
+				root := filepath.Dir(path)
+				data := baseData(root)
+				shared := root + "/" + left + "-" + right
+				switch relation {
+				case "equal":
+					data[left], data[right] = shared, shared
+				case "left-parent":
+					data[left], data[right] = shared, shared+"/child"
+				default:
+					data[left], data[right] = shared+"/child", shared
+				}
+				mockLoad(data)
+				_, err := Cfg()
+				if !errs.Is(err, errs.SystemExit) {
+					t.Errorf("%s %s %s accepted", left, right, relation)
+				}
+			}
+		}
+	}
+}
+
+func TestDestructiveRootsMustNotOverlapControlPaths(t *testing.T) {
+	for _, destructive := range []string{"staging_root", "restore_root"} {
+		for _, protected := range []string{"password_file", "rclone_config", "cache_root", "state_root", "lock_file"} {
+			for _, relation := range []string{"equal", "control-inside", "root-inside"} {
+				capture(t)
+				path := useConfig(t)
+				root := filepath.Dir(path)
+				data := baseData(root)
+				shared := root + "/" + destructive + "-" + protected
+				switch relation {
+				case "equal":
+					data[destructive], data[protected] = shared, shared
+				case "control-inside":
+					data[destructive], data[protected] = shared, shared+"/control"
+				default:
+					data[destructive], data[protected] = shared+"/work", shared
+				}
+				mockLoad(data)
+				_, err := Cfg()
+				if !errs.Is(err, errs.SystemExit) {
+					t.Errorf("%s %s %s accepted", destructive, protected, relation)
+				}
+			}
+		}
+	}
+}
