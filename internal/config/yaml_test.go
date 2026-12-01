@@ -63,8 +63,8 @@ func TestParseYAMLRejects(t *testing.T) {
 		"recursive alias":   "a: &x [*x]",
 		"merge of scalar":   "a:\n  <<: 5",
 	} {
-		if _, err := ParseYAML(in); !errs.Is(err, errs.ValueError) {
-			t.Errorf("%s: want ValueError, got %v", name, err)
+		if _, err := ParseYAML(in); !errs.Is(err, YAMLError) {
+			t.Errorf("%s: want YAMLError, got %v", name, err)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,9 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/security"
 )
+
+// YAMLError is yaml.YAMLError: the text is not a loadable YAML document.
+var YAMLError = errs.NewKind("YAMLError", errs.Exception)
 
 // maxYAMLDepth bounds recursion through nested collections and aliases, so a
 // self-referencing anchor cannot overflow the stack.
@@ -63,24 +67,24 @@ func LoadYAML(path string, protected bool) (any, error) {
 func ParseYAML(text string) (any, error) {
 	dec, err := yaml.NewLoader(strings.NewReader(text))
 	if err != nil {
-		return nil, errs.Value("invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
 	}
 	var doc yaml.Node
 	if err := dec.Load(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
 			return map[string]any{}, nil
 		}
-		return nil, errs.Value("invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
 	}
 	var second yaml.Node
 	if err := dec.Load(&second); err == nil {
-		return nil, errs.Value("invalid YAML: expected a single document in the stream")
+		return nil, errs.Errorf(YAMLError, "invalid YAML: expected a single document in the stream")
 	} else if !errors.Is(err, io.EOF) {
-		return nil, errs.Value("invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
 	}
 	value, err := convert(&doc, 0)
 	if err != nil {
-		return nil, errs.Value("invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
 	}
 	if falsy(value) {
 		return map[string]any{}, nil
@@ -114,9 +118,19 @@ var yaml11Bool = map[string]bool{
 	"no": false, "No": false, "NO": false, "false": false, "False": false, "FALSE": false, "off": false, "Off": false, "OFF": false,
 }
 
+// safeTags are the explicit tags safe_load knows that ParseYAML supports;
+// any other (!!python/..., !!set, local tags) is an error as in PyYAML.
+var safeTags = map[string]bool{
+	"!!str": true, "!!int": true, "!!float": true, "!!bool": true, "!!null": true,
+	"!!seq": true, "!!map": true, "!!timestamp": true, "!!binary": true, "!!merge": true,
+}
+
 func convert(n *yaml.Node, depth int) (any, error) {
 	if depth > maxYAMLDepth {
 		return nil, fmt.Errorf("line %d: document nests too deeply", n.Line)
+	}
+	if n.Style&yaml.TaggedStyle != 0 && !safeTags[n.Tag] {
+		return nil, fmt.Errorf("line %d: unsupported tag %s", n.Line, n.Tag)
 	}
 	switch n.Kind {
 	case yaml.DocumentNode:
@@ -233,6 +247,12 @@ func convertScalar(n *yaml.Node) (any, error) {
 		return n.Value, nil
 	case "!!null":
 		return nil, nil
+	case "!!binary":
+		data, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(n.Value), ""))
+		if err != nil {
+			return nil, fmt.Errorf("line %d: invalid !!binary: %v", n.Line, err)
+		}
+		return data, nil
 	case "!!bool", "!!float", "!!int", "!!timestamp":
 		var v any
 		if err := n.Decode(&v); err != nil {
