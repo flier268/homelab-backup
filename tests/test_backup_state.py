@@ -12,46 +12,6 @@ from tests.helpers import manifest
 
 
 class BackupStateTests(unittest.TestCase):
-    def setUp(self):
-        self.repository_id_patch = mock.patch.object(
-            backup, 'restic_repository_id', return_value='a' * 64,
-        )
-        self.repository_id_patch.start()
-
-    def tearDown(self):
-        self.repository_id_patch.stop()
-
-    def test_snapshot_fingerprint_can_be_invalidated_after_deletion(self):
-        state = {
-            'last_result': 'success',
-            'last_snapshot_fingerprint': 'sha256:' + '1' * 64,
-            'last_snapshot_context': 'sha256:' + '2' * 64,
-        }
-        with mock.patch.object(
-            backup_state, 'load_state', return_value=state,
-        ), mock.patch.object(backup_state, 'save_state') as save_mock:
-            backup_state.invalidate_snapshot_fingerprint(
-                {'state_root': '/state'}, 'demo',
-            )
-
-        save_mock.assert_called_once_with(
-            {'state_root': '/state'}, 'demo', {'last_result': 'success'},
-        )
-
-    def test_snapshot_fingerprint_must_be_valid_sha256(self):
-        with self.assertRaisesRegex(ValueError, 'SHA-256 fingerprint'):
-            backup_state.validate_state(
-                {'last_snapshot_fingerprint': 'not-a-fingerprint'},
-                service='demo',
-            )
-
-    def test_snapshot_context_must_be_valid_sha256(self):
-        with self.assertRaisesRegex(ValueError, 'SHA-256 fingerprint'):
-            backup_state.validate_state(
-                {'last_snapshot_context': 'not-a-fingerprint'},
-                service='demo',
-            )
-
     def test_state_path_rejects_unsafe_service_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -81,6 +41,26 @@ class BackupStateTests(unittest.TestCase):
                     )
                     with self.assertRaisesRegex(ValueError, 'backup state'):
                         backup_state.load_state(config, 'demo')
+
+    def test_load_state_drops_retired_snapshot_fingerprint_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root = Path(tmp) / 'state'
+            state_root.mkdir()
+            (state_root / 'demo.json').write_text(json.dumps({
+                'service': 'demo',
+                'last_result': 'success',
+                'last_snapshot_fingerprint': 'sha256:' + '1' * 64,
+                'last_snapshot_context': 'sha256:' + '2' * 64,
+            }), encoding='utf-8')
+
+            state = backup_state.load_state(
+                {'state_root': str(state_root)}, 'demo',
+            )
+
+            self.assertEqual(
+                state, {'service': 'demo', 'last_result': 'success'},
+            )
+            backup_state.validate_state(state, service='demo')
 
     def test_load_state_does_not_hide_read_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,8 +249,6 @@ class BackupStateTests(unittest.TestCase):
                         backup, 'stage_service', return_value=root,
                     ), mock.patch.object(
                         backup, 'restic_env', return_value={},
-                    ), mock.patch.object(
-                        backup, 'restic_repository_id', return_value='a' * 64,
                     ), mock.patch.object(backup, 'run'):
                 self.assertTrue(backup.backup_one({'host_id': 'host'}, value))
 
@@ -320,8 +298,6 @@ class BackupStateTests(unittest.TestCase):
                 backup, 'stage_service', return_value=root,
             ), mock.patch.object(
                 backup, 'restic_env', return_value={},
-            ), mock.patch.object(
-                backup, 'restic_repository_id', return_value='a' * 64,
             ), mock.patch.object(backup, 'run', side_effect=fake_run):
                 self.assertTrue(backup.backup_one({'host_id': 'host'}, value))
 

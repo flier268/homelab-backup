@@ -1,6 +1,4 @@
 import datetime as dt
-import json
-import re
 import shutil
 import sys
 from dataclasses import dataclass
@@ -19,7 +17,6 @@ from .common import (
     add_exception_note, clear_stale_restic_locks, die, format_remediable_error,
     restic_env, run, run_cleanup,
 )
-from .fingerprint import snapshot_context_fingerprint, stage_fingerprint
 from .manifest import (
     RETENTION_FLAGS, compose_model, manifest, manifests, service_label,
     requires_docker, validate_manifest,
@@ -34,31 +31,6 @@ from .storage import (
 )
 from .staging import _check_backup_space, stage_service
 from .types import GlobalConfig, ServiceManifest
-
-
-_RESTIC_REPOSITORY_ID_RE = re.compile(r'[0-9a-fA-F]{64}')
-
-
-def restic_repository_id(c):
-    result = run(
-        ['restic', 'cat', 'config'],
-        env=restic_env(c),
-        capture=True,
-    )
-    try:
-        repository_config = json.loads(result.stdout)
-    except (TypeError, json.JSONDecodeError) as err:
-        raise RuntimeError(
-            'Restic returned an invalid repository config'
-        ) from err
-    repository_id = (
-        repository_config.get('id')
-        if isinstance(repository_config, dict) else None
-    )
-    if not isinstance(repository_id, str) or not \
-            _RESTIC_REPOSITORY_ID_RE.fullmatch(repository_id):
-        raise RuntimeError('Restic repository config has an invalid repository ID')
-    return repository_id.lower()
 
 
 def due_status(c, m, now=None):
@@ -96,8 +68,6 @@ class BackupDependencies:
     cleanup: Callable
     remove_stage: Callable
     print_command_failure: Callable
-    fingerprint: Callable
-    repository_id: Callable
 
     @classmethod
     def production(cls):
@@ -116,8 +86,6 @@ class BackupDependencies:
             cleanup=run_cleanup,
             remove_stage=clear_control_leaf,
             print_command_failure=_print_command_failure,
-            fingerprint=stage_fingerprint,
-            repository_id=restic_repository_id,
         )
 
 
@@ -138,12 +106,12 @@ class BackupWorkflow:
         validate_manifest(self.m)
         self._mark_running()
         try:
-            stage, fingerprint = self._prepare_stage()
+            stage = self._prepare_stage()
         except Exception as err:
             self._record_precommit_failure(err, 'staging')
             raise
         try:
-            self._commit_snapshot(stage, fingerprint)
+            self._commit_snapshot(stage)
         except Exception as err:
             self._record_precommit_failure(err, 'restic')
             raise
@@ -194,29 +162,14 @@ class BackupWorkflow:
             self.c, self.m, stage, 0,
             allow_low_space=self.allow_low_space,
         )
-        return stage, deps.fingerprint(stage)
+        return stage
 
-    def _commit_snapshot(self, stage, fingerprint):
+    def _commit_snapshot(self, stage):
         deps = self.dependencies
-        snapshot_context = snapshot_context_fingerprint(
-            self.c, deps.repository_id(self.c),
-        )
-        unchanged = (
-            self.state.get('last_snapshot_fingerprint') == fingerprint
-            and self.state.get('last_snapshot_context') == snapshot_context
-        )
-        if unchanged and not self.m.get(
-                'create_snapshot_if_unchanged', False,
-        ):
-            print(f'SKIP: Backup content is unchanged for {self.label}')
-            return False
         deps.run_command([
             'restic', 'backup', '.', '--host', self.c['host_id'],
             '--tag', f"service:{self.m['service']}",
         ], cwd=stage, env=deps.restic_environment(self.c))
-        self.state['last_snapshot_fingerprint'] = fingerprint
-        self.state['last_snapshot_context'] = snapshot_context
-        return True
 
     def _record_precommit_failure(self, err, failure_phase):
         deps = self.dependencies
