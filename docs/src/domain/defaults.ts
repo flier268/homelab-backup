@@ -24,7 +24,6 @@ export function createServiceManifest(): ServiceManifest {
     version: 1,
     service: 'my-service',
     enabled: true,
-    create_snapshot_if_unchanged: false,
     schedule: {
       cron: '0 */6 * * *',
       retry_after: '30m',

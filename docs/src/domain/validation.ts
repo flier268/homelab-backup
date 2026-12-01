@@ -242,10 +242,6 @@ function validateService(service: ServiceManifest): ValidationIssue[] {
   if (service.enabled !== undefined && typeof service.enabled !== 'boolean') {
     issues.push(issue('enabled', '必須是布林值'))
   }
-  if (service.create_snapshot_if_unchanged !== undefined
-      && typeof service.create_snapshot_if_unchanged !== 'boolean') {
-    issues.push(issue('create_snapshot_if_unchanged', '必須是布林值'))
-  }
   if (!service.schedule || typeof service.schedule !== 'object') {
     issues.push(issue('schedule', '必須提供排程設定'))
   } else if (service.schedule.enabled !== false) {

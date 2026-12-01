@@ -60,14 +60,24 @@ def _discard_deprecated_trusted_roots(c):
         _TRUSTED_ROOTS_WARNING_SHOWN = True
 
 
+def _discard_retired_alert_fields(c):
+    # Local alert throttling is gone; a deployed config that still sets
+    # renotify_after must not stop every timer run after an upgrade.
+    alert = c.get('alert')
+    if isinstance(alert, dict) and 'renotify_after' in alert:
+        alert.pop('renotify_after')
+        print(
+            f'WARNING: {CFG}: alert.renotify_after is no longer used and is '
+            'ignored; remove it from the configuration',
+            file=sys.stderr,
+        )
+
+
 def _validate_optional_sections(c):
     optional_sections = {
         'rclone': {'bwlimit'},
         'check': {'read_data_subset'},
-        'alert': {
-            'max_success_age', 'max_lock_age', 'notify_url_file',
-            'renotify_after',
-        },
+        'alert': {'max_success_age', 'max_lock_age', 'notify_url_file'},
     }
     for section_name, section_fields in optional_sections.items():
         if section_name not in c:
@@ -86,7 +96,7 @@ def _validate_optional_sections(c):
         if not isinstance(subset, str) or not subset:
             die(f'{CFG}: check.read_data_subset must be a non-empty string')
     alert = c.get('alert', {})
-    for field in ('max_success_age', 'max_lock_age', 'renotify_after'):
+    for field in ('max_success_age', 'max_lock_age'):
         if field in alert:
             try:
                 parse_duration(alert[field], f'alert.{field}')
@@ -129,6 +139,7 @@ def cfg() -> GlobalConfig:
     if release_helper_image:
         c['volume_helper_image'] = release_helper_image
     _discard_deprecated_trusted_roots(c)
+    _discard_retired_alert_fields(c)
     _validate_optional_sections(c)
     _validate_root_separation(c)
     return c

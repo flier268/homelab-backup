@@ -320,7 +320,7 @@ class RestoreConfigsTests(unittest.TestCase):
 
 
 class DeploymentScriptTests(unittest.TestCase):
-    def test_release_archive_uses_permissions_accepted_by_upgrader(self):
+    def test_release_archive_uses_fixed_umask_and_export_ignores(self):
         workflow = (
             ROOT / '.github' / 'workflows' / 'ci-release.yml'
         ).read_text(encoding='utf-8')

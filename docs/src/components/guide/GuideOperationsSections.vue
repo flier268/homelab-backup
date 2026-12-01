@@ -109,7 +109,17 @@ sudo systemctl enable --now homelab-backup-status.timer
 
 systemctl list-timers 'homelab-backup*'
 systemctl status homelab-backup.timer</code></pre>
-    <p>每 5 分鐘 timer 執行 <code>backupctl run-due</code>，只備份當下到期的服務。每週 maintenance 執行 retention 與 prune，check timer 另外執行 <code>restic check</code>；status timer 每 6 小時執行 <code>backupctl status --notify</code>（不等全域鎖），服務太久沒有成功備份、或全域鎖被持有超過 <code>alert.max_lock_age</code>（預設 13h）時回傳 2；同一問題只在變化或超過 <code>alert.renotify_after</code>（預設 24h）後才再推送，healthchecks 另會收到成功 ping。任一 service 失敗都會觸發 <code>homelab-backup-notify@</code>，在 journal 記錄 ALERT，並在設定 <code>alert.notify_url_file</code>（root 擁有、0600、https）時推送含錯誤第一行與該 unit 最後 30 行 journal 的通知；run-due 的失敗依服務分別節流，只推送剛失敗或超過 <code>alert.renotify_after</code> 的服務，run-due 本身 crash／逾時則依結果類型另外推送；這些內容會離開主機，請使用私人 topic 或信任的服務。</p>
+    <p>每 5 分鐘 timer 執行 <code>backupctl run-due</code>，只備份當下到期的服務。每週 maintenance 執行 retention 與 prune，check timer 另外執行 <code>restic check</code>。</p>
+    <p>告警只支援 healthchecks（<code>https://hc-ping.com/&lt;uuid&gt;</code>，或路徑含 <code>/ping/</code> 的自架 healthchecks），本機不保存任何告警狀態；何時通知、是否重複通知都由 healthchecks 決定。將 ping URL 寫入 <code>alert.notify_url_file</code> 指向的檔案（root 擁有、0600、https），並在 healthchecks 端把該 check 設為 period 6 小時、grace 至少 1 小時。</p>
+    <ul>
+      <li>status timer 每 6 小時執行 <code>backupctl status --notify</code>（不等全域鎖），是唯一會送出成功 ping 的指令，而且只在一切正常時送出。</li>
+      <li>下列任一情況會改送 <code>/fail</code> 並附上每個問題一行的說明：服務太久沒有成功備份、全域鎖被持有超過 <code>alert.max_lock_age</code>（預設 13h）、status 本身出錯、有排程的服務最近一次備份失敗、或 backup／maintenance／check unit 仍被 systemd 標記為 failed。</li>
+      <li><code>status</code> 的結束碼不變：服務過期或鎖卡住時回傳 2，status 本身出錯回傳 1；後兩種情況只影響 ping，不影響結束碼。</li>
+      <li>任一 service 失敗都會觸發 <code>homelab-backup-notify@</code>：一律在 journal 記錄 ALERT，並送出含 unit 名稱、systemd 結果與該 unit 最後 30 行 journal 的 <code>/fail</code>。重複失敗每次都會 ping，check 已經是 down 時 healthchecks 不會重複通知。</li>
+      <li>問題排除後，check 要到下一次 status 執行才會恢復（最多 6 小時），也可手動執行 <code>sudo systemctl start homelab-backup-status.service</code>。</li>
+      <li>未設定 URL、或 URL 不是 healthchecks ping URL 時只會印出 WARNING 並略過 ping，journal 的 ALERT 與結束碼照常。</li>
+    </ul>
+    <p>通知內容會離開主機，請使用自己的 healthchecks 專案或信任的自架服務。</p>
   </section>
 
   <section id="monitor">

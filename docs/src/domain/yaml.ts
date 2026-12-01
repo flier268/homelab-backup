@@ -199,7 +199,8 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
   assertOptionalType(value, 'service', 'string', 'service')
   assertOptionalType(value, 'name', 'string', 'service')
   assertOptionalType(value, 'enabled', 'boolean', 'service')
-  assertOptionalType(value, 'create_snapshot_if_unchanged', 'boolean', 'service')
+  // Retired field: still present in older manifests; accept it and drop it.
+  delete value.create_snapshot_if_unchanged
 
   const mappingSections = [
     ['schedule', ['cron', 'retry_after', 'max_lateness', 'enabled']],

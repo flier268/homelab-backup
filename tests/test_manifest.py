@@ -17,17 +17,6 @@ class ComposeControlTests(unittest.TestCase):
             ):
                 manifest_module.validate_manifest(value)
 
-    def test_create_snapshot_if_unchanged_must_be_boolean(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            value = manifest(
-                Path(tmp), create_snapshot_if_unchanged='yes',
-            )
-            with self.assertRaisesRegex(
-                    ValueError,
-                    'create_snapshot_if_unchanged must be boolean',
-            ):
-                manifest_module.validate_manifest(value)
-
     def test_compose_run_uses_only_explicit_protected_controls(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

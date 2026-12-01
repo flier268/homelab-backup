@@ -8,7 +8,7 @@ Docker Compose 服務的 Restic + OneDrive 備份工具。
   Docker named volume；中間 symlink 不會被跟隨，leaf symlink 只備份 link 本身。
 - `backup.yaml` 會自動保存到每份 snapshot 的 `_meta/backup.yaml`，不必列入 `sources.paths`。
 - 備份 systemd timer 每 5 分鐘掃描到期服務；另有每週 maintenance／check 與每 6 小時
-  的 status timer，unit 失敗或太久沒有成功備份時記錄 ALERT，並可選擇推送 ntfy／healthchecks。
+  的 status timer，unit 失敗或太久沒有成功備份時記錄 ALERT，並可選擇 ping healthchecks。
 - 還原時可使用互動式選單，所有 repository 服務預設全選。
 - 批次備份與還原會隔離各服務錯誤；單一服務失敗不會跳過後續服務，最後
   統一列出失敗摘要並回傳非零狀態。
@@ -91,25 +91,23 @@ Release workflow 會拒絕 tag 與 `VERSION` 不一致的發布。
 sudo backupctl upgrade
 ```
 
+指令會下載最新 Release 的 `SHA256SUMS`，版本高於目前版本時才下載對應的
+`homelab-backup-X.Y.Z.tar.gz`，核對 SHA-256 後解壓並執行其中的 `install.sh`；
+已是最新版或 Release 較舊時不做任何事，不會降版。checksum 與 archive 都透過
+GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨立簽章信任根。
+任一步驟失敗時暫存內容都會清除，目前版本維持不變。
+
+也可以手動升級：取得新版本（在 Git checkout 執行 `git pull`，或依上方「全新安裝」
+的步驟下載並驗證 Release archive），再於新版本目錄執行 `sudo ./install.sh`。
+
+安裝器只有在 Python runtime、鎖定依賴、Docker helper、launcher 與 systemd units
+全部準備完成後才原子切換 `current`；失敗時目前版本仍維持啟用。
+
 升級後可由桌面使用者開啟目前版本隨附的離線指南與設定檔編輯器：
 
 ```bash
 backupctl docs
 ```
-
-`upgrade` 指令只允許從 `/usr/local/sbin/backupctl` 的 installed layout 執行，
-不支援從 Git checkout 啟動。它會先下載最新 Release 的 `SHA256SUMS`，確認版本高於目前
-版本後才下載對應的 `homelab-backup-X.Y.Z.tar.gz`；若已是最新版則直接成功結束，
-不下載 archive，也不允許降版或安裝 prerelease。
-
-archive 必須完整符合 Release 內的 SHA-256，且封裝只能包含預期的單一版本目錄、
-一般檔案與目錄，通過路徑及 `install.sh` 驗證後才會交給既有安裝器。checksum
-與 archive 都透過 GitHub HTTPS 下載；此校驗沿用 Release 的 `SHA256SUMS`，
-不另外提供獨立簽章信任根。
-
-下載、校驗、解壓或安裝任一步驟失敗時，暫存內容都會清除。既有安裝器只有在
-Python runtime、鎖定依賴、Docker helper、launcher 與 systemd units 全部準備
-完成後才原子切換 `current`；失敗時目前版本仍維持啟用。
 
 接著：
 
@@ -141,10 +139,6 @@ name: "Advent of Ascension Plus-2026"
 `.`、`_`、`-`；可選的 `name` 是顯示文字，可在單字間使用單一空白。不同分類下
 的 `service` 仍不得重複。快照會記錄 manifest 相對目錄供人工重建時參考；
 repository 內的 manifest 本身不會取得 root 寫入授權。
-
-備份完成 staging 後會比較上次成功快照的內容指紋；內容未變時預設不建立新的
-Restic snapshot。若某個服務需要每次排程都留下時間點版本，可在
-`backup.yaml` 設定 `create_snapshot_if_unchanged: true`。
 
 ## 解除安裝
 

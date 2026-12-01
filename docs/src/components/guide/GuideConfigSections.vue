@@ -61,14 +61,12 @@ sudo ./backup-configs.sh</code></pre>
         <tr><td><code>service</code></td><td>穩定唯一 ID，用於 CLI、tag、state、staging 與 restore；不可含空白。</td></tr>
         <tr><td><code>name</code></td><td>可選顯示名稱，不影響備份身分。</td></tr>
         <tr><td><code>enabled</code></td><td>控制是否參與排程；停用的 manifest 仍參與 ID 重名檢查。</td></tr>
-        <tr><td><code>create_snapshot_if_unchanged</code></td><td>內容未變時是否仍強制建立時間點 snapshot。</td></tr>
       </tbody>
     </table>
     <pre v-pre><code>version: 1
 service: advent-of-ascension-plus-2026
 name: "Advent of Ascension Plus-2026"
 enabled: true
-create_snapshot_if_unchanged: false
 
 schedule:
   cron: "0 2,8,14,20 * * *"

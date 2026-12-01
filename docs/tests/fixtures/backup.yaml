@@ -2,7 +2,6 @@ version: 1
 service: editor-test
 name: Editor Test
 enabled: true
-create_snapshot_if_unchanged: false
 schedule:
   cron: "0 */6 * * *"
   retry_after: 30m

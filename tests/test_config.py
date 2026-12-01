@@ -26,6 +26,17 @@ class ManifestValidationTests(unittest.TestCase):
                 }),
             ))
 
+    def test_retired_manifest_field_is_accepted_and_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            value = manifest(
+                Path(tmp), consistency={'mode': 'files'},
+                create_snapshot_if_unchanged=False,
+            )
+            self.assertTrue(manifest_module.validate_manifest(value))
+
+            with self.assertRaisesRegex(ValueError, 'unsupported manifest fields'):
+                manifest_module.validate_manifest({**value, 'bogus': 1})
+
     def test_files_mode_accepts_paths_and_rejects_docker_sections(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -45,9 +45,8 @@ sudo systemctl disable --now homelab-backup.timer homelab-backup-maintenance.tim
 
 ## 2.（建議）設定告警通知
 
-二選一：ntfy topic URL（例如 `https://ntfy.sh/<很長的隨機 topic>`），或
-healthchecks.io ping URL（`https://hc-ping.com/<uuid>`；路徑含 `/ping/` 的自架
-healthchecks 也會被當成 healthchecks）。
+只支援 healthchecks 的 ping URL：healthchecks.io（`https://hc-ping.com/<uuid>`），
+或路徑含 `/ping/` 的自架 healthchecks。其他 URL（例如 ntfy topic）會被拒絕。
 
 ```bash
 sudo install -m 0600 -o root -g root /dev/null /etc/homelab-backup/notify-url
@@ -58,7 +57,7 @@ URL 檔的限制（不符合時只會印 `WARNING` 並略過推送，journal 的
 
 - 必須是 root 擁有的一般檔案（不跟隨 symlink），所在目錄也要受保護；
 - mode 不可有任何 group/other 位元（0600 或更嚴格），例如 0640、0644 都會被拒絕；
-- 只取第一個非空行，且必須是 `https://` URL。
+- 只取第一個非空行，且必須是 `https://` 的 healthchecks ping URL。
 
 在 `/etc/homelab-backup/config.yaml` 末尾加上（除 `notify_url_file` 外都可省略）：
 
@@ -67,7 +66,6 @@ alert:
   notify_url_file: /etc/homelab-backup/notify-url
   # max_success_age: 36h   # 見下方說明
   # max_lock_age: 13h      # 預設 13h
-  # renotify_after: 24h    # 預設 24h
 ```
 
 - `max_success_age`：每個排程中的服務的門檻是「兩個排程週期 + 1 小時」
@@ -76,19 +74,18 @@ alert:
   從第一次被看到的時間起算。
 - `max_lock_age`：全域鎖被同一個 backup／check 持有超過此值就告警。請保持大於
   `homelab-backup.service` 的 `TimeoutStartSec=12h`。
-- `renotify_after`：同一個問題沒有變化時，至少隔這麼久才再推送一次（run-due 的
-  失敗是每個服務各自計算，見步驟 7）。
+- `renotify_after` 已移除：設定檔若還留著這個欄位，所有會讀設定的指令都會以
+  `unsupported alert fields: ['renotify_after']` 失敗，升級前請先刪掉。
 
-> **注意：通知內容會離開主機。** 通知內文會列出每個失敗服務（run-due）或每個
-> status 錯誤／過期服務的 `last error` 的**第一行**（截斷為 200 字元）；
+> **注意：通知內容會離開主機。** `status --notify` 的內文會列出每個 status
+> 錯誤、過期服務或最近一次備份失敗的服務的 `last error` 的**第一行**（截斷為 200 字元）；
 > `homelab-backup-notify@` 推送時另外附上失敗 unit 最後 30 行 journal
 > （`journalctl --unit <unit> --lines 30 --output cat`）。每則推送（`notify@` 與
-> `status --notify` 皆同）標題加內文以 UTF-8 計最多 3900 bytes（ntfy 單則上限
-> 4096 bytes）：摘要放最前面，放不下時從 journal 開頭裁掉、只保留結尾（摘要本身
+> `status --notify` 皆同）標題加內文以 UTF-8 計最多 3900 bytes（healthchecks
+> 會截斷過長的內文）：摘要放最前面，放不下時從 journal 開頭裁掉、只保留結尾（摘要本身
 > 過長時截斷摘要結尾、不附 journal；`status --notify` 沒有 journal，只會截斷摘要），
 > 一律在字元邊界切開，不會產生不合法的 UTF-8；被裁掉處以 `…` 標示。
-> 這些內容可能包含服務名稱、路徑、容器名稱與錯誤訊息。ntfy 請用私人或自架
-> server、夠長的隨機 topic（公開 ntfy.sh 上知道 topic 的人都能讀），或改用你信任的
+> 這些內容可能包含服務名稱、路徑、容器名稱與錯誤訊息，請使用你信任的
 > healthchecks 服務。
 
 沒有設定 URL 也可以：失敗時 journal 裡一定會有 `ALERT:` 行，`systemctl --failed`
@@ -199,85 +196,39 @@ restic check 想立即跑一次：`sudo systemctl start homelab-backup-check.ser
 # a) 通知管道本身（不用等到真的失敗）
 sudo systemctl start homelab-backup-notify@manual-test.service
 journalctl -u homelab-backup-notify@manual-test.service -n 20 --no-pager
-#    應看到 "ALERT: systemd unit failed: manual-test"，並收到 ntfy／healthchecks 變紅
+#    應看到 "ALERT: systemd unit failed: manual-test"，且 healthchecks 變紅
 
 # b) 太久沒成功的門檻
 sudo backupctl status --max-age 1m; echo "exit=$?"      # 應為 exit=2
-sudo backupctl status --max-age 1m --notify              # 應收到「backups are stale」
+sudo backupctl status --max-age 1m --notify              # healthchecks 收到 /fail「backups are stale」
 
 # c) OnFailure= 串接（在仍有過期服務時執行）
 sudo systemctl start homelab-backup-status.service
 systemctl status 'homelab-backup-notify@homelab-backup-status.service.service' --no-pager
 ```
 
-推送是節流的，測試時要知道：
+推送沒有節流，也不在本機記任何告警狀態；去重交給 healthchecks（它只在 check
+轉紅／轉綠、或太久沒收到 ping 時通知）：
 
-- 已送出的告警記在 `<state_root>/_alerts.json`（預設
-  `/var/lib/homelab-backup/state/_alerts.json`）。同一個問題在
-  `alert.renotify_after`（預設 24h）內不會再推送，只在 journal 記錄。測試想重複觸發
-  時可刪掉這個檔案。
-- 讀寫 `_alerts.json` 時都會持有 `<state_root>/_alerts.lock`（不是全域鎖，所以
-  backup 卡住時告警照常運作），多個 notify／status 同時執行也不會互相覆蓋狀態。
-- **`homelab-backup.service`（run-due）依服務分別節流。** run-due 結束時記下這一輪
-  失敗的服務（含錯誤第一行）與本次的 `INVOCATION_ID`。`notify-failure` 只推送
-  「剛進入失敗」（沒有紀錄）或上次推送已超過 `renotify_after` 的服務；同一則通知
-  可列出多個服務，其他仍在失敗但已通知過的服務只在 `failed: ...` 行下方附註名稱
-  （在各服務明細之前，內文過長被截斷時也不會被切掉）。某服務備份**成功**只清掉
-  該服務的紀錄；這一輪沒排到的服務保留紀錄；「No backups are due」或其他服務成功
-  都不會清掉別人的紀錄。所以一個服務持續失敗、其他服務照常成功時，24h 內只推送
-  一次；修好後再壞會立即推送。節流只看服務名稱（每個服務只記 `notified_at`）：
-  仍在失敗的服務即使錯誤訊息變了，在 `renotify_after` 內也不會再推送，新的錯誤
-  只出現在 journal 與 `status` 的 `last_error`。已從 manifest 移除的服務，其紀錄
-  只會在有嘗試備份或有服務失敗的一輪被清掉（「No backups are due」的一輪不會），
-  所以清理會延後到下一次有備份排到的一輪。
-- **run-due 沒做完紀錄就結束**（crash、逾時、OOM、被 kill、設定錯誤）時，
-  `notify-failure` 不採用舊的失敗紀錄：只有紀錄裡的 invocation id 等於 systemd
-  傳來的 `MONITOR_INVOCATION_ID` 才採用。否則以獨立問題推送，標題如
-  `homelab-backup.service failed (timeout)`，內文附 `MONITOR_SERVICE_RESULT`／
-  `MONITOR_EXIT_CODE`／`MONITOR_EXIT_STATUS`。這類推送依結果類型（`crash:<result>`）
-  分別節流：第一次或換成新的結果類型時立即推送，持續發生時每 `renotify_after`
-  最多一次（沒推送成功的那次不算）。每次 crash（不論有沒有推送）都會更新該類型的
-  `last_seen_at`，並把當下備份狀態（`last_result`）仍是 `running` 的服務名稱
-  併入該紀錄的 `running` 清單（同一類型重複 crash 時取聯集；讀不到或損壞的備份
-  狀態略過，manifest 讀不到時清單為空）。任何一輪做完紀錄的 run-due——包括
-  「No backups are due」的一輪與有服務失敗的一輪——都會檢查 `crash:<result>` 紀錄：
-  - 有 `running` 清單時：清單中的服務在之後某一輪備份**成功**、或已從 manifest
-    移除，就從清單拿掉；`last_seen_at` 已滿 `renotify_after` 時整筆清掉。清單
-    拿空後改用下一條規則。
-  - 沒有（或已拿空）`running` 清單時（crash 不在備份途中，或舊版寫的紀錄）：
-    `last_seen_at` 已滿 1 小時就清掉。
-  （「No backups are due」的一輪不動各服務的紀錄，沒有要改的 crash 紀錄時也不會
-  建立或改寫 `_alerts.json`。）crash 的那一輪本身沒做完紀錄，不會清任何東西。
-  所以「每小時（或每 30 分鐘）被 OOM kill 一次、中間各輪正常」24h 內只推送一次；
-  在某服務備份途中 crash、之後該服務一直沒有成功備份（例如每天同一個服務都被
-  OOM kill，中間只有「No backups are due」，或該服務一直在失敗）時，紀錄保留到
-  安靜滿 `renotify_after`，所以同一種 crash 每 `renotify_after` 最多推送一次
-  （預設 24h：每天被 kill 一次的每日服務 72h 內推送 3 次，每 2h 或 6h 被 kill
-  一次則 24h 內只推送 1 次）。被 kill 的服務之後成功備份過、且 crash 停了至少
-  1 小時後再發生，或 crash 停了 `renotify_after` 後再發生，都會立即推送。
-  不在備份途中的 crash（例如設定錯誤）停了至少 1 小時（期間至少有一輪正常結束）
-  後再發生會立即推送，即使只有每日排程的服務、或有服務一直在失敗也一樣。
-  systemd 低於 251（沒有 `MONITOR_INVOCATION_ID`）時，
-  改採 20 分鐘內、尚未被前一次 notify-failure 用過的紀錄。
-- maintenance／check 依 unit 節流；成功跑完一次會清掉該 unit 的紀錄，下次再失敗
-  立即推送。`status` 跑完且一切正常（沒有過期、沒有鎖卡住、沒有 status 錯誤）時
-  也會清掉 `homelab-backup-status.service` 的紀錄。
-- `status` 問題內容（過期服務集合／鎖卡住／status 本身出錯）改變時立即推送。
-- `homelab-backup-status.service` 失敗時，若 `status --notify` 剛推送過同一個問題
-  （exit 2），`notify@` 只記 `ALERT:` 行而不再重複推送；所以 c) 可能只在 journal
-  看到。判斷依據是 status 記下的 `INVOCATION_ID` 必須等於 `MONITOR_INVOCATION_ID`；
-  有 `MONITOR_INVOCATION_ID` 但紀錄沒有 id 時一律推送，只有 systemd 沒提供
-  `MONITOR_INVOCATION_ID` 時才退回 20 分鐘時間窗。`status` 本身出錯（exit 1）則一律
-  由 `notify-failure` 推送，所以這時會收到**兩則**通知：`status --notify` 自己的
-  推送（`status error: ...`，依問題內容節流）與 `OnFailure=` 觸發的
-  `homelab-backup-status.service failed`（依 unit 與 `renotify_after` 節流）。
+- `status --notify` 是唯一會送成功 ping 的地方：一切正常才送；有過期服務、鎖卡住
+  或 status 本身出錯時改送 `<url>/fail`，內文列出問題。
+- `notify-failure`（`OnFailure=`）每次都記 `ALERT:` 行並送一次 `<url>/fail`，內文含
+  unit 名稱、systemd 回報的結果與該 unit 最後 30 行 journal。持續失敗時每次都送；
+  check 已經是紅色時 healthchecks 不會重複通知。status 失敗時會有兩次 `/fail`
+  （`status --notify` 自己與 `notify@`），無妨。所以 c) 兩者都會出現在 healthchecks
+  的 ping 紀錄裡。
+- 為避免 check 紅綠來回跳，下列情況 status 即使 exit 0 也不送成功 ping、改送 `/fail`：
+  有啟用排程的服務最近一次備份失敗（state 的 `last_result` 為 `failed`，到 run-due
+  重試成功為止），或 `homelab-backup.service`、`homelab-backup-maintenance.service`、
+  `homelab-backup-check.service` 在 systemd 仍是 `failed`（每週的 maintenance／check
+  失敗後會維持到下次執行成功或 `systemctl reset-failed <unit>`）。
+- 問題解除後，要等下一次 status（最久 6 小時，或手動
+  `sudo systemctl start homelab-backup-status.service`）送出成功 ping，check 才轉綠。
 - `run-due` 拿不到全域鎖時，會先以 100 ms 間隔重試 3 次，仍拿不到
   才印 `SKIP:` 跳過這一輪（避免剛好撞上前一輪收尾而白白錯過 5 分鐘）。
-- `status --notify` 在一切正常時：healthchecks 每次都送成功 ping（dead-man's switch）；
-  ntfy 不送平常的 OK，只在先前推送過的問題解除時送一則 `recovered`。
-- healthchecks 的失敗一律送到 `<url>/fail`；backup／maintenance／check 失敗後，
-  下一次 status 正常時的成功 ping 會把 check 轉回綠色。請把 healthchecks 的
-  period 設為 6 小時（status timer 週期），grace 至少留 1 小時。
+- 請把 healthchecks 的 period 設為 6 小時（status timer 週期），grace 至少留 1 小時。
+  status 完全沒跑或連設定都讀不了時不會有任何 ping，要靠這個逾時發現。
+- 舊版留下的 `<state_root>/_alerts.json` 與 `_alerts.lock` 已不再使用，可以刪除。
 
 全部通過後才啟用排程：
 
@@ -305,8 +256,7 @@ sudo systemctl disable --now homelab-backup.timer homelab-backup-maintenance.tim
 service；**不要**強制停止執行中的備份，等它自己跑完。這些都是 `Type=oneshot`，
 執行中顯示為 `activating`（不是 `active`），所以不能只看 `is-active --quiet` 的
 exit code。除了 backup／maintenance／check，也要等 `homelab-backup-status.service`
-與所有 `homelab-backup-notify@*.service` instance（它們會讀寫 `_alerts.json`，也會
-讀設定）。`systemctl is-active` 不會替沒載入的 unit 展開萬用字元，所以改用
+與所有 `homelab-backup-notify@*.service` instance（它們也會讀設定）。`systemctl is-active` 不會替沒載入的 unit 展開萬用字元，所以改用
 `list-units`，只要它還列出任何東西就繼續等：
 
 ```bash
@@ -371,4 +321,4 @@ sudo systemctl enable --now homelab-backup.timer homelab-backup-maintenance.time
   指定的 `alpine` base image。
 - 檢查 `skip_if_not_running` 標記的服務：snapshot 是 best-effort，長期停用的服務
   應改成 `schedule.enabled: false` 或移除 manifest。
-- 確認 ntfy topic／healthchecks check 只有自己能讀（通知內含 journal 片段）。
+- 確認 healthchecks check 只有自己能讀（通知內含 journal 片段）。

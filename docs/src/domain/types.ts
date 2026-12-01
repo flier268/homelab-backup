@@ -89,7 +89,6 @@ export interface ServiceManifest {
   service: string
   name?: string
   enabled?: boolean
-  create_snapshot_if_unchanged?: boolean
   schedule: ScheduleConfig
   retention: RetentionConfig
   compose?: ComposeConfig

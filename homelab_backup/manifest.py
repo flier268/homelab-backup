@@ -288,15 +288,21 @@ def validate_retention(m):
         )
 
 
+# Accepted and ignored: older deployed manifests, and the `_meta/backup.yaml`
+# copies inside existing snapshots, still carry these fields. Rejecting them
+# would stop backups after an upgrade and block restores of old snapshots.
+_RETIRED_MANIFEST_FIELDS = ('create_snapshot_if_unchanged',)
+
+
 def _validate_manifest_header(m):
     if not isinstance(m, dict):
         raise ValueError('manifest must be a mapping')
     path = m.get('_path', '<manifest>')
     allowed_manifest = {
         'version', 'service', 'name', 'enabled', 'schedule', 'retention',
-        'create_snapshot_if_unchanged', 'compose', 'consistency', 'actions',
-        'sources', '_path', '_dir',
+        'compose', 'consistency', 'actions', 'sources', '_path', '_dir',
         '_relative_dir', '_snapshot_manifest', '_restore_manifest_requested',
+        *_RETIRED_MANIFEST_FIELDS,
     }
     unknown_manifest = sorted(set(m) - allowed_manifest)
     if unknown_manifest:
@@ -315,10 +321,6 @@ def _validate_manifest_header(m):
         )
     if not isinstance(m.get('enabled', True), bool):
         raise ValueError(f'{path}: enabled must be boolean')
-    if not isinstance(m.get('create_snapshot_if_unchanged', False), bool):
-        raise ValueError(
-            f'{path}: create_snapshot_if_unchanged must be boolean'
-        )
     return path
 
 

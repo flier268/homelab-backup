@@ -2,7 +2,6 @@ import datetime as dt
 import json
 import math
 import os
-import re
 import stat
 from pathlib import Path
 
@@ -12,6 +11,9 @@ from .security import (
     atomic_write_json, ensure_control_directory, lexical_absolute, path_contains,
 )
 from .types import BackupState, GlobalConfig, ServiceManifest
+
+
+_RETIRED_STATE_FIELDS = ('last_snapshot_fingerprint', 'last_snapshot_context')
 
 
 def state_path(c, service):
@@ -44,6 +46,11 @@ def load_state(c: GlobalConfig, service: str) -> BackupState:
     finally:
         if fd >= 0:
             os.close(fd)
+    if isinstance(data, dict):
+        # State files written before the unchanged-content check was removed
+        # still carry these keys; drop them so the next save rewrites the file.
+        for field in _RETIRED_STATE_FIELDS:
+            data.pop(field, None)
     return validate_state(data, service=service, source=str(path))
 
 
@@ -52,16 +59,6 @@ def save_state(c: GlobalConfig, service: str, state: BackupState):
     validate_state(state, service=service, source=str(path))
     ensure_control_directory(c['state_root'])
     atomic_write_json(path, state)
-
-
-def invalidate_snapshot_fingerprint(c: GlobalConfig, service: str):
-    state = load_state(c, service)
-    changed = False
-    for field in ('last_snapshot_fingerprint', 'last_snapshot_context'):
-        if state.pop(field, None) is not None:
-            changed = True
-    if changed:
-        save_state(c, service, state)
 
 
 def parse_iso(value):
@@ -82,8 +79,7 @@ def validate_state(data, *, service, source='backup state') -> BackupState:
     allowed = {
         'service', 'first_seen_at', 'last_result', 'last_success_at',
         'last_attempt_at', 'last_finished_at', 'last_duration_seconds',
-        'last_error', 'last_retention_error', 'last_snapshot_fingerprint',
-        'last_snapshot_context',
+        'last_error', 'last_retention_error',
     }
     unknown = sorted(set(data) - allowed)
     if unknown:
@@ -105,20 +101,9 @@ def validate_state(data, *, service, source='backup state') -> BackupState:
         if isinstance(duration, bool) or not isinstance(duration, (int, float)) \
                 or not math.isfinite(duration) or duration < 0:
             raise ValueError(f'{source}: last_duration_seconds must be non-negative')
-    for field in (
-            'last_error', 'last_retention_error', 'last_snapshot_fingerprint',
-            'last_snapshot_context',
-    ):
+    for field in ('last_error', 'last_retention_error'):
         if field in data and data[field] is not None and not isinstance(data[field], str):
             raise ValueError(f'{source}: {field} must be a string or null')
-    for field in ('last_snapshot_fingerprint', 'last_snapshot_context'):
-        fingerprint = data.get(field)
-        if fingerprint is not None and not re.fullmatch(
-                r'sha256:[0-9a-f]{64}', fingerprint,
-        ):
-            raise ValueError(
-                f'{source}: {field} must be a SHA-256 fingerprint'
-            )
     return data
 
 

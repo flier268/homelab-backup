@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import shutil
 import subprocess
@@ -42,12 +44,7 @@ class LauncherTests(unittest.TestCase):
         cfg_mock.assert_not_called()
         global_lock.assert_not_called()
 
-    def test_upgrade_parser_accepts_no_options(self):
-        args = cli.build_parser().parse_args(['upgrade'])
-
-        self.assertEqual(args.cmd, 'upgrade')
-
-    def test_upgrade_bypasses_config_and_backup_lock(self):
+    def test_upgrade_requires_root_and_bypasses_config_and_backup_lock(self):
         with mock.patch.object(cli.os, 'geteuid', return_value=0), \
                 mock.patch.object(cli, 'cmd_upgrade') as command, \
                 mock.patch.object(cli, 'config_lock_file') as lock_file, \
@@ -59,6 +56,13 @@ class LauncherTests(unittest.TestCase):
         lock_file.assert_not_called()
         cfg_mock.assert_not_called()
         global_lock.assert_not_called()
+
+        with mock.patch.object(cli.os, 'geteuid', return_value=1000), \
+                mock.patch.object(cli, 'cmd_upgrade') as command, \
+                self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(io.StringIO()):
+            cli.main(['upgrade'])
+        command.assert_not_called()
 
     def test_backup_parser_accepts_explicit_low_space_override(self):
         args = cli.build_parser().parse_args([

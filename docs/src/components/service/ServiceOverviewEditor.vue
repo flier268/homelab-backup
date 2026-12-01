@@ -45,11 +45,6 @@ function ensureCompose(): void {
             <el-input v-model="model.name" placeholder="Minecraft Server" />
           </el-form-item>
         </div>
-        <el-form-item>
-          <el-checkbox v-model="model.create_snapshot_if_unchanged">
-            內容未變時仍建立新的 Restic snapshot
-          </el-checkbox>
-        </el-form-item>
       </el-form>
     </section>
 
