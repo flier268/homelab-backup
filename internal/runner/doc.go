@@ -2,9 +2,10 @@
 // homelab_backup/common.py: run, CommandError, _print_command_failure,
 // run_cleanup, FailureSummary, plus the leaf constants and format_bytes.
 // (die, add_exception_note and format_remediable_error live in package
-// errs; GlobalLock, global_lock_holder, restic_env,
-// clear_stale_restic_locks and load_yaml depend on security and are ported
-// later; see docs/go-port/CONVENTIONS.md.)
+// errs. GlobalLock, restic_env, clear_stale_restic_locks and load_yaml
+// depend on security and are ported later. global_lock_holder is a leaf
+// but reads the file GlobalLock writes, so it is ported together with
+// GlobalLock; see docs/go-port/NOTES.md.)
 //
 // # Running commands
 //

@@ -28,6 +28,16 @@ func TestPrintCommandFailure(t *testing.T) {
 	}
 }
 
+func TestPrintCommandFailureKeepsNonASCII(t *testing.T) {
+	_, errOut := capture(t)
+	// Å is C3 85 and 入 is E5 85 A5: the 0x85 byte must not split lines.
+	PrintCommandFailure(&CommandError{Cmd: []string{"x"}, ReturnCode: 1, Stderr: "Åsa 入力\u0085next last\n"}, "")
+	want := "ERROR: command exited with status 1\n  command: x\n  stderr:\n    Åsa 入力\n    next\n    last\n"
+	if errOut.String() != want {
+		t.Fatalf("got %q", errOut.String())
+	}
+}
+
 func TestPrintCommandFailureMinimal(t *testing.T) {
 	_, errOut := capture(t)
 	PrintCommandFailure(&CommandError{Cmd: []string{"false"}, ReturnCode: 1, Stdout: "  \n"}, "")

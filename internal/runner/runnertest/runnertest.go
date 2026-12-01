@@ -9,8 +9,10 @@
 //
 // Scripted responses are consumed in order (Python's side_effect list).
 // When the script is empty, Handler is called if set (side_effect
-// function); otherwise the call succeeds with an empty Result
-// (return_value). The fake prints nothing and runs nothing.
+// function). Without a Handler, a call after the script ran out fails the
+// test and returns an error, as an exhausted side_effect list raises in
+// Python; if nothing was ever pushed, every call succeeds with an empty
+// Result (plain return_value). The fake prints nothing and runs nothing.
 //
 // Allowed internal imports: errs, runner.
 package runnertest
@@ -18,6 +20,7 @@ package runnertest
 import (
 	"testing"
 
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/runner"
 )
 
@@ -43,13 +46,15 @@ type Fake struct {
 	Handler runner.Func
 
 	script []response
+	pushed bool
+	t      testing.TB
 }
 
 // Install replaces *target with a new Fake's Run for the duration of the
 // test and returns the fake.
 func Install(t testing.TB, target *runner.Func) *Fake {
 	t.Helper()
-	fake := &Fake{}
+	fake := &Fake{t: t}
 	previous := *target
 	*target = fake.Run
 	t.Cleanup(func() { *target = previous })
@@ -59,6 +64,7 @@ func Install(t testing.TB, target *runner.Func) *Fake {
 // Push appends a scripted response. Argv and ChildArgv of result are filled
 // in from the call when left empty.
 func (f *Fake) Push(result runner.Result, err error) *Fake {
+	f.pushed = true
 	f.script = append(f.script, response{result: result, err: err})
 	return f
 }
@@ -83,6 +89,9 @@ func (f *Fake) Run(argv []string, opts runner.Options) (runner.Result, error) {
 		result, err = next.result, next.err
 	case f.Handler != nil:
 		result, err = f.Handler(argv, opts)
+	case f.pushed:
+		f.t.Errorf("runnertest: unexpected call %q after the scripted responses ran out", argv)
+		return runner.Result{Argv: call.Argv, ChildArgv: child}, errs.Runtime("runnertest: scripted responses exhausted")
 	}
 	if result.Argv == nil {
 		result.Argv = call.Argv

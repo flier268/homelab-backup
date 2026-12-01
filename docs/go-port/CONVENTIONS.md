@@ -83,7 +83,9 @@ func TestSnapshotsFailure(t *testing.T) {
 ```
 
 The script is consumed in order. After that `fake.Handler` answers if it is
-set, otherwise the call succeeds with an empty `Result`. Tests that install a
+set. Without a Handler, an extra call fails the test, just as an exhausted
+`side_effect` list fails in Python. A fake with nothing pushed always succeeds
+with an empty `Result` (plain `return_value`). Tests that install a
 fake, swap `stdio` or patch any other package variable must not call
 `t.Parallel()`. Other package-level seams follow the same pattern, one
 variable per Python `mock.patch` target (for example

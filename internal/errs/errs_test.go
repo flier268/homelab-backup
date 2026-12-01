@@ -74,6 +74,29 @@ func TestKindOfFallbacks(t *testing.T) {
 	}
 }
 
+func TestErrnoClasses(t *testing.T) {
+	// Python's errno -> OSError subclass table (PEP 3151).
+	cases := map[syscall.Errno]string{
+		syscall.ENOENT: "FileNotFoundError", syscall.EEXIST: "FileExistsError",
+		syscall.EACCES: "PermissionError", syscall.EPERM: "PermissionError",
+		syscall.ENOTDIR: "NotADirectoryError", syscall.EISDIR: "IsADirectoryError",
+		syscall.EAGAIN: "BlockingIOError", syscall.ECHILD: "ChildProcessError",
+		syscall.EPIPE: "BrokenPipeError", syscall.ESHUTDOWN: "BrokenPipeError",
+		syscall.ECONNABORTED: "ConnectionAbortedError", syscall.ECONNREFUSED: "ConnectionRefusedError",
+		syscall.ECONNRESET: "ConnectionResetError", syscall.EINTR: "InterruptedError",
+		syscall.ESRCH: "ProcessLookupError", syscall.ETIMEDOUT: "TimeoutError",
+		syscall.EXDEV: "OSError",
+	}
+	for errno, want := range cases {
+		if got := KindOf(errno).Name(); got != want {
+			t.Errorf("errno %d: %s, want %s", int(errno), got, want)
+		}
+	}
+	if !Is(syscall.EPIPE, ConnectionError) || !Is(syscall.EPIPE, OSError) {
+		t.Fatal("BrokenPipeError hierarchy")
+	}
+}
+
 func TestOSErrorMessages(t *testing.T) {
 	cases := []struct {
 		err  error

@@ -28,15 +28,10 @@ func TestInstallRecordsAndRestores(t *testing.T) {
 		if _, ok := runner.AsCommandError(err); !ok {
 			t.Fatalf("second call: %v", err)
 		}
-		// Script exhausted: default success.
-		result, err = run([]string{"true"}, runner.Options{})
-		if err != nil || result.ReturnCode != 0 {
-			t.Fatalf("default: %+v %v", result, err)
-		}
-		if !fake.Calls[0].Opts.Capture || len(fake.Calls) != 3 || fake.Remaining() != 0 {
+		if !fake.Calls[0].Opts.Capture || len(fake.Calls) != 2 || fake.Remaining() != 0 {
 			t.Fatalf("calls %+v", fake.Calls)
 		}
-		want := [][]string{{"restic", "snapshots", "--json"}, {"restic", "check"}, {"true"}}
+		want := [][]string{{"restic", "snapshots", "--json"}, {"restic", "check"}}
 		if !reflect.DeepEqual(fake.Argvs(), want) {
 			t.Fatalf("argvs %q", fake.Argvs())
 		}
@@ -45,6 +40,36 @@ func TestInstallRecordsAndRestores(t *testing.T) {
 		t.Fatal("Install did not restore the real runner")
 	}
 }
+
+func TestUnscriptedFakeAlwaysSucceeds(t *testing.T) {
+	fake := Install(t, &run)
+	for i := 0; i < 3; i++ {
+		if result, err := run([]string{"true"}, runner.Options{}); err != nil || result.ReturnCode != 0 {
+			t.Fatalf("%+v %v", result, err)
+		}
+	}
+	if len(fake.Calls) != 3 {
+		t.Fatal(fake.Calls)
+	}
+}
+
+func TestExhaustedScriptFailsTheTest(t *testing.T) {
+	probe := &recorder{TB: t}
+	fake := Install(probe, &run)
+	fake.Push(runner.Result{}, nil)
+	run([]string{"first"}, runner.Options{})
+	if _, err := run([]string{"extra"}, runner.Options{}); err == nil || !probe.failed {
+		t.Fatalf("extra call accepted: err=%v failed=%v", err, probe.failed)
+	}
+}
+
+// recorder captures Errorf so the test can check the fake reported it.
+type recorder struct {
+	testing.TB
+	failed bool
+}
+
+func (r *recorder) Errorf(string, ...any) { r.failed = true }
 
 func TestHandlerAndFDs(t *testing.T) {
 	fake := Install(t, &run)

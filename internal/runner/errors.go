@@ -82,7 +82,7 @@ func splitLines(s string) []string {
 		return nil
 	}
 	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n",
-		"\x1c", "\n", "\x1d", "\n", "\x1e", "\n", "\x85", "\n",
+		"\x1c", "\n", "\x1d", "\n", "\x1e", "\n", "\u0085", "\n",
 		"\u2028", "\n", "\u2029", "\n").Replace(s)
 	return strings.Split(s, "\n")
 }

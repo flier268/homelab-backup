@@ -97,6 +97,17 @@ var (
 	NotADirectoryError = NewKind("NotADirectoryError", OSError)
 	IsADirectoryError  = NewKind("IsADirectoryError", OSError)
 	BlockingIOError    = NewKind("BlockingIOError", OSError)
+	ChildProcessError  = NewKind("ChildProcessError", OSError)
+	InterruptedError   = NewKind("InterruptedError", OSError)
+	ProcessLookupError = NewKind("ProcessLookupError", OSError)
+	TimeoutError       = NewKind("TimeoutError", OSError)
+	ConnectionError    = NewKind("ConnectionError", OSError)
+	// The Connection* classes and BrokenPipeError are ConnectionError
+	// subclasses, as in Python.
+	BrokenPipeError        = NewKind("BrokenPipeError", ConnectionError)
+	ConnectionAbortedError = NewKind("ConnectionAbortedError", ConnectionError)
+	ConnectionRefusedError = NewKind("ConnectionRefusedError", ConnectionError)
+	ConnectionResetError   = NewKind("ConnectionResetError", ConnectionError)
 
 	// SubprocessError and TimeoutExpired come from Python's subprocess
 	// module; runner.Run returns TimeoutExpired when Options.Timeout fires.
@@ -178,6 +189,22 @@ func errnoKind(errno syscall.Errno) *Kind {
 		return IsADirectoryError
 	case syscall.EAGAIN, syscall.EALREADY, syscall.EINPROGRESS:
 		return BlockingIOError
+	case syscall.ECHILD:
+		return ChildProcessError
+	case syscall.EPIPE, syscall.ESHUTDOWN:
+		return BrokenPipeError
+	case syscall.ECONNABORTED:
+		return ConnectionAbortedError
+	case syscall.ECONNREFUSED:
+		return ConnectionRefusedError
+	case syscall.ECONNRESET:
+		return ConnectionResetError
+	case syscall.EINTR:
+		return InterruptedError
+	case syscall.ESRCH:
+		return ProcessLookupError
+	case syscall.ETIMEDOUT:
+		return TimeoutError
 	}
 	return OSError
 }
