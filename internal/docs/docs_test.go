@@ -48,14 +48,17 @@ func newLayout(t *testing.T) *installedLayout {
 	return l
 }
 
-// fakeOpener replaces webbrowser.open.
-func fakeOpener(t *testing.T, result bool, err error) *[]string {
+// fakeOpener replaces the xdg-open launcher.
+func fakeOpener(t *testing.T, fail bool) *[]string {
 	t.Helper()
 	var calls []string
 	previous := openURL
-	openURL = func(url string) (bool, error) {
+	openURL = func(url string) error {
 		calls = append(calls, url)
-		return result, err
+		if fail {
+			return errors.New("no browser")
+		}
+		return nil
 	}
 	t.Cleanup(func() { openURL = previous })
 	return &calls
@@ -76,7 +79,7 @@ func assertDocsError(t *testing.T, err error, pattern string) {
 
 func TestDocsOpensInstalledGuideInDefaultBrowser(t *testing.T) {
 	layout := newLayout(t)
-	calls := fakeOpener(t, true, nil)
+	calls := fakeOpener(t, false)
 	if err := OpenDocs(); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +101,7 @@ func TestDocsKeepsUsingReleasePinnedByLauncher(t *testing.T) {
 	if err := os.Symlink(filepath.Join("releases", "release.newer"), current); err != nil {
 		t.Fatal(err)
 	}
-	calls := fakeOpener(t, true, nil)
+	calls := fakeOpener(t, false)
 	if err := OpenDocs(); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +140,7 @@ func TestDocsRejectsSymlinkedGuide(t *testing.T) {
 
 func TestDocsReportsMissingBrowserWithManualPath(t *testing.T) {
 	layout := newLayout(t)
-	fakeOpener(t, false, nil)
+	fakeOpener(t, true)
 	err := OpenDocs()
 	assertDocsError(t, err, regexp.QuoteMeta(layout.guide))
 	if want := "could not find a browser; open this file manually: " + layout.guide; err.Error() != want {
@@ -231,23 +234,9 @@ func TestDocsRejectsAGuideOwnedByAnotherUser(t *testing.T) {
 	assertDocsError(t, OpenDocs(), "^installed documentation is not a protected regular file$")
 	// Running as the owner (or root) is accepted.
 	geteuid = previous
-	fakeOpener(t, true, nil)
+	fakeOpener(t, false)
 	if err := OpenDocs(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestDocsReportsAnOpenFailure(t *testing.T) {
-	newLayout(t)
-	fakeOpener(t, false, errs.OSErrorFor(13, "firefox"))
-	err := OpenDocs()
-	want := "could not open installed documentation: [Errno 13] Permission denied: 'firefox'"
-	if err == nil || err.Error() != want || !errs.Is(err, DocsError) {
-		t.Fatalf("%v, want %q", err, want)
-	}
-	var kinded errs.Kinded
-	if !errors.As(err, &kinded) {
-		t.Fatal("not a kinded error")
 	}
 }
 

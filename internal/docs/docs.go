@@ -18,10 +18,9 @@ var installRoot = "/usr/local/lib/homelab-backup"
 // geteuid is os.geteuid, replaceable like mock.patch of os.geteuid.
 var geteuid = os.Geteuid
 
-// openURL is webbrowser.open; tests replace it. It returns whether a
-// launcher accepted the URL, and an error where Python would raise
-// (OSError or webbrowser.Error).
-var openURL = webbrowserOpen
+// openURL starts the browser (webbrowser.open in Python); tests replace it.
+// A non-nil error means no browser could be started.
+var openURL = startXdgOpen
 
 var releaseNameRE = regexp.MustCompile(`^release\.[A-Za-z0-9]+$`)
 
@@ -103,12 +102,7 @@ func OpenDocs() error {
 	if err != nil {
 		return err
 	}
-	opened, err := openURL(fileURI(guide))
-	if err != nil {
-		// except (OSError, webbrowser.Error) as err:
-		return docsError("could not open installed documentation: %w", err)
-	}
-	if !opened {
+	if err := openURL(fileURI(guide)); err != nil {
 		return docsError("could not find a browser; open this file manually: %s", guide)
 	}
 	return nil
