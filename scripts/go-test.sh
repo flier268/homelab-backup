@@ -102,7 +102,10 @@ fmt)
         echo "gofmt: $file" >&2
         gofmt -w "$file"
     done
-    tar -c -f - $changed
+    # An empty stdout means nothing changed (GNU tar refuses empty archives).
+    if [ -n "$changed" ]; then
+        tar -c -f - $changed
+    fi
     ;;
 *)
     echo "unknown mode: $mode" >&2
@@ -136,7 +139,7 @@ build | fmt)
         for arch in amd64 arm64; do
             echo "wrote dist/backupctl-linux-$arch" >&2
         done
-    else
+    elif [ -s "$archive" ]; then
         tar -x -C "$repo_root" -f "$archive"
     fi
     ;;
