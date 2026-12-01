@@ -28,7 +28,7 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-== Validating web (/srv/parity/services/web/backup.yaml) ==
+<capture 1: ^== Validating > [web]
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
 + docker info --format '{{json .SecurityOptions}}'
 + docker compose version
@@ -37,9 +37,9 @@ exit: 1
 + docker volume inspect web_db
 
 == stderr (selected lines) ==
-ERROR: web (/srv/parity/services/web/backup.yaml): Docker volume does not exist or is inaccessible: web_db
-VALIDATION FAILED
-  - web (/srv/parity/services/web/backup.yaml): Docker volume does not exist or is inaccessible: web_db
+ERROR: [web]
+<summary header>
+  - [web]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

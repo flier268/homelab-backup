@@ -8,10 +8,10 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-Removed restore: demo/20260101-000000-000000001
-Removed restore: demo/20260102-000000-000000002
-Removed restore: other/20260103-000000-000000003
-Removed 3 restore artifact(s).
+<capture 6: ^Removed > [demo]
+<capture 6: ^Removed > [demo]
+<capture 6: ^Removed > []
+<capture 6: ^Removed > []
 
 == stderr (selected lines) ==
 

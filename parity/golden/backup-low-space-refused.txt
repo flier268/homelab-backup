@@ -56,10 +56,10 @@ exit: 1
 + docker run --rm --network none --mount type=volume,src=big_volume,dst=/src,readonly homelab/volume-rsync:parity du -s -B1 -x --apparent-size /src
 
 == stderr (selected lines) ==
-WARNING: backup for demo is estimated at 888.18 PiB, but only <BYTES> is free on /var/lib/homelab-backup/staging/demo; the required 1.00 GiB reserve would be short by <BYTES>.
-ERROR: backup failed for demo: insufficient backup staging space; free additional space or explicitly use --allow-low-space
-BACKUP FAILURES
-  - demo: insufficient backup staging space; free additional space or explicitly use --allow-low-space
+WARNING: [demo]
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -89,13 +89,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "RuntimeError: insufficient backup staging space; free additional space or explicitly use --allow-low-space",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

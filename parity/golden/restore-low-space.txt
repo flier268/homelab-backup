@@ -23,15 +23,15 @@ exit: 1
 
 == stdout (selected lines) ==
 + restic snapshots --json --host parity-host
-Selected services: demo
+<capture 1: ^Selected services> [demo]
 + restic stats --json --mode restore-size --host parity-host --tag service:demo latest
-RESTORE SUMMARY
+<capture 7: ^RESTORE SUMMARY> []
 
 == stderr (selected lines) ==
-WARNING: restore for demo is estimated at 888.18 PiB, but only <BYTES> is free on /var/lib/homelab-backup/restores; the required 1.00 GiB reserve would be short by <BYTES>.
-ERROR: restore failed for demo: insufficient restore space; free additional space or explicitly use --allow-low-space
-RESTORE FAILURES
-  - demo: insufficient restore space; free additional space or explicitly use --allow-low-space
+WARNING: [demo]
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

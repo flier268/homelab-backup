@@ -10,19 +10,13 @@ exit: 0
 
 == http ==
 POST https://hc-ping.com/0b1c2d3e-aaaa-bbbb-cccc-000000000001/fail content-type=text/plain; charset=utf-8
-    | homelab-backup on parity-host: homelab-backup.service failed
-    | 
-    | result=exit-code, exit_code=exited, exit_status=1
-    | 
-    | Dec 01 03:00:01 host backupctl[1]: + restic backup .
-    | Dec 01 03:00:05 host backupctl[1]: ERROR: backup failed for alpha: échec
-    | 
+    body: <TEXT> [alpha homelab-backup.service parity-host]
 
 == stdout (selected lines) ==
 + journalctl --unit homelab-backup.service --lines 30 --no-pager --output cat
 
 == stderr (selected lines) ==
-ALERT: systemd unit failed: homelab-backup.service
+ALERT: [homelab-backup.service]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

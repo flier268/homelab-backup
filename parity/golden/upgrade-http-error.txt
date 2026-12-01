@@ -7,11 +7,12 @@ exit: 1
 
 == http ==
 GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
+    body: (empty)
 
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: upgrade failed: HTTP Error 404: Not Found
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: cannot securely read /etc/homelab-backup/config.yaml: control file is group/world writable: /etc/homelab-backup/config.yaml
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

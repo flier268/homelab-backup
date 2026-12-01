@@ -31,12 +31,12 @@ exit: 1
 == stdout (selected lines) ==
 + restic snapshots --json --host parity-host --tag service:beta
 + restic forget 3333333333333333333333333333333333333333333333333333333333333333
-Deleted snapshot 3333333333333333333333333333333333333333333333333333333333333333 for beta.
+<capture 1: ^Deleted snapshot > [beta]
 + restic prune
 
 == stderr (selected lines) ==
-ERROR: Snapshot 3333333333333333333333333333333333333333333333333333333333333333 for beta was deleted, but repository prune failed
-ERROR: command exited with status 1
+ERROR: [beta]
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

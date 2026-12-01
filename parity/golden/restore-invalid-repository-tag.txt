@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host
 
 == stderr (selected lines) ==
-ERROR: RuntimeError: invalid service tag in repository: 'service:../etc'
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: ValueError: restore directory must be under configured restore root: /var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+ERROR: [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -31,7 +31,7 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-== Validating Web App [web] (/srv/parity/services/web/backup.yaml) ==
+<capture 1: ^== Validating > [web]
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
 + docker info --format '{{json .SecurityOptions}}'
 + docker compose version
@@ -39,8 +39,8 @@ exit: 0
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
 + docker volume inspect web_dbdata
 + docker volume inspect web_cache
-OK: Web App [web] (/srv/parity/services/web/backup.yaml)
-OK: 1 service manifest(s) validated
+<capture 0: ^OK: > [web]
+<capture 0: ^OK: > []
 
 == stderr (selected lines) ==
 

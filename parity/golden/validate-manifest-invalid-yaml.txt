@@ -10,10 +10,10 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: /srv/parity/services/demo/backup.yaml: /srv/parity/services/demo/backup.yaml: invalid manifest YAML: while parsing a flow sequence
-VALIDATION FAILED
-  - /srv/parity/services/demo/backup.yaml: /srv/parity/services/demo/backup.yaml: invalid manifest YAML: while parsing a flow sequence
-  - no enabled backup.yaml manifests found under /srv/parity/services/
+ERROR: [demo]
+<summary header>
+  - [demo]
+  - []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

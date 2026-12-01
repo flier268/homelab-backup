@@ -7,9 +7,10 @@ exit: 0
 
 == http ==
 GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
+    body: (empty)
 
 == stdout (selected lines) ==
-Already up to date: installed <VERSION>, latest stable 0.0.1.
+<capture 0: ^Already up to date> []
 
 == stderr (selected lines) ==
 

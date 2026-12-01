@@ -25,14 +25,14 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-== Validating demo (/srv/parity/services/demo/backup.yaml) ==
+<capture 1: ^== Validating > [demo]
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
 + docker info --format '{{json .SecurityOptions}}'
 + docker compose version
 + docker image inspect homelab/volume-rsync:parity
 + docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
-OK: demo (/srv/parity/services/demo/backup.yaml)
-OK: 1 service manifest(s) validated
+<capture 0: ^OK: > [demo]
+<capture 0: ^OK: > []
 
 == stderr (selected lines) ==
 

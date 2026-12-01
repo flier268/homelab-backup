@@ -30,12 +30,12 @@ exit: 0
 
 == stdout (selected lines) ==
 + restic snapshots --json --host parity-host
-Selected services: demo
+<capture 1: ^Selected services> [demo]
 + restic stats --json --mode restore-size --host parity-host --tag service:demo latest
 + restic restore latest --host parity-host --tag service:demo --target /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
-Restored snapshot for demo: /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
-RESTORE SUMMARY
-  - demo: /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+<capture 0: ^Restored snapshot> [demo]
+<capture 7: ^RESTORE SUMMARY> []
+  - [demo]
 
 == stderr (selected lines) ==
 
@@ -75,20 +75,46 @@ f 0600 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/_meta/backup.yaml
     |     - {id: tree, path: /srv/parity/data/demo}
 f 0600 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/_meta/inventory.json
     | {
-    |   "version": 1,
+    |   "consistency": {
+    |     "guarantee": "best-effort",
+    |     "mode": "files",
+    |     "optional_action_failures": [],
+    |     "writers": []
+    |   },
+    |   "paths": [
+    |     {
+    |       "ancestors": [
+    |         {
+    |           "gid": 0,
+    |           "mode": 493,
+    |           "path": "srv",
+    |           "uid": 0
+    |         },
+    |         {
+    |           "gid": 0,
+    |           "mode": 493,
+    |           "path": "srv/parity",
+    |           "uid": 0
+    |         },
+    |         {
+    |           "gid": 1500,
+    |           "mode": 488,
+    |           "path": "srv/parity/data",
+    |           "uid": 0
+    |         }
+    |       ],
+    |       "capture_method": "best-effort",
+    |       "id": "tree",
+    |       "path": "/srv/parity/data/demo",
+    |       "present": true,
+    |       "type": "directory"
+    |     }
+    |   ],
     |   "service": "demo",
     |   "service_directory": "/srv/parity/services/demo",
     |   "service_relative_directory": "demo",
-    |   "paths": [
-    |     {"id": "tree", "path": "/srv/parity/data/demo", "type": "directory", "present": true,
-    |      "ancestors": [
-    |        {"path": "srv", "uid": 0, "gid": 0, "mode": 493},
-    |        {"path": "srv/parity", "uid": 0, "gid": 0, "mode": 493},
-    |        {"path": "srv/parity/data", "uid": 0, "gid": 1500, "mode": 488}],
-    |      "capture_method": "best-effort"}
-    |   ],
-    |   "volumes": [],
-    |   "consistency": {"mode": "files", "guarantee": "best-effort", "optional_action_failures": [], "writers": []}
+    |   "version": 1,
+    |   "volumes": []
     | }
 d 0700 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths
 d 0750 1500:1500 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree

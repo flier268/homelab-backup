@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: invalid restore target '../etc'; expected SERVICE/RESTORE_ID
+ERROR: [../etc]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

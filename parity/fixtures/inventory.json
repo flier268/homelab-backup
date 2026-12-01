@@ -31,6 +31,11 @@
    "$bytes": "bytes: {\"$bytes\": hex}",
    "$set": "set: {\"$set\": sorted list}"
   },
+  "enforcement": {
+   "level": "outcome",
+   "rule": "Enforce ok (accept/reject) and, when ok=true, the returned value. Do not compare error text, error_prefix or error_type; `match` is kept for information only. Skip every case that has a non-empty `waived` list.",
+   "waived": "A case is waived when any plain YAML scalar in its input text resolves differently under PyYAML (YAML 1.1) than under the YAML 1.2 core schema, except booleans spelled yes/no/on/off (enforced: they must be booleans). Duplicate keys (last wins) are enforced. Tags: yaml11-octal-int (010 is 8), yaml11-base60 (1:30 is 90), yaml11-underscore-number (1_000), yaml11-binary-int (0b11), yaml11-date (bare 2026-01-01), yaml12-number-string (08, 0o10, 1e3 are strings in PyYAML but numbers in YAML 1.2)."
+  },
   "case_count": 164
  },
  "cases": [

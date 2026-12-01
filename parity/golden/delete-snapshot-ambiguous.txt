@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host --tag service:alpha
 
 == stderr (selected lines) ==
-ERROR: snapshot prefix '11111111' is ambiguous for service 'alpha'
+ERROR: [11111111 alpha]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

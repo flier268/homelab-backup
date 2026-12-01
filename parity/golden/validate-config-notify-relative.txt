@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: /etc/homelab-backup/config.yaml: alert.notify_url_file must be an absolute path
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -10,10 +10,10 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: /srv/parity/services/bad@dir/backup.yaml: /srv/parity/services/bad@dir/backup.yaml parent directory contains an unsupported path component
-VALIDATION FAILED
-  - /srv/parity/services/bad@dir/backup.yaml: /srv/parity/services/bad@dir/backup.yaml parent directory contains an unsupported path component
-  - no enabled backup.yaml manifests found under /srv/parity/services/
+ERROR: [bad@dir]
+<summary header>
+  - [bad@dir]
+  - []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

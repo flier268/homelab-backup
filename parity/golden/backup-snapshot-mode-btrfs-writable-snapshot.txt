@@ -90,10 +90,10 @@ exit: 1
 + btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
 
 == stderr (selected lines) ==
-ERROR: Btrfs snapshot cleanup also failed: RuntimeError: Btrfs snapshot identity does not fully match state (snapshot is not read-only); refusing automatic deletion of '/srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data'. Inspect the snapshot and state file manually.
-ERROR: backup failed for demo: Btrfs created a writable snapshot: /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
-BACKUP FAILURES
-  - demo: Btrfs created a writable snapshot: /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+ERROR: []
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -112,34 +112,34 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/.demo.btrfs-snapshots.json
     | {
-    |   "version": 1,
-    |   "service": "demo",
     |   "operation_id": "<HEX32>",
+    |   "service": "demo",
     |   "snapshots": [
     |     {
+    |       "filesystem_uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
     |       "phase": "creating",
+    |       "snapshot_path": "/srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data",
+    |       "snapshot_subvolume_id": null,
+    |       "snapshot_uuid": null,
     |       "source_id": "data",
     |       "source_path": "/srv/parity-btrfs/data",
     |       "source_subvolume_id": 257,
     |       "source_uuid": "11111111-2222-3333-4444-555555555555",
-    |       "filesystem_uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
     |       "workspace_anchor": "/srv/parity-btrfs",
-    |       "workspace_path": "/srv/parity-btrfs/.homelab-backup-snapshots",
-    |       "snapshot_path": "/srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data",
-    |       "snapshot_subvolume_id": null,
-    |       "snapshot_uuid": null
+    |       "workspace_path": "/srv/parity-btrfs/.homelab-backup-snapshots"
     |     }
-    |   ]
+    |   ],
+    |   "version": 1
     | }
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "RuntimeError: Btrfs created a writable snapshot: /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

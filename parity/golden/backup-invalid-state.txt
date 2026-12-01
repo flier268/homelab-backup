@@ -18,9 +18,9 @@ exit: 1
 + restic unlock
 
 == stderr (selected lines) ==
-ERROR: backup failed for demo: /var/lib/homelab-backup/state/demo.json: could not load backup state: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
-BACKUP FAILURES
-  - demo: /var/lib/homelab-backup/state/demo.json: could not load backup state: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

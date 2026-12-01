@@ -95,105 +95,105 @@ exit: 0
             |     - {id: db, name: live_db}
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
-            |   "service": "demo",
-            |   "service_directory": "/srv/parity/services/web",
-            |   "service_relative_directory": "web",
-            |   "paths": [
-            |     {
-            |       "id": "tree",
-            |       "path": "/srv/parity/data/demo",
-            |       "type": "directory",
-            |       "present": true,
-            |       "ancestors": [
-            |         {
-            |           "path": "srv",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         }
-            |       ],
-            |       "capture_method": "best-effort",
-            |       "writers": [
-            |         "aaa111"
-            |       ]
-            |     },
-            |     {
-            |       "id": "single",
-            |       "path": "/srv/parity/data/single.conf",
-            |       "type": "file",
-            |       "present": true,
-            |       "ancestors": [
-            |         {
-            |           "path": "srv",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         }
-            |       ],
-            |       "capture_method": "quiesced-copy"
-            |     }
-            |   ],
-            |   "volumes": [
-            |     {
-            |       "id": "db",
-            |       "name": "live_db",
-            |       "actual_name": "live_db",
-            |       "present": true,
-            |       "capture_method": "best-effort",
-            |       "writers": [
-            |         "bbb222"
-            |       ]
-            |     }
-            |   ],
             |   "compose": {
-            |     "project_name": "web",
             |     "compose_files": [
             |       "compose.yaml"
             |     ],
+            |     "project_name": "web",
             |     "services": [
             |       "app"
             |     ],
             |     "volumes": [
             |       {
-            |         "id": "db",
-            |         "actual_name": "live_db"
+            |         "actual_name": "live_db",
+            |         "id": "db"
             |       }
             |     ]
             |   },
             |   "consistency": {
-            |     "mode": "live",
             |     "guarantee": "best-effort",
+            |     "mode": "live",
             |     "optional_action_failures": [],
             |     "writers": [
             |       "aaa111",
             |       "bbb222"
             |     ]
-            |   }
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "best-effort",
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/demo",
+            |       "present": true,
+            |       "type": "directory",
+            |       "writers": [
+            |         "aaa111"
+            |       ]
+            |     },
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "quiesced-copy",
+            |       "id": "single",
+            |       "path": "/srv/parity/data/single.conf",
+            |       "present": true,
+            |       "type": "file"
+            |     }
+            |   ],
+            |   "service": "demo",
+            |   "service_directory": "/srv/parity/services/web",
+            |   "service_relative_directory": "web",
+            |   "version": 1,
+            |   "volumes": [
+            |     {
+            |       "actual_name": "live_db",
+            |       "capture_method": "best-effort",
+            |       "id": "db",
+            |       "name": "live_db",
+            |       "present": true,
+            |       "writers": [
+            |         "bbb222"
+            |       ]
+            |     }
+            |   ]
             | }
         d 0700 0:0 paths
         d 0700 0:0 paths/single
@@ -239,8 +239,8 @@ exit: 0
 + restic backup . --host parity-host --tag service:demo
 
 == stderr (selected lines) ==
-WARNING: path source 'tree' is being written by containers: aaa111; using best-effort copy
-WARNING: volume source 'db' is being written by containers: bbb222; using best-effort copy
+WARNING: []
+WARNING: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -270,14 +270,14 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

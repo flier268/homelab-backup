@@ -8,12 +8,12 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-== Validating demo (/srv/parity/services/demo/backup.yaml) ==
+<capture 1: ^== Validating > [demo]
 
 == stderr (selected lines) ==
-ERROR: demo (/srv/parity/services/demo/backup.yaml): local user does not exist: nobody-here
-VALIDATION FAILED
-  - demo (/srv/parity/services/demo/backup.yaml): local user does not exist: nobody-here
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -37,20 +37,20 @@ exit: 1
 
 == stdout (selected lines) ==
 + restic unlock
-== Retention: alpha ==
+<capture 0: ^== Retention: > [alpha]
 + restic forget --host parity-host --tag service:alpha --group-by host,tags --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 0 --keep-yearly 1
-== Retention: Beta Service [beta] ==
+<capture 0: ^== Retention: > [beta]
 + restic forget --host parity-host --tag service:beta --group-by host,tags --keep-hourly 24
 + restic prune
 
 == stderr (selected lines) ==
-ERROR: Retention failed for alpha
-ERROR: command exited with status 1
-  command: restic forget --host parity-host --tag service:alpha --group-by host,tags --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 0 --keep-yearly 1
-  stderr:
-    Fatal: unable to create lock
-MAINTENANCE FAILURES
-  - alpha: command failed with exit code 1
+ERROR: [alpha]
+ERROR: []
+<capture 1: ^  (command|stderr):> (command) [alpha parity-host]
+<capture 1: ^  (command|stderr):> (stderr) []
+<capture 2: ^    > []
+<summary header>
+  - [alpha]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

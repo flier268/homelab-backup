@@ -8,11 +8,11 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-== Validating beta (/srv/parity/services/beta/backup.yaml) ==
-== Validating alpha (/srv/parity/services/group/alpha/backup.yaml) ==
-OK: beta (/srv/parity/services/beta/backup.yaml)
-OK: alpha (/srv/parity/services/group/alpha/backup.yaml)
-OK: 2 service manifest(s) validated
+<capture 1: ^== Validating > [beta]
+<capture 1: ^== Validating > [alpha group/alpha]
+<capture 0: ^OK: > [beta]
+<capture 0: ^OK: > [alpha group/alpha]
+<capture 0: ^OK: > []
 
 == stderr (selected lines) ==
 

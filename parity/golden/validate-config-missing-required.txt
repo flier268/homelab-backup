@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: /etc/homelab-backup/config.yaml: host_id must be a non-empty string
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

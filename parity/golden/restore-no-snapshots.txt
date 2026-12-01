@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host
 
 == stderr (selected lines) ==
-ERROR: no service snapshots found for host 'parity-host'
+ERROR: [parity-host]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

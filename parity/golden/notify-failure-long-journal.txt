@@ -10,132 +10,13 @@ exit: 0
 
 == http ==
 POST https://hc-ping.com/uuid-z/fail content-type=text/plain; charset=utf-8
-    | homelab-backup on parity-host: homelab-backup-maintenance.service failed
-    | 
-    | …
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | line with multibyte üé中 text
-    | 999 the end of the journal
-    | 
+    body: <TEXT> [homelab-backup-maintenance.service parity-host]
 
 == stdout (selected lines) ==
 + journalctl --unit homelab-backup-maintenance.service --lines 30 --no-pager --output cat
 
 == stderr (selected lines) ==
-ALERT: systemd unit failed: homelab-backup-maintenance.service
+ALERT: [homelab-backup-maintenance.service]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

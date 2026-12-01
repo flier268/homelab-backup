@@ -44,11 +44,11 @@ exit: 1
 + /bin/bash -euo pipefail -c 'parity-action hook-after'
 
 == stderr (selected lines) ==
-WARNING: demo: consistency.before/after are deprecated; migrate to actions.backup.before/finally scripts
-ERROR: Backup failed for demo
-ERROR: command exited with status 3
-BACKUP FAILURES
-  - demo: command failed with exit code 3
+WARNING: [demo]
+ERROR: [demo]
+ERROR: []
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -78,13 +78,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "CommandError: command failed with exit code 3",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

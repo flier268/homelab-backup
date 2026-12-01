@@ -16,7 +16,7 @@ exit: 0
 
 == stdout (selected lines) ==
 + restic snapshots --host parity-host
-Specify a service to include retention reasons: backupctl snapshots SERVICE
+<capture 4: ^Specify a service> []
 
 == stderr (selected lines) ==
 

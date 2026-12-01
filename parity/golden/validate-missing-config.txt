@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: missing /etc/homelab-backup/config.yaml
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

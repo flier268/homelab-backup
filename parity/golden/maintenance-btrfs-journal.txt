@@ -37,16 +37,16 @@ exit: 1
 
 == stdout (selected lines) ==
 + restic unlock
-== Retention: alpha ==
+<capture 0: ^== Retention: > [alpha]
 + restic forget --host parity-host --tag service:alpha --group-by host,tags --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 0 --keep-yearly 1
-== Retention: Beta Service [beta] ==
+<capture 0: ^== Retention: > [beta]
 + restic forget --host parity-host --tag service:beta --group-by host,tags --keep-hourly 24
 + restic prune
 
 == stderr (selected lines) ==
-ERROR: Btrfs snapshot recovery failed for beta: invalid Btrfs snapshot state: /var/lib/homelab-backup/state/.beta.btrfs-snapshots.json
-MAINTENANCE FAILURES
-  - beta: Btrfs snapshot recovery failed: invalid Btrfs snapshot state: /var/lib/homelab-backup/state/.beta.btrfs-snapshots.json
+ERROR: [beta]
+<summary header>
+  - [beta]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -69,10 +69,10 @@ d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/.beta.btrfs-snapshots.json (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/alpha.json
     | {
-    |   "service": "alpha",
     |   "last_result": "success",
+    |   "last_retention_error": null,
     |   "last_success_at": "<TS:sec.6+08:00>",
-    |   "last_retention_error": null
+    |   "service": "alpha"
     | }
 f 0600 0:0 /var/lib/homelab-backup/state/beta.json (unchanged)
 d 0700 0:0 /var/cache/homelab-backup (unchanged)

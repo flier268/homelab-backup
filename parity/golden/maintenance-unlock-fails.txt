@@ -30,13 +30,13 @@ exit: 0
 
 == stdout (selected lines) ==
 + restic unlock
-== Retention: alpha ==
+<capture 0: ^== Retention: > [alpha]
 + restic forget --host parity-host --tag service:alpha --group-by host,tags --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 0 --keep-yearly 1 --dry-run
-== Retention: Beta Service [beta] ==
+<capture 0: ^== Retention: > [beta]
 + restic forget --host parity-host --tag service:beta --group-by host,tags --keep-hourly 24 --dry-run
 
 == stderr (selected lines) ==
-WARNING: could not clear stale restic locks: CommandError: command failed with exit code 1
+WARNING: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

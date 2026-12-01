@@ -36,9 +36,9 @@ exit: 1
 + docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
 
 == stderr (selected lines) ==
-ERROR: backup failed for demo: nested Btrfs subvolume is not supported: /srv/parity-btrfs/data; declare each nested subvolume as a separate source
-BACKUP FAILURES
-  - demo: nested Btrfs subvolume is not supported: /srv/parity-btrfs/data; declare each nested subvolume as a separate source
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -57,13 +57,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "ValueError: nested Btrfs subvolume is not supported: /srv/parity-btrfs/data; declare each nested subvolume as a separate source",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

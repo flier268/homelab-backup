@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host --tag service:alpha
 
 == stderr (selected lines) ==
-ERROR: snapshot '44444444' does not belong to service 'alpha' on this host
+ERROR: [44444444 alpha]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

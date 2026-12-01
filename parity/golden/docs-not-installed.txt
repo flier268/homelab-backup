@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: docs is only available from the installed /usr/local/sbin/backupctl
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

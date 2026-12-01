@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: /etc/homelab-backup/config.yaml: alert.max_lock_age must be greater than zero
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

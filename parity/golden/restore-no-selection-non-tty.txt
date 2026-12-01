@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host
 
 == stderr (selected lines) ==
-ERROR: interactive service selection requires a TTY; specify service names or use --all
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

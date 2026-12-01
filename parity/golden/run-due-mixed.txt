@@ -35,46 +35,46 @@ exit: 0
             |   paths: [{id: data, path: /srv/parity/data/demo}]
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
+            |   "consistency": {
+            |     "guarantee": "best-effort",
+            |     "mode": "files",
+            |     "optional_action_failures": [],
+            |     "writers": []
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "best-effort",
+            |       "id": "data",
+            |       "path": "/srv/parity/data/demo",
+            |       "present": true,
+            |       "type": "directory"
+            |     }
+            |   ],
             |   "service": "daily",
             |   "service_directory": "/srv/parity/services/daily",
             |   "service_relative_directory": "daily",
-            |   "paths": [
-            |     {
-            |       "id": "data",
-            |       "path": "/srv/parity/data/demo",
-            |       "type": "directory",
-            |       "present": true,
-            |       "ancestors": [
-            |         {
-            |           "path": "srv",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         }
-            |       ],
-            |       "capture_method": "best-effort"
-            |     }
-            |   ],
-            |   "volumes": [],
-            |   "consistency": {
-            |     "mode": "files",
-            |     "guarantee": "best-effort",
-            |     "optional_action_failures": [],
-            |     "writers": []
-            |   }
+            |   "version": 1,
+            |   "volumes": []
             | }
         d 0700 0:0 paths
         d 0755 0:0 paths/data
@@ -84,12 +84,12 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-daily: DUE (due since <TS:min+08:00>)
-late: skip (missed <TS:min+08:00>; next at <TS:min+08:00>)
-paused: skip (schedule disabled)
-Yearly Job [yearly]: skip (retry at <TS:min+00:00>)
+<capture 1: ^\S.*: (DUE|skip) \(> (DUE) [daily]
+<capture 1: ^\S.*: (DUE|skip) \(> (skip) [late]
+<capture 1: ^\S.*: (DUE|skip) \(> (skip) [disabled paused]
+<capture 1: ^\S.*: (DUE|skip) \(> (skip) [yearly]
 + restic unlock
-== Scheduled backup: daily ==
+<capture 3: ^== Scheduled backup: > [daily]
 + rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/daily/paths/data/
 + restic backup . --host parity-host --tag service:daily
 
@@ -122,14 +122,14 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/daily.json
     | {
-    |   "service": "daily",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "daily"
     | }
 f 0600 0:0 /var/lib/homelab-backup/state/yearly.json (unchanged)
 d 0700 0:0 /var/cache/homelab-backup (unchanged)

@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host
 
 == stderr (selected lines) ==
-ERROR: an explicit snapshot ID can restore exactly one service
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

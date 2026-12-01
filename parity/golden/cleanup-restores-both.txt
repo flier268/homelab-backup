@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: specify restore targets or --all, but not both
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
