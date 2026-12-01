@@ -22,11 +22,11 @@ func str(v any) string {
 // rclone.bwlimit is non-empty, RCLONE_BWLIMIT. The password file and the
 // rclone config must be protected regular files.
 func Env(c types.GlobalConfig) (map[string]string, error) {
-	password, err := security.ValidateControlFile(str(c["password_file"]), security.ValidateControlFileOptions{})
+	password, err := security.ValidateControlFile(str(c["password_file"]))
 	if err != nil {
 		return nil, err
 	}
-	rclone, err := security.ValidateControlFile(str(c["rclone_config"]), security.ValidateControlFileOptions{})
+	rclone, err := security.ValidateControlFile(str(c["rclone_config"]))
 	if err != nil {
 		return nil, err
 	}
