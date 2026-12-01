@@ -1,0 +1,152 @@
+scenario: restore-apply-docker-existing
+description: restore --apply --start over an existing stop-mode Compose deployment with a path and a named volume
+command: backupctl restore web --apply --start --yes
+exit: 0
+
+== calls ==
+[1] restic snapshots --json --host parity-host
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] restic stats --json --mode restore-size --host parity-host --tag service:web latest
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[3] restic restore latest --host parity-host --tag service:web --target /var/lib/homelab-backup/restores/web/<RESTORE_ID>
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[4] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[5] docker info --format {{json .SecurityOptions}}
+    cwd: /
+    id: 0:0
+[6] docker image inspect homelab/volume-rsync:parity
+    cwd: /
+    id: 0:0
+[7] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[8] docker volume inspect web_db
+    cwd: /
+    id: 0:0
+[9] docker volume inspect web_db
+    cwd: /
+    id: 0:0
+[10] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml ps --services --filter status=running
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[11] docker ps -q
+    cwd: /
+    id: 0:0
+[12] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml stop -t 120 app
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[13] docker ps -q
+    cwd: /
+    id: 0:0
+[14] docker ps -q --filter label=com.docker.compose.project=web
+    cwd: /
+    id: 0:0
+[15] docker volume inspect web_db
+    cwd: /
+    id: 0:0
+[16] docker volume inspect web_db
+    cwd: /
+    id: 0:0
+[17] rsync -aHAX --numeric-ids --delete --one-file-system /var/lib/homelab-backup/restores/web/<RESTORE_ID>/paths/conf/ /proc/self/fd/<FD>/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/web
+[18] docker run --rm --network none --mount type=volume,src=web_db,dst=/dst --mount type=bind,src=/var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db,dst=/src,readonly homelab/volume-rsync:parity rsync -aHAX --numeric-ids --delete /src/ /dst/
+    cwd: /
+    id: 0:0
+    tree bind:/src = /var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db:
+        d 0755 999:999 .
+        f 0600 999:999 PG_VERSION
+            | 16
+[19] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml up -d
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+
+== http ==
+
+== stdout (selected lines) ==
++ restic snapshots --json --host parity-host
+Selected services: web
++ restic stats --json --mode restore-size --host parity-host --tag service:web latest
++ restic restore latest --host parity-host --tag service:web --target /var/lib/homelab-backup/restores/web/<RESTORE_ID>
+Keeping local manifest: /srv/parity/services/web/backup.yaml
+Restored snapshot for web: /var/lib/homelab-backup/restores/web/<RESTORE_ID>
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker info --format '{{json .SecurityOptions}}'
++ docker image inspect homelab/volume-rsync:parity
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
++ docker volume inspect web_db
++ docker volume inspect web_db
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml ps --services --filter status=running
++ docker ps -q
+RESTORE PLAN (existing)
+  path conf: /srv/parity/data/web (restore)
+  volume db: web_db (restore)
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml stop -t 120 app
++ docker ps -q
++ docker ps -q --filter label=com.docker.compose.project=web
++ docker volume inspect web_db
++ docker volume inspect web_db
++ rsync -aHAX --numeric-ids --delete --one-file-system /var/lib/homelab-backup/restores/web/<RESTORE_ID>/paths/conf/ /proc/self/fd/<FD>/
++ docker run --rm --network none --mount type=volume,src=web_db,dst=/dst --mount type=bind,src=/var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db,dst=/src,readonly homelab/volume-rsync:parity rsync -aHAX --numeric-ids --delete /src/ /dst/
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml up -d
+Applied restore for web; temporary restore removed
+RESTORE SUMMARY
+  - web: applied; temporary restore removed
+
+== stderr (selected lines) ==
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/only-local.txt (unchanged)
+d 0755 0:0 /srv/parity/data/web (unchanged)
+f 0644 0:0 /srv/parity/data/web/conf.ini
+    | snapshot=1
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/web (unchanged)
+f 0600 0:0 /srv/parity/services/web/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/web/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/web
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

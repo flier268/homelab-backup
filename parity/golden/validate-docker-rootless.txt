@@ -1,0 +1,64 @@
+scenario: validate-docker-rootless
+description: rootless Docker and a missing helper image are reported
+command: backupctl validate
+exit: 1
+
+== calls ==
+[1] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[2] docker info --format {{json .SecurityOptions}}
+    cwd: /
+    id: 0:0
+[3] docker compose version
+    cwd: /
+    id: 0:0
+[4] docker image inspect homelab/volume-rsync:parity
+    cwd: /
+    id: 0:0
+[5] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+
+== http ==
+
+== stdout (selected lines) ==
+== Validating web (/srv/parity/services/web/backup.yaml) ==
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker info --format '{{json .SecurityOptions}}'
++ docker compose version
++ docker image inspect homelab/volume-rsync:parity
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+OK: web (/srv/parity/services/web/backup.yaml)
+
+== stderr (selected lines) ==
+VALIDATION FAILED
+  - Docker environment is unsupported: rootless Docker is not supported
+  - missing Docker helper image: homelab/volume-rsync:parity
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/web (unchanged)
+f 0600 0:0 /srv/parity/services/web/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/web/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

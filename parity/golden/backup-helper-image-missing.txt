@@ -1,0 +1,88 @@
+scenario: backup-helper-image-missing
+description: a missing helper image without a release Dockerfile fails with a rebuild hint
+command: backupctl backup demo
+exit: 1
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[3] docker info --format {{json .SecurityOptions}}
+    cwd: /
+    id: 0:0
+[4] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[5] docker volume inspect vol_db
+    cwd: /
+    id: 0:0
+[6] docker image inspect homelab/volume-rsync:parity
+    cwd: /
+    id: 0:0
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker info --format '{{json .SecurityOptions}}'
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
++ docker volume inspect vol_db
++ docker image inspect homelab/volume-rsync:parity
+
+== stderr (selected lines) ==
+ERROR: backup failed for demo: Docker helper image is missing: homelab/volume-rsync:parity; rebuild it with `docker build -t homelab/volume-rsync:parity -f Dockerfile.volume-rsync .` from the homelab-backup source or rerun install.sh
+BACKUP FAILURES
+  - demo: Docker helper image is missing: homelab/volume-rsync:parity; rebuild it with `docker build -t homelab/volume-rsync:parity -f Dockerfile.volume-rsync .` from the homelab-backup source or rerun install.sh
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0750 1500:1500 /srv/parity/data/demo (unchanged)
+f 0640 1500:1500 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/hard (unchanged)
+l 0777 0:0 /srv/parity/data/demo/link (unchanged)
+p 0600 0:0 /srv/parity/data/demo/pipe (unchanged)
+d 0700 0:0 /srv/parity/data/demo/sub (unchanged)
+f 0600 0:0 /srv/parity/data/demo/sub/b.log (unchanged)
+f 0644 0:0 /srv/parity/data/demo/sub/c.txt (unchanged)
+l 0777 0:0 /srv/parity/data/single-link (unchanged)
+f 0600 0:0 /srv/parity/data/single.conf (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/web (unchanged)
+f 0600 0:0 /srv/parity/services/web/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/web/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/demo.json
+    | {
+    |   "service": "demo",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_result": "failed",
+    |   "last_error": "RuntimeError: Docker helper image is missing: homelab/volume-rsync:parity; rebuild it with `docker build -t homelab/volume-rsync:parity -f Dockerfile.volume-rsync .` from the homelab-backup source or rerun install.sh",
+    |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_finished_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": <FLOAT>
+    | }
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

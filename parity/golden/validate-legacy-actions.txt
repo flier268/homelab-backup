@@ -1,0 +1,64 @@
+scenario: validate-legacy-actions
+description: legacy flat actions and consistency hooks produce deprecation warnings
+command: backupctl validate
+exit: 0
+
+== calls ==
+[1] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[2] docker info --format {{json .SecurityOptions}}
+    cwd: /
+    id: 0:0
+[3] docker compose version
+    cwd: /
+    id: 0:0
+[4] docker image inspect homelab/volume-rsync:parity
+    cwd: /
+    id: 0:0
+[5] docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
+    cwd: /srv/parity/services/demo
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+
+== http ==
+
+== stdout (selected lines) ==
+== Validating demo (/srv/parity/services/demo/backup.yaml) ==
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker info --format '{{json .SecurityOptions}}'
++ docker compose version
++ docker image inspect homelab/volume-rsync:parity
++ docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
+OK: demo (/srv/parity/services/demo/backup.yaml)
+OK: 1 service manifest(s) validated
+
+== stderr (selected lines) ==
+WARNING: demo: legacy flat actions are deprecated; migrate to actions.backup
+WARNING: demo: consistency.before/after are deprecated; migrate to actions.backup.before/finally scripts
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/demo/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

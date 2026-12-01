@@ -1,0 +1,555 @@
+# validate: good configuration and every class of bad input. Config errors
+# go through cfg(); manifest errors through discovery and validate_manifest;
+# runtime errors through the Docker/Compose preflight.
+defaults:
+  command: [validate]
+  capture: ['^OK: ', '^== Validating ']
+  services:
+    - dir: demo
+      manifest: |
+        version: 1
+        service: demo
+        schedule:
+          cron: "0 3 * * *"
+        retention:
+          keep_last: 3
+        consistency:
+          mode: files
+        sources:
+          paths:
+            - id: data
+              path: /srv/parity/data/demo
+      compose: null
+  files:
+    /srv/parity/data/demo: {type: dir, mode: '0755'}
+    /srv/parity/data/demo/a.txt: "alpha\n"
+
+scenarios:
+- name: validate-ok-files
+  description: one files-mode service with a path source validates cleanly
+  expect_exit: 0
+
+- name: validate-ok-docker
+  description: stop-mode service with a path and a Compose volume passes the Docker preflight
+  expect_exit: 0
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: web
+        name: Web App
+        schedule: {cron: "*/30 * * * *", retry_after: 10m, max_lateness: 2h}
+        retention: {keep_daily: 7, keep_weekly: 4}
+        consistency: {mode: stop, timeout: 30}
+        sources:
+          paths:
+            - {id: config, path: ./config}
+          volumes:
+            - {id: db, compose_volume: dbdata}
+            - {id: cache, name: web_cache, required: false}
+      compose: "services:\n  app: {image: nginx}\n"
+      compose_model: {name: web, services: {app: {}}, volumes: {dbdata: {name: web_dbdata}}}
+      files:
+        config: {type: dir}
+        config/app.ini: "x=1\n"
+  docker:
+    volumes:
+      web_dbdata: {Labels: {com.docker.compose.project: web, com.docker.compose.volume: dbdata}}
+
+- name: validate-missing-config
+  description: no config.yaml at all
+  config_text: null
+  expect_exit: 1
+
+- name: validate-config-not-mapping
+  description: config.yaml is a YAML list
+  config_text: "- a\n- b\n"
+  expect_exit: 1
+
+- name: validate-config-empty
+  description: empty config.yaml loads as {} and fails the required-field check
+  config_text: ""
+  expect_exit: 1
+
+- name: validate-config-invalid-yaml
+  description: config.yaml is not parseable YAML (message embeds PyYAML text)
+  config_text: "version: 1\nhost_id: [unclosed\n"
+  expect_exit: 1
+
+- name: validate-config-unknown-field
+  description: unsupported top-level config fields are listed sorted
+  config: {zeta: 1, alpha: 2}
+  expect_exit: 1
+
+- name: validate-config-missing-required
+  description: a required string field is absent
+  config: {host_id: null}
+  expect_exit: 1
+
+- name: validate-config-empty-string
+  description: a required field is an empty string
+  config: {staging_root: ""}
+  expect_exit: 1
+
+- name: validate-config-version-string
+  description: version "1" as a string is rejected
+  config: {version: "1"}
+  expect_exit: 1
+
+- name: validate-config-version-bool
+  description: "version: true is rejected although True == 1 in Python"
+  config_text: |
+    version: true
+    host_id: parity-host
+    services_root: /srv/parity/services
+    repository: rclone:remote:parity
+    password_file: /etc/homelab-backup/restic-password
+    rclone_config: /etc/homelab-backup/rclone/rclone.conf
+    staging_root: /var/lib/homelab-backup/staging
+    restore_root: /var/lib/homelab-backup/restores
+    state_root: /var/lib/homelab-backup/state
+    cache_root: /var/cache/homelab-backup/restic
+    lock_file: /run/homelab-backup/backupctl.lock
+    volume_helper_image: homelab/volume-rsync:parity
+  expect_exit: 1
+
+- name: validate-config-group-writable
+  description: config.yaml mode 0620 is refused with a suggested chmod
+  config_mode: '0620'
+  expect_exit: 1
+
+- name: validate-config-world-readable
+  description: config.yaml mode 0644 is accepted (only writability is checked)
+  config_mode: '0644'
+  expect_exit: 0
+
+- name: validate-config-dir-group-writable
+  description: /etc/homelab-backup mode 0770 is refused (directory walk from /)
+  files:
+    /etc/homelab-backup: {type: dir, mode: '0770'}
+  expect_exit: 1
+
+- name: validate-config-symlink
+  description: config.yaml as a symlink is refused (leaf O_NOFOLLOW)
+  config_text: null
+  files:
+    /etc/homelab-backup/real-config.yaml:
+      mode: '0600'
+      content: |
+        version: 1
+        host_id: parity-host
+        services_root: /srv/parity/services
+        repository: rclone:remote:parity
+        password_file: /etc/homelab-backup/restic-password
+        rclone_config: /etc/homelab-backup/rclone/rclone.conf
+        staging_root: /var/lib/homelab-backup/staging
+        restore_root: /var/lib/homelab-backup/restores
+        state_root: /var/lib/homelab-backup/state
+        cache_root: /var/cache/homelab-backup/restic
+        lock_file: /run/homelab-backup/backupctl.lock
+        volume_helper_image: homelab/volume-rsync:parity
+    /etc/homelab-backup/config.yaml: {type: symlink, target: real-config.yaml}
+  expect_exit: 1
+
+- name: validate-config-roots-overlap
+  description: staging_root inside services_root is refused
+  config: {staging_root: /srv/parity/services/staging}
+  expect_exit: 1
+
+- name: validate-config-restore-overlaps-state
+  description: restore_root containing state_root is refused
+  config: {restore_root: /var/lib/homelab-backup}
+  expect_exit: 1
+
+- name: validate-config-bad-alert-duration
+  description: alert.max_success_age with an unsupported unit
+  config: {alert: {max_success_age: 36s}}
+  expect_exit: 1
+
+- name: validate-config-bad-alert-zero
+  description: alert.max_lock_age of zero
+  config: {alert: {max_lock_age: 0h}}
+  expect_exit: 1
+
+- name: validate-config-alert-not-mapping
+  description: alert section is a string
+  config: {alert: "yes"}
+  expect_exit: 1
+
+- name: validate-config-alert-unknown
+  description: unsupported alert fields
+  config: {alert: {email: root@localhost}}
+  expect_exit: 1
+
+- name: validate-config-notify-relative
+  description: alert.notify_url_file must be absolute
+  config: {alert: {notify_url_file: notify-url}}
+  expect_exit: 1
+
+- name: validate-config-bwlimit-number
+  description: rclone.bwlimit must be a string
+  config: {rclone: {bwlimit: 10}}
+  expect_exit: 1
+
+- name: validate-config-read-data-subset-empty
+  description: check.read_data_subset must be non-empty
+  config: {check: {read_data_subset: ""}}
+  expect_exit: 1
+
+- name: validate-retired-config-fields
+  description: trusted_data_roots and alert.renotify_after are accepted with warnings
+  config: {trusted_data_roots: [/srv], alert: {renotify_after: 6h, max_success_age: 36h}}
+  expect_exit: 0
+
+- name: validate-manifest-invalid-yaml
+  description: unparsable backup.yaml is reported per manifest
+  services:
+    - dir: demo
+      manifest: "version: 1\nservice: [demo\n"
+      compose: null
+  expect_exit: 1
+
+- name: validate-manifest-not-mapping
+  description: backup.yaml containing a list
+  services:
+    - {dir: demo, manifest: "- 1\n", compose: null}
+  expect_exit: 1
+
+- name: validate-manifest-unknown-fields
+  description: unsupported manifest fields and retired create_snapshot_if_unchanged
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        create_snapshot_if_unchanged: false
+        frobnicate: 1
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+  expect_exit: 1
+
+- name: validate-manifest-retired-field-accepted
+  description: create_snapshot_if_unchanged is accepted and ignored
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        create_snapshot_if_unchanged: true
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+  expect_exit: 0
+
+- name: validate-manifest-schema-errors
+  description: one manifest per schema error class, all reported in one run
+  services:
+    - dir: a-version
+      compose: null
+      manifest: "version: 2\nservice: a\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\n"
+    - dir: b-service
+      compose: null
+      manifest: "version: 1\nservice: 'bad name'\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\n"
+    - dir: c-cron
+      compose: null
+      manifest: "version: 1\nservice: c\nschedule: {cron: '0 3 * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"
+    - dir: d-cron-never
+      compose: null
+      manifest: "version: 1\nservice: d\nschedule: {cron: '0 0 30 2 *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"
+    - dir: e-retention
+      compose: null
+      manifest: "version: 1\nservice: e\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 0}\nconsistency: {mode: files}\n"
+    - dir: f-mode
+      compose: null
+      manifest: "version: 1\nservice: f\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: freeze}\n"
+    - dir: g-retry
+      compose: null
+      manifest: "version: 1\nservice: g\nschedule: {cron: '0 3 * * *', retry_after: 5s}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"
+    - dir: h-sources
+      compose: null
+      manifest: |
+        version: 1
+        service: h
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths:
+            - {id: one, path: /srv/parity/data/demo}
+            - {id: two, path: /srv/parity/data/demo/a.txt}
+    - dir: i-actions
+      compose: null
+      manifest: |
+        version: 1
+        service: i
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        actions:
+          backup:
+            before:
+              - {name: dump, command: [/bin/true], run_as: root}
+              - {name: dump, script: "true", run_as: root}
+    - dir: j-volumes-files
+      compose: null
+      manifest: |
+        version: 1
+        service: j
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          volumes: [{id: v, name: vol}]
+    - dir: k-enabled
+      compose: null
+      manifest: "version: 1\nservice: k\nenabled: 'no'\n"
+  expect_exit: 1
+
+- name: validate-manifest-duplicate-service
+  description: two manifests declare the same service ID
+  services:
+    - {dir: one, compose: null, manifest: "version: 1\nservice: dup\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
+    - {dir: two, compose: null, manifest: "version: 1\nservice: dup\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
+  expect_exit: 1
+
+- name: validate-manifest-dir-writable
+  description: a group-writable service directory is refused with a manual-review hint
+  services:
+    - dir: demo
+      dir_mode: '0775'
+      compose: null
+      manifest: "version: 1\nservice: demo\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"
+  expect_exit: 1
+
+- name: validate-manifest-bad-directory-name
+  description: service directory name with a space-free but unsupported component
+  services:
+    - dir: "bad@dir"
+      compose: null
+      manifest: "version: 1\nservice: demo\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"
+  expect_exit: 1
+
+- name: validate-nested-service-dirs
+  description: manifests are discovered recursively and sorted
+  services:
+    - {dir: group/alpha, compose: null, manifest: "version: 1\nservice: alpha\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
+    - {dir: beta, compose: null, manifest: "version: 1\nservice: beta\nenabled: false\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
+  expect_exit: 0
+
+- name: validate-no-enabled-manifests
+  description: only disabled manifests is an error
+  services:
+    - {dir: demo, compose: null, manifest: "version: 1\nservice: demo\nenabled: false\nschedule: {cron: '0 3 * * *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
+  expect_exit: 1
+
+- name: validate-missing-required-source
+  description: a required path source that does not exist
+  files: null
+  expect_exit: 1
+
+- name: validate-source-overlaps-state
+  description: a path source overlapping state_root is refused at runtime
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: state, path: /var/lib/homelab-backup}]
+  expect_exit: 1
+
+- name: validate-source-symlink-component
+  description: a path source whose parent is a symlink is refused
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/link/demo}]
+  files:
+    /srv/parity/data/demo: {type: dir}
+    /srv/parity/link: {type: symlink, target: data}
+  expect_exit: 1
+
+- name: validate-include-on-file
+  description: include filters on a regular-file source are refused
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo/a.txt, include: ['*.txt']}]
+  expect_exit: 1
+
+- name: validate-action-executable-missing
+  description: an action whose command does not exist
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+        actions:
+          backup:
+            before:
+              - {name: dump, command: [no-such-tool, --flag], run_as: root}
+          restore:
+            after:
+              - {name: reload, command: [parity-action, reload], run_as: parity}
+  expect_exit: 1
+
+- name: validate-action-unknown-user
+  description: an action whose run_as user does not exist
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+        actions:
+          backup:
+            before:
+              - {name: dump, command: [parity-action], run_as: nobody-here}
+  expect_exit: 1
+
+- name: validate-legacy-actions
+  description: legacy flat actions and consistency hooks produce deprecation warnings
+  services:
+    - dir: demo
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency:
+          mode: hooks
+          before: ["true"]
+          after: ["true"]
+        actions:
+          before:
+            - {name: dump, command: [parity-action, dump], run_as: root}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+  expect_exit: 0
+
+- name: validate-missing-command
+  description: rclone missing from PATH
+  remove_tools: [rclone]
+  expect_exit: 1
+
+- name: validate-docker-compose-failure
+  description: docker compose config fails; diagnostics and summary item
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: web
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: external}
+  fakes:
+    - {tool: docker, regex: 'config --format json$', exit: 1, stderr: "service \"app\" has neither an image nor a build context\n"}
+  capture: ['^OK: ', '^== Validating ', '^  (command|working directory|stderr|diagnostic hints):', '^    ']
+  expect_exit: 1
+
+- name: validate-docker-rootless
+  description: rootless Docker and a missing helper image are reported
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: web
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: live}
+  fakes:
+    - {tool: docker, prefix: [info], stdout: "[\"name=rootless\"]\n"}
+    - {tool: docker, prefix: [image, inspect], exit: 1, stderr: "Error: No such image\n"}
+  expect_exit: 1
+
+- name: validate-docker-endpoint-tcp
+  description: a non-unix Docker endpoint is refused
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: web
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: live}
+  fakes:
+    - {tool: docker, prefix: [context, inspect], stdout: "\"tcp://10.0.0.1:2375\"\n"}
+  expect_exit: 1
+
+- name: validate-docker-volume-missing
+  description: a required Docker volume that does not exist
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: web
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: external}
+        sources:
+          volumes: [{id: db, name: web_db}]
+  expect_exit: 1
+
+- name: validate-unsafe-password-file
+  description: restic password file owned by a non-root user
+  files:
+    /etc/homelab-backup/restic-password: {content: "x\n", mode: '0600', owner: '1500:1500'}
+  expect_exit: 1
+
+- name: validate-snapshot-mode
+  description: snapshot mode validates when btrfs and findmnt are on PATH
+  services:
+    - dir: demo
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: '0 3 * * *'}
+        retention: {keep_last: 1}
+        consistency: {mode: snapshot}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+  expect_exit: 0
+
+- name: validate-staging-root-missing
+  description: staging_root that does not exist (bare layout)
+  bare: true
+  expect_exit: 1
+
+- name: validate-config-relative-root
+  description: a relative staging_root escapes as an uncaught ValueError (see FINDINGS.md)
+  config: {staging_root: staging}
+  expect_exit: 1

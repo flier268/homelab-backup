@@ -1,0 +1,682 @@
+# backup SERVICE in every consistency mode. Real rsync copies real trees;
+# the fake restic records the staging tree it is asked to back up (the stage
+# is deleted afterwards), so the golden shows staging layout, modes and the
+# _meta/inventory.json / _meta/backup.yaml content.
+defaults:
+  command: [backup, demo]
+  files:
+    /srv/parity/data/demo: {type: dir, mode: '0750', owner: '1500:1500'}
+    /srv/parity/data/demo/a.txt: {content: "alpha\n", mode: '0640', owner: '1500:1500'}
+    /srv/parity/data/demo/sub: {type: dir, mode: '0700'}
+    /srv/parity/data/demo/sub/b.log: {content: "log\n", mode: '0600'}
+    /srv/parity/data/demo/sub/c.txt: {content: "charlie\n"}
+    /srv/parity/data/demo/link: {type: symlink, target: a.txt}
+    /srv/parity/data/demo/hard: {type: hardlink, target: /srv/parity/data/demo/sub/c.txt}
+    /srv/parity/data/demo/pipe: {type: fifo, mode: '0600'}
+    /srv/parity/data/single.conf: {content: "single=1\n", mode: '0600'}
+    /srv/parity/data/single-link: {type: symlink, target: single.conf}
+
+scenarios:
+- name: backup-files-paths
+  description: files mode with directory, file, symlink and missing optional path sources
+  expect_exit: 0
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        name: Demo Files
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo, exclude: ['*.log']}
+            - {id: single, path: /srv/parity/data/single.conf}
+            - {id: symlink, path: /srv/parity/data/single-link}
+            - {id: optional, path: /srv/parity/data/absent, required: false}
+            - {id: relative, path: ./local}
+      files:
+        local: {type: dir}
+        local/x.txt: "x\n"
+
+- name: backup-files-include-filter
+  description: include filters trigger an rsync --dry-run --stats size estimate
+  expect_exit: 0
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo, include: ['*.txt', 'sub/'], exclude: ['c.txt']}
+
+- name: backup-external-volumes
+  description: external mode with a Compose volume, a named volume and a missing optional volume
+  expect_exit: 0
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3, keep_daily: 7}
+        consistency: {mode: external}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+          volumes:
+            - {id: db, compose_volume: dbdata, exclude: ['*.tmp']}
+            - {id: named, name: shared_named}
+            - {id: gone, name: gone_volume, required: false}
+      compose: "services:\n  app: {image: nginx}\n  db: {image: postgres}\n"
+      compose_model:
+        name: webproj
+        services: {db: {}, app: {}}
+        volumes: {dbdata: {name: webproj_dbdata}}
+  docker:
+    volumes:
+      webproj_dbdata: {Labels: {com.docker.compose.project: webproj, com.docker.compose.volume: dbdata}}
+      shared_named: {}
+  trees:
+    vol-db:
+      .: {mode: '0755', owner: '999:999'}
+      PG_VERSION: {content: "16\n", owner: '999:999', mode: '0600'}
+      base: {type: dir, owner: '999:999', mode: '0700'}
+    vol-named:
+      .: {mode: '0755'}
+      shared.txt: "shared\n"
+  fakes:
+    - {tool: docker, prefix: [run], regex: 'src=webproj_dbdata,dst=/src,readonly .* rsync -aHAX',
+       effects: [{kind: copy_tree, tree: vol-db, at: 'bind:/dst'}]}
+    - {tool: docker, prefix: [run], regex: 'src=shared_named,dst=/src,readonly .* rsync -aHAX',
+       effects: [{kind: copy_tree, tree: vol-named, at: 'bind:/dst'}]}
+
+- name: backup-stop-mode
+  description: stop mode stops running Compose services, checks the project is stopped, restarts them
+  expect_exit: 0
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: stop, timeout: 45}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+          volumes:
+            - {id: db, compose_volume: dbdata}
+      compose_model:
+        name: webproj
+        services: {app: {}, worker: {}}
+        volumes: {dbdata: {external: false}}
+      running: [app, worker]
+  docker:
+    volumes:
+      dbdata: {Labels: {com.docker.compose.project: webproj, com.docker.compose.volume: dbdata}}
+
+- name: backup-compose-volume-empty-definition
+  description: "a Compose volume whose model entry is {} is reported as not found (Python truthiness)"
+  expect_exit: 1
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: external}
+        sources:
+          volumes:
+            - {id: db, compose_volume: dbdata}
+      compose_model: {name: webproj, services: {app: {}}, volumes: {dbdata: {}}}
+
+- name: backup-stop-mode-still-running
+  description: stop mode fails when project containers keep running; services are restarted and state is failed
+  expect_exit: 1
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: stop}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+      compose_model: {name: webproj, services: {app: {}}}
+      running: [app]
+  fakes:
+    - {tool: docker, prefix: [ps, -q, --filter, label=com.docker.compose.project=webproj], stdout: "c0ffee01\n"}
+
+- name: backup-hooks-mode
+  description: hooks mode runs consistency.before/after through bash around the copy
+  expect_exit: 0
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency:
+          mode: hooks
+          before: ["parity-action hook-before \"$PWD\""]
+          after: ["parity-action hook-after"]
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+            - {id: dump, path: ./dumps, required: true}
+      compose_model: {name: web, services: {app: {}}}
+      files:
+        dumps: {type: dir}
+        dumps/db.sql: "dump\n"
+
+- name: backup-hooks-before-fails
+  description: a failing consistency.before hook still runs the after hook and records the failure
+  expect_exit: 1
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency:
+          mode: hooks
+          before: ["parity-action hook-before"]
+          after: ["parity-action hook-after"]
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+      compose_model: {name: web, services: {app: {}}}
+  fakes:
+    - {tool: parity-action, prefix: [hook-before], exit: 3, stderr: "dump failed\n"}
+
+- name: backup-live-mode-writers
+  description: live mode records containers writing to sources and marks the snapshot best-effort
+  expect_exit: 0
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: live}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+            - {id: single, path: /srv/parity/data/single.conf}
+          volumes:
+            - {id: db, name: live_db}
+      compose_model: {name: web, services: {app: {}}}
+  docker:
+    volumes:
+      live_db: {}
+  fakes:
+    - {tool: docker, regex: '^ps -q$', stdout: "aaa111\nbbb222\n"}
+    - tool: docker
+      prefix: [inspect, aaa111, bbb222]
+      stdout: |
+        [{"Id": "aaa111", "Name": "/web-app-1", "Mounts": [
+           {"Type": "bind", "Source": "/srv/parity/data/demo/sub", "RW": true}]},
+         {"Id": "bbb222", "Name": "/web-db-1", "Mounts": [
+           {"Type": "volume", "Name": "live_db", "RW": true},
+           {"Type": "bind", "Source": "/srv/parity/data/single.conf", "RW": false}]}]
+
+- name: backup-snapshot-mode-plain
+  description: snapshot mode on a non-Btrfs filesystem falls back to a quiesced copy
+  expect_exit: 0
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: snapshot}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+      compose_model: {name: web, services: {app: {}}}
+
+- name: backup-actions-all-phases
+  description: nested actions in every success phase, as root and as an unprivileged user, with an optional failure
+  expect_exit: 0
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        actions:
+          backup:
+            before:
+              - {name: dump-root, command: [parity-action, before-root, "two words"], run_as: root}
+              - {name: dump-user, command: [/usr/local/bin/parity-action, before-user], run_as: parity}
+              - {name: dump-numeric, script: "parity-action before-script \"$BACKUPCTL_SERVICE\"", run_as: "1500:1500", timeout: 20}
+            after:
+              - {name: optional-after, command: [parity-action, after-optional], run_as: root, required: false}
+            finally:
+              - {name: cleanup, command: [parity-action, finally], run_as: root}
+            on_success:
+              - {name: notify-ok, command: [parity-action, on-success], run_as: parity}
+            on_failure:
+              - {name: notify-bad, command: [parity-action, on-failure], run_as: root}
+          restore:
+            before:
+              - {name: not-run-on-backup, command: [parity-action, restore-before], run_as: root}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+  fakes:
+    - {tool: parity-action, prefix: [after-optional], exit: 4, stdout: "partial\n", stderr: "after went wrong\n"}
+    - {tool: parity-action, prefix: [before-root], stdout: "dumped\n"}
+  capture: ['^\+ \[']
+
+- name: backup-required-action-fails
+  description: a failing required before action aborts, runs finally and on_failure with the failure environment
+  expect_exit: 1
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        actions:
+          backup:
+            before:
+              - {name: dump, command: [parity-action, dump], run_as: root}
+              - {name: never, command: [parity-action, never], run_as: root}
+            finally:
+              - {name: cleanup, command: [parity-action, finally], run_as: root}
+            on_failure:
+              - {name: notify-bad, command: [parity-action, on-failure], run_as: parity}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+  fakes:
+    - {tool: parity-action, prefix: [dump], exit: 7, stderr: "pg_dump: connection refused\n"}
+  capture: ['^\+ \[', '^  (command|working directory|stderr):', '^    ']
+
+- name: backup-action-timeout
+  description: a required action that exceeds its timeout is killed and fails the backup
+  expect_exit: 1
+  timeout: 60
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        actions:
+          backup:
+            before:
+              - {name: slow, script: "sleep 30", run_as: root, timeout: 1}
+            on_failure:
+              - {name: notify-bad, command: [parity-action, on-failure], run_as: root}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+  capture: ['^\+ \[']
+
+- name: backup-restic-fails
+  description: restic backup failing records state failed and runs on_failure with phase restic
+  expect_exit: 1
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        actions:
+          backup:
+            on_failure:
+              - {name: notify-bad, command: [parity-action, on-failure], run_as: root}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+  fakes:
+    - {tool: restic, prefix: [backup], exit: 3, stderr: "Fatal: unable to save snapshot: repository is locked\n",
+       effects: [{kind: record_tree, at: cwd}]}
+  capture: ['^  (command|working directory|stderr):', '^    ']
+
+- name: backup-skip-if-not-running
+  description: skip_if_not_running skips for a stopped container, runs for a running one, warns when unknown
+  expect_exit: 0
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        actions:
+          backup:
+            before:
+              - {name: dump-stopped, command: [parity-action, stopped], run_as: root, skip_if_not_running: db-stopped}
+              - {name: dump-running, command: [parity-action, running], run_as: root, skip_if_not_running: [db-running]}
+              - {name: dump-missing, command: [parity-action, missing], run_as: root, skip_if_not_running: [db-missing]}
+              - {name: dump-unknown, command: [parity-action, unknown], run_as: root, skip_if_not_running: [db-unknown]}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+  docker:
+    containers: {db-stopped: false, db-running: true}
+  fakes:
+    - {tool: docker, prefix: [inspect, --type, container], contains: [db-unknown], exit: 1,
+       stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n"}
+  capture: ['^\+ \[']
+
+- name: backup-low-space-refused
+  description: a volume estimated larger than free space is refused before copying
+  expect_exit: 1
+  volume_du: 999999999999999999
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: external}
+        sources:
+          volumes: [{id: db, name: big_volume}]
+      compose_model: {name: web, services: {app: {}}}
+  docker:
+    volumes: {big_volume: {}}
+
+- name: backup-low-space-allowed
+  description: --allow-low-space continues with a warning
+  expect_exit: 0
+  command: [backup, demo, --allow-low-space]
+  volume_du: 999999999999999999
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: external}
+        sources:
+          volumes: [{id: db, name: big_volume}]
+      compose_model: {name: web, services: {app: {}}}
+  docker:
+    volumes: {big_volume: {}}
+
+- name: backup-helper-image-rebuild
+  description: a missing helper image is rebuilt from the release Dockerfile named by the launcher environment
+  expect_exit: 0
+  env: {HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_DOCKERFILE: /srv/parity/release/Dockerfile.volume-rsync}
+  files:
+    /srv/parity/release/Dockerfile.volume-rsync: "FROM alpine\n"
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: external}
+        sources:
+          volumes: [{id: db, name: vol_db}]
+      compose_model: {name: web, services: {app: {}}}
+  docker:
+    volumes: {vol_db: {}}
+  fakes:
+    - {tool: docker, prefix: [image, inspect], exit: 1, stderr: "Error: No such image: homelab/volume-rsync:parity\n"}
+
+- name: backup-helper-image-missing
+  description: a missing helper image without a release Dockerfile fails with a rebuild hint
+  expect_exit: 1
+  services:
+    - dir: web
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: external}
+        sources:
+          volumes: [{id: db, name: vol_db}]
+      compose_model: {name: web, services: {app: {}}}
+  docker:
+    volumes: {vol_db: {}}
+  fakes:
+    - {tool: docker, prefix: [image, inspect], exit: 1, stderr: "Error: No such image\n"}
+
+- name: backup-all-and-unknown
+  description: backup with an unknown and a disabled name next to a valid one
+  expect_exit: 1
+  command: [backup, demo, nosuch, "off", demo]
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+    - dir: "off"
+      compose: null
+      manifest: |
+        version: 1
+        service: "off"
+        enabled: false
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+
+- name: backup-no-arguments
+  description: backup without names backs up every enabled service; an invalid one fails at its turn
+  expect_exit: 1
+  command: [backup]
+  services:
+    - dir: zeta
+      compose: null
+      manifest: |
+        version: 1
+        service: zeta
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+    - dir: alpha
+      compose: null
+      manifest: |
+        version: 1
+        service: alpha
+        schedule: {cron: "0 3 * * *", enabled: false}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/single.conf}]
+    - dir: broken
+      compose: null
+      manifest: "version: 1\nservice: broken\nschedule: {cron: 'nope'}\nretention: {keep_last: 1}\n"
+
+- name: backup-retired-state-key
+  description: a state file carrying last_snapshot_fingerprint loads and is rewritten without it
+  expect_exit: 0
+  state:
+    demo:
+      service: demo
+      first_seen_at: "{{now-30d}}"
+      last_result: success
+      last_success_at: "{{now-1d}}"
+      last_attempt_at: "{{now-1d}}"
+      last_finished_at: "{{now-1d}}"
+      last_duration_seconds: 12.5
+      last_error: null
+      last_retention_error: "Fatal: previous forget failed"
+      last_snapshot_fingerprint: "abc123"
+      last_snapshot_context: {paths: 1}
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+
+- name: backup-invalid-state
+  description: a corrupt state file fails the backup before staging
+  expect_exit: 1
+  state:
+    demo: "{not json\n"
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+
+- name: backup-state-unknown-field
+  description: a state file with an unsupported key is rejected
+  expect_exit: 1
+  state:
+    demo: {service: demo, last_result: success, surprise: 1}
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+
+- name: backup-missing-required-source
+  description: a required path source vanishing fails staging and removes the partial stage
+  expect_exit: 1
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo/sub}
+            - {id: gone, path: /srv/parity/data/nope}
+
+- name: backup-stale-stage-replaced
+  description: a leftover staging directory from a crashed run is replaced
+  expect_exit: 0
+  files:
+    /var/lib/homelab-backup/staging/demo: {type: dir, mode: '0755'}
+    /var/lib/homelab-backup/staging/demo/leftover: "old\n"
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+
+- name: backup-btrfs-journal-creating
+  description: a leftover 'creating' Btrfs journal entry without a snapshot is cleared before staging
+  expect_exit: 0
+  files:
+    /var/lib/homelab-backup/state/.demo.btrfs-snapshots.json:
+      mode: '0600'
+      content: |
+        {"version": 1, "service": "demo", "operation_id": "0123456789abcdef0123456789abcdef",
+         "snapshots": [{"phase": "creating", "source_id": "tree",
+           "source_path": "/srv/parity/data/demo", "source_subvolume_id": 257,
+           "source_uuid": "11111111-2222-3333-4444-555555555555",
+           "filesystem_uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+           "workspace_anchor": "/srv/parity",
+           "workspace_path": "/srv/parity/.homelab-backup-snapshots",
+           "snapshot_path": "/srv/parity/.homelab-backup-snapshots/demo-0123456789abcdef0123456789abcdef-tree",
+           "snapshot_subvolume_id": null, "snapshot_uuid": null}]}
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+
+- name: backup-btrfs-journal-ready-unverifiable
+  description: a 'ready' journal entry whose snapshot cannot be verified blocks the backup
+  expect_exit: 1
+  files:
+    /srv/parity/.homelab-backup-snapshots: {type: dir, mode: '0700'}
+    /srv/parity/.homelab-backup-snapshots/demo-0123456789abcdef0123456789abcdef-tree: {type: dir}
+    /var/lib/homelab-backup/state/.demo.btrfs-snapshots.json:
+      mode: '0600'
+      content: |
+        {"version": 1, "service": "demo", "operation_id": "0123456789abcdef0123456789abcdef",
+         "snapshots": [{"phase": "ready", "source_id": "tree",
+           "source_path": "/srv/parity/data/demo", "source_subvolume_id": 257,
+           "source_uuid": "11111111-2222-3333-4444-555555555555",
+           "filesystem_uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+           "trusted_root": "/srv/parity",
+           "workspace_path": "/srv/parity/.homelab-backup-snapshots",
+           "snapshot_path": "/srv/parity/.homelab-backup-snapshots/demo-0123456789abcdef0123456789abcdef-tree",
+           "snapshot_subvolume_id": 300, "snapshot_uuid": "99999999-2222-3333-4444-555555555555"}]}
+  fakes:
+    - {tool: findmnt, stdout: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n"}
+  services:
+    - dir: demo
+      compose: null
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: tree, path: /srv/parity/data/demo/sub}]

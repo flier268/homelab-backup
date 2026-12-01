@@ -1,0 +1,159 @@
+scenario: notify-failure-long-journal
+description: the ping body is capped at 3900 bytes keeping the end of the journal
+command: backupctl notify-failure homelab-backup-maintenance.service
+exit: 0
+
+== calls ==
+[1] journalctl --unit homelab-backup-maintenance.service --lines 30 --no-pager --output cat
+    cwd: /
+    id: 0:0
+
+== http ==
+POST https://hc-ping.com/uuid-z/fail content-type=text/plain; charset=utf-8
+    | homelab-backup on parity-host: homelab-backup-maintenance.service failed
+    | 
+    | …
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | line with multibyte üé中 text
+    | 999 the end of the journal
+    | 
+
+== stdout (selected lines) ==
++ journalctl --unit homelab-backup-maintenance.service --lines 30 --no-pager --output cat
+
+== stderr (selected lines) ==
+ALERT: systemd unit failed: homelab-backup-maintenance.service
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+f 0600 0:0 /etc/homelab-backup/notify-url (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/alpha (unchanged)
+f 0600 0:0 /srv/parity/services/alpha/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

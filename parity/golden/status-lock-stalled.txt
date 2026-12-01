@@ -1,0 +1,52 @@
+scenario: status-lock-stalled
+description: a lock held longer than max_lock_age alerts with exit 2
+command: backupctl status
+exit: 2
+
+== calls ==
+
+== http ==
+
+== stdout (selected lines) ==
+{"service": "daily", "due": false, "schedule_status": "next at <TS:min+08:00>", "last_result": "success", "last_success_at": "<TS:sec.6+08:00>", "last_duration_seconds": <FLOAT>, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": <SECONDS>, "max_success_age_seconds": 176400}
+{"service": "late", "due": false, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": 63075600}
+{"service": "paused", "due": false, "schedule_status": "schedule disabled", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": null}
+{"service": "yearly", "due": false, "schedule_status": "retry at <TS:min+00:00>", "last_result": "failed", "last_success_at": "<TS:sec.6+08:00>", "last_duration_seconds": <INT>, "last_error": "RuntimeError: restic exploded\nsecond line", "last_retention_error": null, "stale": false, "last_success_age_seconds": <SECONDS>, "max_success_age_seconds": 63075600}
+
+== stderr (selected lines) ==
+{"lock_holder": {"pid": 4242, "started": "<TS:sec.6+08:00>", "held_seconds": <SECONDS>}}
+ALERT: global lock held by pid=4242 since <TS:sec.6+08:00> (<SECONDS>s > 7200s); backup or check may be stalled
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/daily (unchanged)
+f 0600 0:0 /srv/parity/services/daily/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/disabled (unchanged)
+f 0600 0:0 /srv/parity/services/disabled/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/late (unchanged)
+f 0600 0:0 /srv/parity/services/late/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/paused (unchanged)
+f 0600 0:0 /srv/parity/services/paused/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/yearly (unchanged)
+f 0600 0:0 /srv/parity/services/yearly/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/daily.json (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/yearly.json (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (unchanged)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

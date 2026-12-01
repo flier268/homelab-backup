@@ -1,0 +1,1934 @@
+{
+ "meta": {
+  "area": "restore_plan",
+  "description": "pure parts of restore_plan.py: authorization/filter/compose projections, inventory_volumes, deferred_compose_sources, and the files-mode deployment decision of prepare_restore_plan driven on real files under /srv/parity-fixtures with an empty config (no services_root, so no Docker or manifest lookup).",
+  "policy": "Projection results are exact. Error messages are exact.",
+  "generator": "parity/fixtures/generate.py",
+  "versions": {
+   "backupctl": "1.0.11",
+   "python": "3.12.16",
+   "PyYAML": "6.0.3",
+   "PyYAML_libyaml": true,
+   "cronsim": "2.7",
+   "pydantic": "2.13.4",
+   "tzdata": "2026f",
+   "zoneinfo_source": "system /usr/share/zoneinfo (Debian tzdata)"
+  },
+  "format": "CASE = {id, function, input, expected}; see parity/README.md",
+  "expected": {
+   "ok=true": "result is compared exactly after tag decoding",
+   "match=exact": "error_type and error text must match byte for byte (error_type is the Python exception class; a Go port only needs the message, the type tells which family)",
+   "match=prefix": "the message embeds text from PyYAML, json, cronsim, pydantic or the OS; only error_prefix (composed by backupctl) must match, plus ok=false",
+   "match=outcome": "only ok=false must match"
+  },
+  "tags": {
+   "$datetime": "aware datetime: {\"$datetime\": UTC instant ISO-8601, \"zone\": IANA zone or fixed offset \"UTC+HH:MM\", \"local\": local ISO-8601 with offset (informational)}",
+   "$naive": "naive datetime: {\"$naive\": ISO-8601 without offset}",
+   "$date": "date: {\"$date\": \"YYYY-MM-DD\"} (PyYAML turns 2026-01-01 into a date)",
+   "$float": "float: {\"$float\": repr} so 1.0 stays distinct from 1 and nan/inf/-inf are representable",
+   "$map": "mapping with a non-string key: {\"$map\": [[key, value], ...]} (PyYAML turns on:/yes: keys into True, 1: into 1)",
+   "$tuple": "tuple: {\"$tuple\": [...]} (only where a tuple is returned)",
+   "$bytes": "bytes: {\"$bytes\": hex}",
+   "$set": "set: {\"$set\": sorted list}"
+  },
+  "case_count": 26
+ },
+ "cases": [
+  {
+   "id": "authorization-full",
+   "function": "homelab_backup.restore_plan.restore_authorization_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": [
+        {
+         "name": "a",
+         "run_as": "root",
+         "command": [
+          "/bin/true"
+         ]
+        }
+       ],
+       "after": [
+        {
+         "name": "b",
+         "run_as": "1000:1000",
+         "script": "x",
+         "timeout": 5,
+         "required": false
+        }
+       ]
+      },
+      "backup": {
+       "before": [
+        {
+         "name": "ignored",
+         "run_as": "root",
+         "script": "x"
+        }
+       ]
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "compose_files": [
+      "compose.yaml",
+      "override.yaml"
+     ],
+     "consistency": {
+      "mode": "stop"
+     },
+     "restore_actions": {
+      "before": [
+       {
+        "name": "a",
+        "timeout": 30,
+        "required": true,
+        "run_as": "root",
+        "command": [
+         "/bin/true"
+        ]
+       }
+      ],
+      "after": [
+       {
+        "name": "b",
+        "timeout": 5,
+        "required": false,
+        "run_as": "1000:1000",
+        "script": "x"
+       }
+      ],
+      "finally": [],
+      "on_success": [],
+      "on_failure": []
+     },
+     "paths": [
+      {
+       "id": "compose",
+       "path": "compose.yaml",
+       "required": null,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "env",
+       "path": "/srv/stacks/demo/.env",
+       "required": true,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "data",
+       "path": "./data",
+       "required": null,
+       "include": [
+        "*.db"
+       ],
+       "exclude": [
+        "tmp/"
+       ]
+      }
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "name": null,
+       "compose_volume": "dbdata",
+       "required": null,
+       "exclude": [
+        "x"
+       ]
+      },
+      {
+       "id": "cache",
+       "name": "cache",
+       "compose_volume": null,
+       "required": false,
+       "exclude": null
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filters-full",
+   "function": "homelab_backup.restore_plan.restore_filter_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": [
+        {
+         "name": "a",
+         "run_as": "root",
+         "command": [
+          "/bin/true"
+         ]
+        }
+       ],
+       "after": [
+        {
+         "name": "b",
+         "run_as": "1000:1000",
+         "script": "x",
+         "timeout": 5,
+         "required": false
+        }
+       ]
+      },
+      "backup": {
+       "before": [
+        {
+         "name": "ignored",
+         "run_as": "root",
+         "script": "x"
+        }
+       ]
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "compose": {
+      "include": [],
+      "exclude": []
+     },
+     "env": {
+      "include": [],
+      "exclude": []
+     },
+     "data": {
+      "include": [
+       "*.db"
+      ],
+      "exclude": [
+       "tmp/"
+      ]
+     }
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "deferred-full",
+   "function": "homelab_backup.restore_plan.deferred_compose_sources",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": [
+        {
+         "name": "a",
+         "run_as": "root",
+         "command": [
+          "/bin/true"
+         ]
+        }
+       ],
+       "after": [
+        {
+         "name": "b",
+         "run_as": "1000:1000",
+         "script": "x",
+         "timeout": 5,
+         "required": false
+        }
+       ]
+      },
+      "backup": {
+       "before": [
+        {
+         "name": "ignored",
+         "run_as": "root",
+         "script": "x"
+        }
+       ]
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      "compose",
+      "env"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "authorization-minimal",
+   "function": "homelab_backup.restore_plan.restore_authorization_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "compose_files": [
+      "compose.yaml"
+     ],
+     "consistency": {
+      "mode": "stop"
+     },
+     "restore_actions": {
+      "before": [],
+      "after": [],
+      "finally": [],
+      "on_success": [],
+      "on_failure": []
+     },
+     "paths": [],
+     "volumes": []
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filters-minimal",
+   "function": "homelab_backup.restore_plan.restore_filter_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {},
+    "match": "exact"
+   }
+  },
+  {
+   "id": "deferred-minimal",
+   "function": "homelab_backup.restore_plan.deferred_compose_sources",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": []
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "authorization-legacy-actions",
+   "function": "homelab_backup.restore_plan.restore_authorization_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "before": [
+       {
+        "name": "x",
+        "run_as": "root",
+        "script": "y"
+       }
+      ]
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "compose_files": [
+      "compose.yaml",
+      "override.yaml"
+     ],
+     "consistency": {
+      "mode": "stop"
+     },
+     "restore_actions": {
+      "before": [],
+      "after": [],
+      "finally": [],
+      "on_success": [],
+      "on_failure": []
+     },
+     "paths": [
+      {
+       "id": "compose",
+       "path": "compose.yaml",
+       "required": null,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "env",
+       "path": "/srv/stacks/demo/.env",
+       "required": true,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "data",
+       "path": "./data",
+       "required": null,
+       "include": [
+        "*.db"
+       ],
+       "exclude": [
+        "tmp/"
+       ]
+      }
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "name": null,
+       "compose_volume": "dbdata",
+       "required": null,
+       "exclude": [
+        "x"
+       ]
+      },
+      {
+       "id": "cache",
+       "name": "cache",
+       "compose_volume": null,
+       "required": false,
+       "exclude": null
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filters-legacy-actions",
+   "function": "homelab_backup.restore_plan.restore_filter_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "before": [
+       {
+        "name": "x",
+        "run_as": "root",
+        "script": "y"
+       }
+      ]
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "compose": {
+      "include": [],
+      "exclude": []
+     },
+     "env": {
+      "include": [],
+      "exclude": []
+     },
+     "data": {
+      "include": [
+       "*.db"
+      ],
+      "exclude": [
+       "tmp/"
+      ]
+     }
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "deferred-legacy-actions",
+   "function": "homelab_backup.restore_plan.deferred_compose_sources",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "before": [
+       {
+        "name": "x",
+        "run_as": "root",
+        "script": "y"
+       }
+      ]
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      "compose",
+      "env"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "authorization-actions-not-mapping",
+   "function": "homelab_backup.restore_plan.restore_authorization_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": [
+      "x"
+     ],
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "compose_files": [
+      "compose.yaml",
+      "override.yaml"
+     ],
+     "consistency": {
+      "mode": "stop"
+     },
+     "restore_actions": {
+      "before": [],
+      "after": [],
+      "finally": [],
+      "on_success": [],
+      "on_failure": []
+     },
+     "paths": [
+      {
+       "id": "compose",
+       "path": "compose.yaml",
+       "required": null,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "env",
+       "path": "/srv/stacks/demo/.env",
+       "required": true,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "data",
+       "path": "./data",
+       "required": null,
+       "include": [
+        "*.db"
+       ],
+       "exclude": [
+        "tmp/"
+       ]
+      }
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "name": null,
+       "compose_volume": "dbdata",
+       "required": null,
+       "exclude": [
+        "x"
+       ]
+      },
+      {
+       "id": "cache",
+       "name": "cache",
+       "compose_volume": null,
+       "required": false,
+       "exclude": null
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filters-actions-not-mapping",
+   "function": "homelab_backup.restore_plan.restore_filter_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": [
+      "x"
+     ],
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "compose": {
+      "include": [],
+      "exclude": []
+     },
+     "env": {
+      "include": [],
+      "exclude": []
+     },
+     "data": {
+      "include": [
+       "*.db"
+      ],
+      "exclude": [
+       "tmp/"
+      ]
+     }
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "deferred-actions-not-mapping",
+   "function": "homelab_backup.restore_plan.deferred_compose_sources",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": [
+      "x"
+     ],
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      "compose",
+      "env"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "authorization-restore-null-phase",
+   "function": "homelab_backup.restore_plan.restore_authorization_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": null
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "compose_files": [
+      "compose.yaml",
+      "override.yaml"
+     ],
+     "consistency": {
+      "mode": "stop"
+     },
+     "restore_actions": {
+      "before": [],
+      "after": [],
+      "finally": [],
+      "on_success": [],
+      "on_failure": []
+     },
+     "paths": [
+      {
+       "id": "compose",
+       "path": "compose.yaml",
+       "required": null,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "env",
+       "path": "/srv/stacks/demo/.env",
+       "required": true,
+       "include": null,
+       "exclude": null
+      },
+      {
+       "id": "data",
+       "path": "./data",
+       "required": null,
+       "include": [
+        "*.db"
+       ],
+       "exclude": [
+        "tmp/"
+       ]
+      }
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "name": null,
+       "compose_volume": "dbdata",
+       "required": null,
+       "exclude": [
+        "x"
+       ]
+      },
+      {
+       "id": "cache",
+       "name": "cache",
+       "compose_volume": null,
+       "required": false,
+       "exclude": null
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filters-restore-null-phase",
+   "function": "homelab_backup.restore_plan.restore_filter_projection",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": null
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "compose": {
+      "include": [],
+      "exclude": []
+     },
+     "env": {
+      "include": [],
+      "exclude": []
+     },
+     "data": {
+      "include": [
+       "*.db"
+      ],
+      "exclude": [
+       "tmp/"
+      ]
+     }
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "deferred-restore-null-phase",
+   "function": "homelab_backup.restore_plan.deferred_compose_sources",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": null
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      "compose",
+      "env"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "compose-projection-dict",
+   "function": "homelab_backup.restore_plan.compose_authorization_projection",
+   "input": {
+    "identity": {
+     "project_name": "demo",
+     "services": [
+      "app",
+      "db"
+     ],
+     "compose_files": [
+      "compose.yaml"
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "logical_name": "dbdata",
+       "actual_name": "demo_dbdata"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "project_name": "demo",
+     "compose_files": [
+      "compose.yaml"
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "logical_name": "dbdata",
+       "actual_name": "demo_dbdata"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "compose-projection-model",
+   "function": "homelab_backup.restore_plan.compose_authorization_projection",
+   "input": {
+    "identity_model": {
+     "project_name": "demo",
+     "services": [
+      "app",
+      "db"
+     ],
+     "compose_files": [
+      "compose.yaml"
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "logical_name": "dbdata",
+       "actual_name": "demo_dbdata"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "project_name": "demo",
+     "compose_files": [
+      "compose.yaml"
+     ],
+     "volumes": [
+      {
+       "id": "db",
+       "logical_name": "dbdata",
+       "actual_name": "demo_dbdata"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "inventory-volumes",
+   "function": "homelab_backup.restore_plan.inventory_volumes",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "compose.yaml",
+       "override.yaml"
+      ],
+      "env_file": ".env"
+     },
+     "consistency": {
+      "mode": "stop",
+      "timeout": 30
+     },
+     "actions": {
+      "restore": {
+       "before": [
+        {
+         "name": "a",
+         "run_as": "root",
+         "command": [
+          "/bin/true"
+         ]
+        }
+       ],
+       "after": [
+        {
+         "name": "b",
+         "run_as": "1000:1000",
+         "script": "x",
+         "timeout": 5,
+         "required": false
+        }
+       ]
+      },
+      "backup": {
+       "before": [
+        {
+         "name": "ignored",
+         "run_as": "root",
+         "script": "x"
+        }
+       ]
+      }
+     },
+     "sources": {
+      "paths": [
+       {
+        "id": "compose",
+        "path": "compose.yaml"
+       },
+       {
+        "id": "env",
+        "path": "/srv/stacks/demo/.env",
+        "required": true
+       },
+       {
+        "id": "data",
+        "path": "./data",
+        "include": [
+         "*.db"
+        ],
+        "exclude": [
+         "tmp/"
+        ]
+       }
+      ],
+      "volumes": [
+       {
+        "id": "db",
+        "compose_volume": "dbdata",
+        "exclude": [
+         "x"
+        ]
+       },
+       {
+        "id": "cache",
+        "name": "cache",
+        "required": false
+       }
+      ]
+     }
+    },
+    "inventory_volumes": [
+     {
+      "id": "cache",
+      "actual_name": "cache",
+      "present": false
+     },
+     {
+      "id": "db",
+      "actual_name": "demo_dbdata",
+      "present": true
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "$tuple": [
+        {
+         "id": "cache",
+         "name": "cache",
+         "required": false
+        },
+        "cache",
+        false
+       ]
+      },
+      {
+       "$tuple": [
+        {
+         "id": "db",
+         "compose_volume": "dbdata",
+         "exclude": [
+          "x"
+         ]
+        },
+        "demo_dbdata",
+        true
+       ]
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-all-existing",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "demo",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "type": "file",
+       "present": true
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [
+     "a",
+     "b"
+    ],
+    "local_manifest": true,
+    "artifacts": [
+     "a",
+     "b"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mode": "existing",
+     "volumes": [],
+     "deferred_sources": [],
+     "project_name": "",
+     "running_services": []
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-none-existing",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "demo",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "type": "file",
+       "present": true
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [],
+    "local_manifest": true,
+    "artifacts": [
+     "a",
+     "b"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mode": "rebuild",
+     "volumes": [],
+     "deferred_sources": [],
+     "project_name": "",
+     "running_services": []
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-mixed",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "demo",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "type": "file",
+       "present": true
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [
+     "a"
+    ],
+    "local_manifest": true,
+    "artifacts": [
+     "a",
+     "b"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "mixed existing/missing path target state is not supported",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-no-local-manifest-ok",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "demo",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "type": "file",
+       "present": true
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [],
+    "local_manifest": false,
+    "artifacts": [
+     "a",
+     "b"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mode": "rebuild",
+     "volumes": [],
+     "deferred_sources": [],
+     "project_name": "",
+     "running_services": []
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-missing-artifact",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "demo",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "type": "file",
+       "present": true
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [
+     "a",
+     "b"
+    ],
+    "local_manifest": true,
+    "artifacts": [
+     "a"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "restored file artifact is missing: /srv/parity-fixtures/restores/demo/20260714-030000-000000001/paths/b/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-b-absent-in-snapshot",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "demo",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "present": false
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [
+     "a"
+    ],
+    "local_manifest": true,
+    "artifacts": [
+     "a"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "FileNotFoundError",
+    "error": "[Errno 2] No such file or directory: 'b'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "prepare-files-wrong-service-inventory",
+   "function": "homelab_backup.restore_plan.prepare_restore_plan",
+   "input": {
+    "config": {},
+    "manifest_text": "version: 1\nservice: demo\nschedule:\n  cron: 0 3 * * *\nretention:\n  keep_last: 1\nconsistency:\n  mode: files\nsources:\n  paths:\n  - id: a\n    path: /srv/parity-fixtures/data/a\n  - id: b\n    path: /srv/parity-fixtures/data/b\n    required: false\n",
+    "inventory": {
+     "version": 1,
+     "service": "other",
+     "service_relative_directory": "demo",
+     "paths": [
+      {
+       "id": "a",
+       "path": "/srv/parity-fixtures/data/a",
+       "type": "directory",
+       "present": true
+      },
+      {
+       "id": "b",
+       "path": "/srv/parity-fixtures/data/b",
+       "type": "file",
+       "present": true
+      }
+     ],
+     "volumes": [],
+     "consistency": {
+      "mode": "files",
+      "guarantee": "best-effort",
+      "optional_action_failures": [],
+      "writers": []
+     }
+    },
+    "existing_targets": [
+     "a",
+     "b"
+    ],
+    "local_manifest": true,
+    "artifacts": [
+     "a",
+     "b"
+    ],
+    "root": "/srv/parity-fixtures/restores/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "restore inventory belongs to service 'other', expected 'demo'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "skipped",
+   "function": "n/a",
+   "input": {},
+   "expected": {
+    "ok": true,
+    "result": [
+     "prepare_restore_plan Docker modes (need docker compose/volume/ps)",
+     "_authorize_existing_restore / _authorize_rebuild_restore (docker)",
+     "_validate_path_targets with services_root (covered by CLI scenarios)"
+    ],
+    "match": "exact"
+   },
+   "note": "not covered here; see the CLI scenarios"
+  }
+ ]
+}

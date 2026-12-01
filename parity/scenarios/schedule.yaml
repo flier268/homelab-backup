@@ -1,0 +1,365 @@
+# list, status and run-due. There is no clock seam in backupctl, so state
+# timestamps are templated relative to the real "now" ({{now-3d}}) and crons
+# are chosen with large margins (yearly crons, long retry windows) so the
+# decision cannot flip during a run. Exact cron/DST arithmetic is covered by
+# parity/fixtures/schedule.json instead.
+defaults:
+  files:
+    /srv/parity/data/demo: {type: dir}
+    /srv/parity/data/demo/a.txt: "alpha\n"
+  services:
+    - dir: daily
+      compose: null
+      manifest: |
+        version: 1
+        service: daily
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+    - dir: yearly
+      compose: null
+      manifest: |
+        version: 1
+        service: yearly
+        name: Yearly Job
+        schedule: {cron: "0 0 1 1 *", retry_after: 6h}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+    - dir: late
+      compose: null
+      manifest: |
+        version: 1
+        service: late
+        schedule: {cron: "0 0 1 1 *", max_lateness: 1h}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        sources:
+          paths: [{id: data, path: /srv/parity/data/demo}]
+    - dir: paused
+      compose: null
+      manifest: |
+        version: 1
+        service: paused
+        schedule: {cron: "0 3 * * *", enabled: false}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+    - dir: disabled
+      compose: null
+      manifest: |
+        version: 1
+        service: disabled
+        enabled: false
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+  state:
+    daily:
+      service: daily
+      first_seen_at: "{{now-30d}}"
+      last_result: success
+      last_success_at: "{{now-1m}}"
+      last_attempt_at: "{{now-2m}}"
+      last_finished_at: "{{now-1m}}"
+      last_duration_seconds: 60.0
+      last_error: null
+    yearly:
+      service: yearly
+      first_seen_at: "{{now-400d}}"
+      last_result: failed
+      last_success_at: "{{now-300d}}"
+      last_attempt_at: "{{now-5m}}"
+      last_finished_at: "{{now-4m}}"
+      last_duration_seconds: 3
+      last_error: "RuntimeError: restic exploded\nsecond line"
+  capture: ['^\S.*: cron .*; /srv/parity/services/', '^\S.*: (DUE|skip) \(', '^No backups are due\.$', '^== Scheduled backup: ', '^not sending a success ping']
+
+scenarios:
+- name: list-mixed
+  description: list shows DUE, next-at, retry-at, missed and disabled-schedule reasons
+  command: [list]
+  expect_exit: 0
+
+- name: list-invalid-manifest
+  description: list reports an invalid manifest and still lists the others
+  command: [list]
+  expect_exit: 1
+  services:
+    - {dir: ok, compose: null, manifest: "version: 1\nservice: ok\nschedule: {cron: '0 0 1 1 *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
+    - {dir: bad, compose: null, manifest: "version: 1\nservice: bad\nschedule: [\n"}
+  state: null
+
+- name: list-invalid-state
+  description: a corrupt state file is reported per service
+  command: [list]
+  expect_exit: 1
+  state:
+    daily: "[1, 2]\n"
+    yearly: null
+
+- name: status-healthy
+  description: status JSON lines for fresh services; exit 0
+  command: [status]
+  expect_exit: 0
+  state:
+    yearly:
+      service: yearly
+      first_seen_at: "{{now-400d}}"
+      last_result: success
+      last_success_at: "{{now-10d}}"
+      last_attempt_at: "{{now-10d}}"
+  services:
+    - dir: daily
+      compose: null
+      manifest: |
+        version: 1
+        service: daily
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+    - dir: yearly
+      compose: null
+      manifest: |
+        version: 1
+        service: yearly
+        schedule: {cron: "0 0 1 1 *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+
+- name: status-stale
+  description: stale and never-succeeded services alert with exit 2
+  command: [status]
+  expect_exit: 2
+  state:
+    daily:
+      service: daily
+      first_seen_at: "{{now-30d}}"
+      last_result: failed
+      last_success_at: "{{now-5d}}"
+      last_attempt_at: "{{now-1h}}"
+      last_error: "CommandError: command failed with exit code 1"
+    yearly: null
+    late:
+      service: late
+      first_seen_at: "{{now-800d}}"
+      last_result: failed
+      last_attempt_at: "{{now-1d}}"
+      last_error: "RuntimeError: never worked"
+
+- name: status-max-age-override
+  description: --max-age tightens the threshold for every service
+  command: [status, --max-age, 30m]
+  expect_exit: 2
+  state:
+    daily:
+      service: daily
+      last_result: success
+      last_success_at: "{{now-2h}}"
+    yearly: null
+
+- name: status-max-age-invalid
+  description: an invalid --max-age is an error
+  command: [status, --max-age, 30s]
+  expect_exit: 1
+
+- name: status-config-max-success-age
+  description: alert.max_success_age raises the derived threshold
+  command: [status]
+  expect_exit: 0
+  config: {alert: {max_success_age: 30d}}
+  state:
+    daily:
+      service: daily
+      last_result: success
+      last_success_at: "{{now-10d}}"
+    yearly: null
+
+- name: status-lock-recent
+  description: a lock held for a short time is reported as JSON but does not alert
+  command: [status]
+  expect_exit: 0
+  lock: {content: "pid=4242 started={{now-1h}}\n"}
+
+- name: status-lock-stalled
+  description: a lock held longer than max_lock_age alerts with exit 2
+  command: [status]
+  expect_exit: 2
+  config: {alert: {max_lock_age: 2h}}
+  lock: {content: "pid=4242 started={{now-3h}}\n"}
+
+- name: status-lock-unknown-start
+  description: a held lock without a parsable start time only warns
+  command: [status]
+  expect_exit: 0
+  lock: {content: "pid=4242 started=yesterday\n"}
+
+- name: status-invalid-state
+  description: a state file failing validation is a status failure (exit 1)
+  command: [status]
+  expect_exit: 1
+  state:
+    daily: {service: other}
+
+- name: status-notify-ok
+  description: --notify sends a success ping when everything is fresh
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "\n  https://hc-ping.com/0b1c2d3e-aaaa-bbbb-cccc-000000000001  \n", mode: '0600'}
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-notify-held-back
+  description: --notify with a failing service and a failed unit sends /fail but exits 0
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://hc-ping.com/0b1c2d3e-aaaa-bbbb-cccc-000000000001\n", mode: '0600'}
+  fakes:
+    - {tool: systemctl, prefix: [is-failed], stdout: "active\nfailed\ninactive\n", exit: 0}
+
+- name: status-notify-stale-selfhosted
+  description: --notify with stale services and a stalled lock posts a /fail body to a self-hosted /ping/ URL
+  command: [status, --notify]
+  expect_exit: 2
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url, max_lock_age: 1h}}
+  lock: {content: "pid=4242 started={{now-5h}}\n"}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://localhost/ping/abcdef/\n", mode: '0400'}
+  state:
+    daily:
+      service: daily
+      last_result: failed
+      last_success_at: "{{now-9d}}"
+      last_error: "RuntimeError: first line of a long error that keeps going and going and going and going and going and going and going and going and going and going and going and going and going and going and going and going and going and going past two hundred characters\nsecond"
+    yearly: null
+
+- name: status-notify-delivery-fails
+  description: a 500 from the ping endpoint is a warning naming only the error type
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://hc-ping.com/uuid-x\n", mode: '0600'}
+  http:
+    - {path_regex: '.', status: 500}
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-notify-url-file-readable
+  description: a notify URL file readable by others is refused (private control file)
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://hc-ping.com/uuid-x\n", mode: '0644'}
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-notify-url-invalid
+  description: non-https and non-healthchecks URLs are refused; a missing file warns
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/missing-url}}
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-notify-url-http
+  description: an http:// URL is refused
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "http://hc-ping.com/uuid-x\n", mode: '0600'}
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-notify-url-not-healthchecks
+  description: an https URL that is not a healthchecks ping URL is refused
+  command: [status, --notify]
+  expect_exit: 0
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://example.com/hook\n", mode: '0600'}
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-notify-unconfigured
+  description: --notify without alert.notify_url_file sends nothing
+  command: [status, --notify]
+  expect_exit: 0
+  state:
+    yearly: {service: yearly, last_result: success, last_success_at: "{{now-1d}}"}
+
+- name: status-lock-held-config-invalid
+  description: status with an invalid config fails before reading state
+  command: [status]
+  config: {version: 2}
+  expect_exit: 1
+
+- name: run-due-mixed
+  description: run-due backs up only the due services (daily never run here), skips the rest with reasons
+  command: [run-due]
+  expect_exit: 0
+  state:
+    daily: null
+
+- name: run-due-nothing-due
+  description: no service due prints the no-backups line and does not touch restic
+  command: [run-due]
+  expect_exit: 0
+
+- name: run-due-retry-elapsed
+  description: a failed service whose retry_after elapsed is due again
+  command: [run-due]
+  expect_exit: 0
+  state:
+    yearly:
+      service: yearly
+      first_seen_at: "{{now-400d}}"
+      last_result: failed
+      last_attempt_at: "{{now-7h}}"
+      last_error: "RuntimeError: x"
+
+- name: run-due-running-consumes-occurrence
+  description: an indeterminate 'running' attempt after the occurrence is not retried
+  command: [run-due]
+  expect_exit: 0
+  state:
+    yearly:
+      service: yearly
+      last_result: running
+      last_attempt_at: "{{now-1h}}"
+
+- name: run-due-backup-fails
+  description: a due service whose backup fails gives SCHEDULED BACKUP FAILURES and exit 1
+  command: [run-due]
+  expect_exit: 1
+  state:
+    daily: null
+  fakes:
+    - {tool: restic, prefix: [backup], exit: 1, stderr: "Fatal: repository does not exist\n"}
+
+- name: run-due-lock-contention
+  description: run-due skips (exit 0) when another process holds the global lock
+  command: [run-due]
+  expect_exit: 0
+  lock: {content: "pid=4242 started={{now-1m}}\n"}
+  state:
+    daily: null
+
+- name: run-due-retired-state-key
+  description: a state file with last_snapshot_fingerprint is accepted by run-due
+  command: [run-due]
+  expect_exit: 0
+  state:
+    daily:
+      service: daily
+      last_result: success
+      last_success_at: "{{now-1m}}"
+      last_snapshot_fingerprint: "deadbeef"

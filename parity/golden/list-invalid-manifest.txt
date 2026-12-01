@@ -1,0 +1,42 @@
+scenario: list-invalid-manifest
+description: list reports an invalid manifest and still lists the others
+command: backupctl list
+exit: 1
+
+== calls ==
+
+== http ==
+
+== stdout (selected lines) ==
+ok: cron 0 0 1 1 *; DUE; /srv/parity/services/ok/backup.yaml
+
+== stderr (selected lines) ==
+ERROR: manifest loading failed for /srv/parity/services/bad/backup.yaml: /srv/parity/services/bad/backup.yaml: invalid manifest YAML: while parsing a flow node
+LIST FAILURES
+  - /srv/parity/services/bad/backup.yaml: manifest loading failed: /srv/parity/services/bad/backup.yaml: invalid manifest YAML: while parsing a flow node
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/bad (unchanged)
+f 0600 0:0 /srv/parity/services/bad/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/ok (unchanged)
+f 0600 0:0 /srv/parity/services/ok/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

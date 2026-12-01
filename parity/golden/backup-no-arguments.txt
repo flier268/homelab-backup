@@ -1,0 +1,231 @@
+scenario: backup-no-arguments
+description: backup without names backs up every enabled service; an invalid one fails at its turn
+command: backupctl backup
+exit: 1
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] rsync -aHAX --numeric-ids --copy-unsafe-links /proc/self/fd/<FD> /var/lib/homelab-backup/staging/alpha/paths/tree/single.conf
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/single.conf
+[3] restic backup . --host parity-host --tag service:alpha
+    cwd: /var/lib/homelab-backup/staging/alpha
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+    tree cwd = /var/lib/homelab-backup/staging/alpha:
+        d 0700 0:0 .
+        d 0700 0:0 _meta
+        f 0600 0:0 _meta/backup.yaml
+            | version: 1
+            | service: alpha
+            | schedule: {cron: "0 3 * * *", enabled: false}
+            | retention: {keep_last: 1}
+            | consistency: {mode: files}
+            | sources:
+            |   paths: [{id: tree, path: /srv/parity/data/single.conf}]
+        f 0600 0:0 _meta/inventory.json
+            | {
+            |   "version": 1,
+            |   "service": "alpha",
+            |   "service_directory": "/srv/parity/services/alpha",
+            |   "service_relative_directory": "alpha",
+            |   "paths": [
+            |     {
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/single.conf",
+            |       "type": "file",
+            |       "present": true,
+            |       "ancestors": [
+            |         {
+            |           "path": "srv",
+            |           "uid": 0,
+            |           "gid": 0,
+            |           "mode": 493
+            |         },
+            |         {
+            |           "path": "srv/parity",
+            |           "uid": 0,
+            |           "gid": 0,
+            |           "mode": 493
+            |         },
+            |         {
+            |           "path": "srv/parity/data",
+            |           "uid": 0,
+            |           "gid": 0,
+            |           "mode": 493
+            |         }
+            |       ],
+            |       "capture_method": "best-effort"
+            |     }
+            |   ],
+            |   "volumes": [],
+            |   "consistency": {
+            |     "mode": "files",
+            |     "guarantee": "best-effort",
+            |     "optional_action_failures": [],
+            |     "writers": []
+            |   }
+            | }
+        d 0700 0:0 paths
+        d 0700 0:0 paths/tree
+        f 0600 0:0 paths/tree/single.conf
+            | single=1
+[4] rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/zeta/paths/tree/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/demo/sub
+[5] restic backup . --host parity-host --tag service:zeta
+    cwd: /var/lib/homelab-backup/staging/zeta
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+    tree cwd = /var/lib/homelab-backup/staging/zeta:
+        d 0700 0:0 .
+        d 0700 0:0 _meta
+        f 0600 0:0 _meta/backup.yaml
+            | version: 1
+            | service: zeta
+            | schedule: {cron: "0 3 * * *"}
+            | retention: {keep_last: 1}
+            | consistency: {mode: files}
+            | sources:
+            |   paths: [{id: tree, path: /srv/parity/data/demo/sub}]
+        f 0600 0:0 _meta/inventory.json
+            | {
+            |   "version": 1,
+            |   "service": "zeta",
+            |   "service_directory": "/srv/parity/services/zeta",
+            |   "service_relative_directory": "zeta",
+            |   "paths": [
+            |     {
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/demo/sub",
+            |       "type": "directory",
+            |       "present": true,
+            |       "ancestors": [
+            |         {
+            |           "path": "srv",
+            |           "uid": 0,
+            |           "gid": 0,
+            |           "mode": 493
+            |         },
+            |         {
+            |           "path": "srv/parity",
+            |           "uid": 0,
+            |           "gid": 0,
+            |           "mode": 493
+            |         },
+            |         {
+            |           "path": "srv/parity/data",
+            |           "uid": 0,
+            |           "gid": 0,
+            |           "mode": 493
+            |         },
+            |         {
+            |           "path": "srv/parity/data/demo",
+            |           "uid": 1500,
+            |           "gid": 1500,
+            |           "mode": 488
+            |         }
+            |       ],
+            |       "capture_method": "best-effort"
+            |     }
+            |   ],
+            |   "volumes": [],
+            |   "consistency": {
+            |     "mode": "files",
+            |     "guarantee": "best-effort",
+            |     "optional_action_failures": [],
+            |     "writers": []
+            |   }
+            | }
+        d 0700 0:0 paths
+        d 0700 0:0 paths/tree
+        f 0600 0:0 paths/tree/b.log
+            | log
+        f 0644 0:0 paths/tree/c.txt
+            | charlie
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
++ rsync -aHAX --numeric-ids --copy-unsafe-links /proc/self/fd/<FD> /var/lib/homelab-backup/staging/alpha/paths/tree/single.conf
++ restic backup . --host parity-host --tag service:alpha
++ rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/zeta/paths/tree/
++ restic backup . --host parity-host --tag service:zeta
+
+== stderr (selected lines) ==
+ERROR: backup failed for broken: /srv/parity/services/broken/backup.yaml: schedule.cron must contain exactly 5 fields: minute hour day-of-month month day-of-week
+BACKUP FAILURES
+  - broken: /srv/parity/services/broken/backup.yaml: schedule.cron must contain exactly 5 fields: minute hour day-of-month month day-of-week
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0750 1500:1500 /srv/parity/data/demo (unchanged)
+f 0640 1500:1500 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/hard (unchanged)
+l 0777 0:0 /srv/parity/data/demo/link (unchanged)
+p 0600 0:0 /srv/parity/data/demo/pipe (unchanged)
+d 0700 0:0 /srv/parity/data/demo/sub (unchanged)
+f 0600 0:0 /srv/parity/data/demo/sub/b.log (unchanged)
+f 0644 0:0 /srv/parity/data/demo/sub/c.txt (unchanged)
+l 0777 0:0 /srv/parity/data/single-link (unchanged)
+f 0600 0:0 /srv/parity/data/single.conf (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/alpha (unchanged)
+f 0600 0:0 /srv/parity/services/alpha/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/broken (unchanged)
+f 0600 0:0 /srv/parity/services/broken/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/zeta (unchanged)
+f 0600 0:0 /srv/parity/services/zeta/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/alpha.json
+    | {
+    |   "service": "alpha",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_result": "success",
+    |   "last_error": null,
+    |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_finished_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": <FLOAT>
+    | }
+f 0600 0:0 /var/lib/homelab-backup/state/zeta.json
+    | {
+    |   "service": "zeta",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_result": "success",
+    |   "last_error": null,
+    |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_finished_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": <FLOAT>
+    | }
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

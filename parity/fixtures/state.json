@@ -1,0 +1,1454 @@
+{
+ "meta": {
+  "area": "state",
+  "description": "per-service backup state JSON: validate_state, parse_iso, load_state from raw file text and save_state file bytes (state_root /var/lib/homelab-backup-fixtures/state).",
+  "policy": "validate_state/state_path messages are exact. load_state errors that embed json/OS text are prefix (\"<path>: could not load backup state: \"). Saved bytes are exact: json.dumps(indent=2, ensure_ascii=False) + \"\\n\", key order as inserted.",
+  "generator": "parity/fixtures/generate.py",
+  "versions": {
+   "backupctl": "1.0.11",
+   "python": "3.12.16",
+   "PyYAML": "6.0.3",
+   "PyYAML_libyaml": true,
+   "cronsim": "2.7",
+   "pydantic": "2.13.4",
+   "tzdata": "2026f",
+   "zoneinfo_source": "system /usr/share/zoneinfo (Debian tzdata)"
+  },
+  "format": "CASE = {id, function, input, expected}; see parity/README.md",
+  "expected": {
+   "ok=true": "result is compared exactly after tag decoding",
+   "match=exact": "error_type and error text must match byte for byte (error_type is the Python exception class; a Go port only needs the message, the type tells which family)",
+   "match=prefix": "the message embeds text from PyYAML, json, cronsim, pydantic or the OS; only error_prefix (composed by backupctl) must match, plus ok=false",
+   "match=outcome": "only ok=false must match"
+  },
+  "tags": {
+   "$datetime": "aware datetime: {\"$datetime\": UTC instant ISO-8601, \"zone\": IANA zone or fixed offset \"UTC+HH:MM\", \"local\": local ISO-8601 with offset (informational)}",
+   "$naive": "naive datetime: {\"$naive\": ISO-8601 without offset}",
+   "$date": "date: {\"$date\": \"YYYY-MM-DD\"} (PyYAML turns 2026-01-01 into a date)",
+   "$float": "float: {\"$float\": repr} so 1.0 stays distinct from 1 and nan/inf/-inf are representable",
+   "$map": "mapping with a non-string key: {\"$map\": [[key, value], ...]} (PyYAML turns on:/yes: keys into True, 1: into 1)",
+   "$tuple": "tuple: {\"$tuple\": [...]} (only where a tuple is returned)",
+   "$bytes": "bytes: {\"$bytes\": hex}",
+   "$set": "set: {\"$set\": sorted list}"
+  },
+  "case_count": 79
+ },
+ "cases": [
+  {
+   "id": "validate-good",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "service": "demo",
+     "first_seen_at": "2026-07-01T00:00:00+08:00",
+     "last_result": "success",
+     "last_success_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_attempt_at": "2026-07-14T03:00:00.000001+08:00",
+     "last_finished_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_duration_seconds": {
+      "$float": "12.346"
+     },
+     "last_error": null,
+     "last_retention_error": null
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "first_seen_at": "2026-07-01T00:00:00+08:00",
+     "last_result": "success",
+     "last_success_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_attempt_at": "2026-07-14T03:00:00.000001+08:00",
+     "last_finished_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_duration_seconds": {
+      "$float": "12.346"
+     },
+     "last_error": null,
+     "last_retention_error": null
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-empty",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {},
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {},
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-list",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": [],
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: backup state must be a JSON mapping",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-null",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": null,
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: backup state must be a JSON mapping",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-unknown-fields",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "zeta": 1,
+     "alpha": 2
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: unsupported backup state fields: ['alpha', 'zeta']",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-retired-fingerprint",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_snapshot_fingerprint": "abc"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: unsupported backup state fields: ['last_snapshot_fingerprint']",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-wrong-service",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "service": "other"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: service does not match 'demo'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-service-null",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "service": null
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: service does not match 'demo'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-result-running",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_result": "running"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_result": "running"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-result-bad",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_result": "ok"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_result is invalid",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-result-null",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_result": null
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_result is invalid",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-naive-timestamp",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_success_at": "2026-07-14T03:00:00"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_success_at must be a timezone-aware timestamp",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-z-timestamp",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_success_at": "2026-07-14T03:00:00Z"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_success_at": "2026-07-14T03:00:00Z"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-date-only",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_success_at": "2026-07-14"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_success_at must be a timezone-aware timestamp",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-space-separator",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_success_at": "2026-07-14 03:00:00+00:00"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_success_at": "2026-07-14 03:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-compact-offset",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_success_at": "2026-07-14T03:00:00+0800"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_success_at": "2026-07-14T03:00:00+0800"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-empty-timestamp",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "first_seen_at": ""
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: first_seen_at must be a timezone-aware timestamp",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-number-timestamp",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_attempt_at": 5
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_attempt_at must be a timezone-aware timestamp",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-null-timestamp",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_finished_at": null
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_finished_at must be a timezone-aware timestamp",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-int",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": 3
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_duration_seconds": 3
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-zero",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": 0
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_duration_seconds": 0
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-negative",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": {
+      "$float": "-0.5"
+     }
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-bool",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": true
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-string",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": "3"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-nan",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": {
+      "$float": "nan"
+     }
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-inf",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": {
+      "$float": "inf"
+     }
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-duration-null",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_duration_seconds": null
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-error-string",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_error": "RuntimeError: boom"
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_error": "RuntimeError: boom"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-error-number",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_error": 1
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_error must be a string or null",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "validate-retention-error-list",
+   "function": "homelab_backup.backup_state.validate_state",
+   "input": {
+    "data": {
+     "last_retention_error": [
+      "x"
+     ]
+    },
+    "service": "demo",
+    "source": "src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "src: last_retention_error must be a string or null",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T03:00:00+08:00'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T03:00:00+08:00"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$datetime": "2026-07-13T19:00:00+00:00",
+     "zone": "UTC",
+     "local": "2026-07-13T19:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T03:00:00Z'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T03:00:00Z"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$datetime": "2026-07-14T03:00:00+00:00",
+     "zone": "UTC",
+     "local": "2026-07-14T03:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T03:00:00'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T03:00:00"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-''",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-None",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": null
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-5",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T03:00:00.5+05:30'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T03:00:00.5+05:30"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$datetime": "2026-07-13T21:30:00.500000+00:00",
+     "zone": "UTC",
+     "local": "2026-07-13T21:30:00.500000+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T03:00+01:00'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T03:00+01:00"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$datetime": "2026-07-14T02:00:00+00:00",
+     "zone": "UTC",
+     "local": "2026-07-14T02:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T03:00:00+08'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T03:00:00+08"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$datetime": "2026-07-13T19:00:00+00:00",
+     "zone": "UTC",
+     "local": "2026-07-13T19:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'20260714T030000+0800'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "20260714T030000+0800"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$datetime": "2026-07-13T19:00:00+00:00",
+     "zone": "UTC",
+     "local": "2026-07-13T19:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'2026-07-14T24:00:00+00:00'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "2026-07-14T24:00:00+00:00"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "parse-iso-'garbage'",
+   "function": "homelab_backup.backup_state.parse_iso",
+   "input": {
+    "value": "garbage"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-'demo'",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": "demo"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/var/lib/homelab-backup-fixtures/state/demo.json",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-'a.b-c_d'",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": "a.b-c_d"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/var/lib/homelab-backup-fixtures/state/a.b-c_d.json",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-'../x'",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": "../x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid service name for backup state: '../x'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-'a/b'",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": "a/b"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid service name for backup state: 'a/b'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-''",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": ""
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid service name for backup state: ''",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-'.x'",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": ".x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid service name for backup state: '.x'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-'x y'",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": "x y"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid service name for backup state: 'x y'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "state-path-None",
+   "function": "homelab_backup.backup_state.state_path",
+   "input": {
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "service": null
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid service name for backup state: None",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-good",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\n  \"service\": \"demo\",\n  \"first_seen_at\": \"2026-07-01T00:00:00+08:00\",\n  \"last_result\": \"success\",\n  \"last_success_at\": \"2026-07-14T03:00:12.345678+08:00\",\n  \"last_attempt_at\": \"2026-07-14T03:00:00.000001+08:00\",\n  \"last_finished_at\": \"2026-07-14T03:00:12.345678+08:00\",\n  \"last_duration_seconds\": 12.346,\n  \"last_error\": null,\n  \"last_retention_error\": null\n}\n",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "first_seen_at": "2026-07-01T00:00:00+08:00",
+     "last_result": "success",
+     "last_success_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_attempt_at": "2026-07-14T03:00:00.000001+08:00",
+     "last_finished_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_duration_seconds": {
+      "$float": "12.346"
+     },
+     "last_error": null,
+     "last_retention_error": null
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-compact",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"service\": \"demo\", \"first_seen_at\": \"2026-07-01T00:00:00+08:00\", \"last_result\": \"success\", \"last_success_at\": \"2026-07-14T03:00:12.345678+08:00\", \"last_attempt_at\": \"2026-07-14T03:00:00.000001+08:00\", \"last_finished_at\": \"2026-07-14T03:00:12.345678+08:00\", \"last_duration_seconds\": 12.346, \"last_error\": null, \"last_retention_error\": null}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "first_seen_at": "2026-07-01T00:00:00+08:00",
+     "last_result": "success",
+     "last_success_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_attempt_at": "2026-07-14T03:00:00.000001+08:00",
+     "last_finished_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_duration_seconds": {
+      "$float": "12.346"
+     },
+     "last_error": null,
+     "last_retention_error": null
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-empty-object",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {},
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-retired-keys-dropped",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"service\": \"demo\", \"last_result\": \"success\", \"last_snapshot_fingerprint\": \"abc\", \"last_snapshot_context\": {\"x\": 1}, \"last_success_at\": \"2026-07-14T03:00:00+00:00\"}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "service": "demo",
+     "last_result": "success",
+     "last_success_at": "2026-07-14T03:00:00+00:00"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-retired-and-unknown",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"last_snapshot_fingerprint\": \"a\", \"x\": 1}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: unsupported backup state fields: ['x']",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-list",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "[]",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: backup state must be a JSON mapping",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-empty-file",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: could not load backup state: Expecting value: line 1 column 1 (char 0)",
+    "match": "prefix",
+    "error_prefix": "/var/lib/homelab-backup-fixtures/state/demo.json: could not load backup state: "
+   }
+  },
+  {
+   "id": "load-invalid-json",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"service\": ",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: could not load backup state: Expecting value: line 1 column 13 (char 12)",
+    "match": "prefix",
+    "error_prefix": "/var/lib/homelab-backup-fixtures/state/demo.json: could not load backup state: "
+   }
+  },
+  {
+   "id": "load-nan-literal",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"last_duration_seconds\": NaN}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-infinity-literal",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"last_duration_seconds\": Infinity}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-duplicate-keys",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"last_result\": \"failed\", \"last_result\": \"success\"}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_result": "success"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-big-int-duration",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"last_duration_seconds\": 1e400}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: last_duration_seconds must be non-negative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-utf8-error",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "{\"last_error\": \"ÉCHEC: disque plein\"}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "last_error": "ÉCHEC: disque plein"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-bom",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": "﻿{}",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: could not load backup state: Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)",
+    "match": "prefix",
+    "error_prefix": "/var/lib/homelab-backup-fixtures/state/demo.json: could not load backup state: "
+   }
+  },
+  {
+   "id": "load-missing",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_text": null,
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {},
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-directory",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_type": "directory",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: backup state must be a regular file",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "load-symlink",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_type": "symlink",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: could not open backup state: [Errno 40] Too many levels of symbolic links: '/var/lib/homelab-backup-fixtures/state/demo.json'",
+    "match": "prefix",
+    "error_prefix": "/var/lib/homelab-backup-fixtures/state/demo.json: could not open backup state: "
+   }
+  },
+  {
+   "id": "load-fifo",
+   "function": "homelab_backup.backup_state.load_state",
+   "input": {
+    "file_type": "fifo",
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: backup state must be a regular file",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-good",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "service": "demo",
+     "first_seen_at": "2026-07-01T00:00:00+08:00",
+     "last_result": "success",
+     "last_success_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_attempt_at": "2026-07-14T03:00:00.000001+08:00",
+     "last_finished_at": "2026-07-14T03:00:12.345678+08:00",
+     "last_duration_seconds": {
+      "$float": "12.346"
+     },
+     "last_error": null,
+     "last_retention_error": null
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "bytes": "{\n  \"service\": \"demo\",\n  \"first_seen_at\": \"2026-07-01T00:00:00+08:00\",\n  \"last_result\": \"success\",\n  \"last_success_at\": \"2026-07-14T03:00:12.345678+08:00\",\n  \"last_attempt_at\": \"2026-07-14T03:00:00.000001+08:00\",\n  \"last_finished_at\": \"2026-07-14T03:00:12.345678+08:00\",\n  \"last_duration_seconds\": 12.346,\n  \"last_error\": null,\n  \"last_retention_error\": null\n}\n",
+     "mode": "0600",
+     "files": [
+      "demo.json"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-insertion-order",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_result": "failed",
+     "service": "demo",
+     "last_error": "boom \"quoted\" \\ é ✓"
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "bytes": "{\n  \"last_result\": \"failed\",\n  \"service\": \"demo\",\n  \"last_error\": \"boom \\\"quoted\\\" \\\\ é ✓\"\n}\n",
+     "mode": "0600",
+     "files": [
+      "demo.json"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-float-durations",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_duration_seconds": {
+      "$float": "0.0"
+     }
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "bytes": "{\n  \"last_duration_seconds\": 0.0\n}\n",
+     "mode": "0600",
+     "files": [
+      "demo.json"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-float-rounded",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_duration_seconds": {
+      "$float": "0.333"
+     }
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "bytes": "{\n  \"last_duration_seconds\": 0.333\n}\n",
+     "mode": "0600",
+     "files": [
+      "demo.json"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-int-duration",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_duration_seconds": 5
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "bytes": "{\n  \"last_duration_seconds\": 5\n}\n",
+     "mode": "0600",
+     "files": [
+      "demo.json"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-control-chars",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_error": "line1\nline2\ttab\u0000nul"
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "bytes": "{\n  \"last_error\": \"line1\\nline2\\ttab\\u0000nul\"\n}\n",
+     "mode": "0600",
+     "files": [
+      "demo.json"
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-invalid-rejected",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_result": "bogus"
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: last_result is invalid",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-retired-rejected-on-save",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "last_snapshot_fingerprint": "x"
+    },
+    "service": "demo",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "/var/lib/homelab-backup-fixtures/state/demo.json: unsupported backup state fields: ['last_snapshot_fingerprint']",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "round-trip-drops-retired",
+   "function": "load_state+save_state",
+   "input": {
+    "file_text": "{\"service\": \"demo\", \"last_snapshot_fingerprint\": \"f\", \"last_result\": \"success\"}",
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "{\n  \"service\": \"demo\",\n  \"last_result\": \"success\"\n}\n",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "save-creates-state-root",
+   "function": "homelab_backup.backup_state.save_state",
+   "input": {
+    "state": {
+     "service": "demo"
+    },
+    "config": {
+     "state_root": "/var/lib/homelab-backup-fixtures/state"
+    },
+    "state_root_exists": false
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "/var/lib/homelab-backup-fixtures": "0700",
+     "/var/lib/homelab-backup-fixtures/state": "0700",
+     "/var/lib/homelab-backup-fixtures/state/demo.json": "0600"
+    },
+    "match": "exact"
+   }
+  }
+ ]
+}
