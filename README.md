@@ -85,13 +85,20 @@ Release workflow 會拒絕 tag 與 `VERSION` 不一致的發布。
 
 ## 升級
 
-升級方式與安裝相同：先取得新版本（在 Git checkout 執行 `git pull`，或依上方
-「全新安裝」的步驟下載 Release archive 並以 `SHA256SUMS` 驗證後解壓），再於新版本
-目錄重新執行：
+已安裝的版本可直接升級至 GitHub Releases 的最新穩定版：
 
 ```bash
-sudo ./install.sh
+sudo backupctl upgrade
 ```
+
+指令會下載最新 Release 的 `SHA256SUMS`，版本高於目前版本時才下載對應的
+`homelab-backup-X.Y.Z.tar.gz`，核對 SHA-256 後解壓並執行其中的 `install.sh`；
+已是最新版或 Release 較舊時不做任何事，不會降版。checksum 與 archive 都透過
+GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨立簽章信任根。
+任一步驟失敗時暫存內容都會清除，目前版本維持不變。
+
+也可以手動升級：取得新版本（在 Git checkout 執行 `git pull`，或依上方「全新安裝」
+的步驟下載並驗證 Release archive），再於新版本目錄執行 `sudo ./install.sh`。
 
 安裝器只有在 Python runtime、鎖定依賴、Docker helper、launcher 與 systemd units
 全部準備完成後才原子切換 `current`；失敗時目前版本仍維持啟用。

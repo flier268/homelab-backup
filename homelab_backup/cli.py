@@ -21,6 +21,7 @@ from .maintenance import (
 from .restore import (
     cmd_apply, cmd_cleanup_restores, cmd_delete_snapshot, cmd_restore,
 )
+from .upgrade import UpgradeError, cmd_upgrade
 
 
 COMMANDS = {
@@ -150,6 +151,10 @@ def build_parser():
     )
     command.add_argument('unit')
     sub.add_parser('docs')
+    sub.add_parser(
+        'upgrade',
+        help='install the latest stable GitHub release if it is newer',
+    )
     return parser
 
 
@@ -162,6 +167,11 @@ def main(argv=None):
         if os.geteuid() != 0:
             print('ERROR: backupctl must run as root', file=sys.stderr)
             raise SystemExit(1)
+        if args.cmd == 'upgrade':
+            # Needs neither the config nor the backup lock; install.sh
+            # coordinates with running releases itself.
+            cmd_upgrade(args)
+            return
         if args.cmd == 'notify-failure':
             # Log first so the journal shows the failure even when the
             # config cannot be loaded. Must not wait behind the global lock.
@@ -189,7 +199,7 @@ def main(argv=None):
                     continue
                 COMMANDS[args.cmd](config, args)
                 break
-    except DocsError as err:
+    except (DocsError, UpgradeError) as err:
         print(f'ERROR: {err}', file=sys.stderr)
         raise SystemExit(1)
     except CommandError as err:
