@@ -1,0 +1,34 @@
+scenario: notify-failure-config-invalid
+description: notify-failure prints the ALERT before a config error
+command: backupctl notify-failure homelab-backup.service
+exit: 1
+
+== calls ==
+
+== http ==
+
+== stdout (selected lines) ==
+
+== stderr (selected lines) ==
+ALERT: systemd unit failed: homelab-backup.service
+ERROR: /etc/homelab-backup/config.yaml: version must be 1
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/alpha (unchanged)
+f 0600 0:0 /srv/parity/services/alpha/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

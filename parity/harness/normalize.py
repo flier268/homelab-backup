@@ -30,7 +30,10 @@ RULES = (
     # 1. ISO-8601 instants: value replaced, precision and offset kept.
     ('timestamp', _TS, _timestamp),
     # 2. Restore IDs (time.strftime + nanoseconds) and their directories.
-    ('restore-id', re.compile(r'\b\d{8}-\d{6}-\d{9}\b'), '<RESTORE_ID>'),
+    #    Scenario-scripted IDs (20260101-000000-00000000N style, time part
+    #    all zero) are left alone so it stays visible which one was used.
+    ('restore-id', re.compile(r'\b(?!\d{8}-000000-0{8}\d\b)\d{8}-\d{6}-\d{9}\b'),
+     '<RESTORE_ID>'),
     # 3. fd numbers: Python passes fds with their own number, Go's
     #    ExtraFiles renumbers from 3. What the fd points at is logged
     #    separately ("fd: ... -> target") and is not normalised.

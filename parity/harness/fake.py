@@ -1,7 +1,9 @@
+#!/usr/local/bin/python3 -I
 """Scripted stand-in for an external tool (restic, docker, btrfs, ...).
 
-Installed as /usr/local/sbin/<tool> wrappers that exec
-``python3 -I /opt/parity/fake.py <tool> ARGS...``. Everything it needs comes
+Installed by entry.sh as a copy at /usr/local/sbin/<tool> (and
+/usr/local/bin/parity-action); the tool name is the basename of argv[0].
+Everything it needs comes
 from fixed absolute paths, never from the environment, because backupctl
 replaces the environment for some children (Compose, actions).
 
@@ -48,6 +50,10 @@ def _env_diff():
     current = dict(os.environ)
     diff = []
     for key in sorted(set(base) | set(current)):
+        if key == 'PWD':
+            # Go's exec.Cmd adds PWD=Dir when Dir is set; Python does not.
+            # The working directory itself is logged as "cwd".
+            continue
         if key not in current:
             diff.append(f'-{key}')
         elif base.get(key) != current[key]:
@@ -176,7 +182,7 @@ def _copy_tree(source, destination):
         os.chown(dst, metadata.st_uid, metadata.st_gid, follow_symlinks=False)
         if not stat.S_ISLNK(metadata.st_mode):
             os.chmod(dst, stat.S_IMODE(metadata.st_mode))
-    metadata = os.lstat(source)
+    metadata = os.stat(source)  # follows /proc/self/fd/N to the directory
     os.chown(destination, metadata.st_uid, metadata.st_gid)
     os.chmod(destination, stat.S_IMODE(metadata.st_mode))
 
@@ -193,6 +199,9 @@ def _apply_effects(argv, effects, record):
             })
         elif kind == 'copy_tree':
             _copy_tree(os.path.join(TREES, effect['tree']), location)
+        elif kind == 'copy_path':
+            # e.g. a fake `btrfs subvolume snapshot -r SRC DST`
+            _copy_tree(_resolve_location(argv, effect['from']), location)
         elif kind == 'mkdir':
             os.makedirs(location, exist_ok=True)
         elif kind == 'remove':
@@ -245,8 +254,8 @@ def _select(tool, args):
 
 
 def main():
-    tool = sys.argv[1]
-    args = sys.argv[2:]
+    tool = os.path.basename(sys.argv[0])
+    args = sys.argv[1:]
     index, rule = _select(tool, args)
     record = {
         'tool': tool,
@@ -274,6 +283,10 @@ def main():
     if rule.get('stdout_arg') is not None:
         sys.stdout.write(args[rule['stdout_arg']] + '\n')
     sys.stdout.write(rule.get('stdout', ''))
+    if rule.get('stdout_repeat'):
+        text, count = rule['stdout_repeat']
+        sys.stdout.write(text * count)
+    sys.stdout.write(rule.get('stdout_suffix', ''))
     sys.stderr.write(rule.get('stderr', ''))
     sys.stdout.flush()
     sys.stderr.flush()

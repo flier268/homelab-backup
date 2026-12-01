@@ -17,16 +17,14 @@ chmod -R go-w "$W"
 
 # Fake tools first on PATH (/usr/local/sbin precedes everything in the fixed
 # PATH that backupctl uses for Compose and actions).
+# Each fake is a copy of fake.py run directly by its shebang (no shell in
+# between, so no shell-added PWD/SHLVL in the logged environment); the tool
+# name is the basename of argv[0].
 install -d -m 0755 /opt/parity
-install -m 0644 "$H/fake.py" /opt/parity/fake.py
 for tool in restic rclone docker btrfs systemctl journalctl findmnt du rsync; do
-    printf '#!/bin/sh\nexec /usr/local/bin/python3 -I /opt/parity/fake.py %s "$@"\n' \
-        "$tool" > "/usr/local/sbin/$tool"
-    chmod 0755 "/usr/local/sbin/$tool"
+    install -m 0755 "$H/fake.py" "/usr/local/sbin/$tool"
 done
-printf '#!/bin/sh\nexec /usr/local/bin/python3 -I /opt/parity/fake.py parity-action "$@"\n' \
-    > /usr/local/bin/parity-action
-chmod 0755 /usr/local/bin/parity-action
+install -m 0755 "$H/fake.py" /usr/local/bin/parity-action
 
 # Local HTTPS stub for healthchecks pings and GitHub release downloads,
 # trusted through the system store (used by both Python urllib and Go).

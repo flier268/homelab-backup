@@ -1,0 +1,36 @@
+scenario: upgrade-digest-mismatch
+description: an archive whose SHA-256 does not match SHA256SUMS is refused
+command: backupctl upgrade
+exit: 1
+
+== calls ==
+
+== http ==
+GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
+GET https://github.com/flier268/homelab-backup/releases/latest/download/homelab-backup-999.0.0.tar.gz content-type=None
+
+== stdout (selected lines) ==
+Downloading homelab-backup 999.0.0...
+
+== stderr (selected lines) ==
+ERROR: release archive SHA-256 mismatch: expected 0000000000000000000000000000000000000000000000000000000000000000, got 298412f8f31db7adc9b92fe9b1800bb36b48525c2b12d832c36816e09c58e552
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/alpha (unchanged)
+f 0600 0:0 /srv/parity/services/alpha/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

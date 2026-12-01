@@ -1,0 +1,302 @@
+# restore (download only and --apply), apply, cleanup-restores. The fake
+# restic copies the scripted "snapshot" tree into --target; the snapshot
+# layout is what backup-files-paths records being handed to restic backup.
+defaults:
+  restic_snapshots:
+    - {id: "aaaaaaaa11111111111111111111111111111111111111111111111111111111", short_id: aaaaaaaa, hostname: parity-host, tags: ["service:demo"], time: "2026-01-01T03:00:00+08:00"}
+  services:
+    - dir: demo
+      compose: null
+      manifest: &files_manifest |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: files}
+        actions:
+          restore:
+            before:
+              - {name: pre, command: [parity-action, restore-before], run_as: root}
+            after:
+              - {name: post, command: [parity-action, restore-after], run_as: parity}
+        sources:
+          paths:
+            - {id: tree, path: /srv/parity/data/demo}
+  files:
+    /srv/parity/data/demo: {type: dir, mode: '0755'}
+    /srv/parity/data/demo/a.txt: "local alpha\n"
+    /srv/parity/data/demo/only-local.txt: "will be deleted by --delete\n"
+  trees:
+    snapshot: &files_snapshot
+      .: {mode: '0700'}
+      _meta: {type: dir, mode: '0700'}
+      _meta/backup.yaml: {mode: '0600', content: *files_manifest}
+      _meta/inventory.json:
+        mode: '0600'
+        content: |
+          {
+            "version": 1,
+            "service": "demo",
+            "service_directory": "/srv/parity/services/demo",
+            "service_relative_directory": "demo",
+            "paths": [
+              {"id": "tree", "path": "/srv/parity/data/demo", "type": "directory", "present": true,
+               "ancestors": [
+                 {"path": "srv", "uid": 0, "gid": 0, "mode": 493},
+                 {"path": "srv/parity", "uid": 0, "gid": 0, "mode": 493},
+                 {"path": "srv/parity/data", "uid": 0, "gid": 1500, "mode": 488}],
+               "capture_method": "best-effort"}
+            ],
+            "volumes": [],
+            "consistency": {"mode": "files", "guarantee": "best-effort", "optional_action_failures": [], "writers": []}
+          }
+      paths: {type: dir, mode: '0700'}
+      paths/tree: {type: dir, mode: '0750', owner: '1500:1500'}
+      paths/tree/a.txt: {content: "snapshot alpha\n", mode: '0640', owner: '1500:1500'}
+      paths/tree/sub: {type: dir}
+      paths/tree/sub/b.txt: "snapshot bravo\n"
+  capture: ['^Restored snapshot', '^Selected services', '^Keeping local manifest', '^RESTORE PLAN', '^  (path|volume) ', '^Applied restore', '^Removed ', '^RESTORE SUMMARY', '^\+ \[', '^Restore cancelled']
+
+scenarios:
+- name: restore-download-only
+  description: restore SERVICE --yes downloads into restore_root and keeps the local manifest (non-TTY default)
+  command: [restore, demo, --yes]
+  expect_exit: 0
+
+- name: restore-needs-yes
+  description: restore without --yes on a non-TTY stdin is refused after showing the selection
+  command: [restore, demo]
+  expect_exit: 1
+
+- name: restore-start-without-apply
+  description: --start requires --apply
+  command: [restore, demo, --start, --yes]
+  expect_exit: 1
+
+- name: restore-unknown-service
+  description: a service without snapshots in the repository is refused
+  command: [restore, ghost, --yes]
+  expect_exit: 1
+
+- name: restore-no-snapshots
+  description: an empty repository is refused
+  command: [restore, --all, --yes]
+  restic_snapshots: []
+  expect_exit: 1
+
+- name: restore-no-selection-non-tty
+  description: restore without services or --all needs a TTY selector
+  command: [restore, --yes]
+  expect_exit: 1
+
+- name: restore-explicit-snapshot
+  description: restore --snapshot PREFIX resolves the full ID for exactly one service
+  command: [restore, demo, --snapshot, aaaaaaaa11, --yes, --keep-manifest]
+  expect_exit: 0
+
+- name: restore-explicit-snapshot-multi
+  description: an explicit snapshot with several services is refused
+  command: [restore, --all, --snapshot, aaaaaaaa11, --yes]
+  restic_snapshots:
+    - {id: "aaaaaaaa11111111111111111111111111111111111111111111111111111111", hostname: parity-host, tags: ["service:demo"]}
+    - {id: "bbbbbbbb11111111111111111111111111111111111111111111111111111111", hostname: parity-host, tags: ["service:other"]}
+  expect_exit: 1
+
+- name: restore-invalid-repository-tag
+  description: a repository service tag that is not a valid service name is refused
+  command: [restore, --all, --yes]
+  restic_snapshots:
+    - {id: "aaaaaaaa11111111111111111111111111111111111111111111111111111111", hostname: parity-host, tags: ["service:../etc"]}
+  expect_exit: 1
+
+- name: restore-replace-manifest
+  description: --restore-manifest validates the snapshot backup.yaml for the restore (download only)
+  command: [restore, demo, --yes, --restore-manifest]
+  expect_exit: 0
+
+- name: restore-without-local-manifest
+  description: download-only restore of a service with no local manifest uses the inventory directory
+  command: [restore, demo, --yes]
+  services: []
+  expect_exit: 0
+
+- name: restore-apply-needs-local-manifest
+  description: restore --apply without a protected local manifest is refused
+  command: [restore, demo, --apply, --yes]
+  services: []
+  expect_exit: 1
+
+- name: restore-low-space
+  description: a restore estimated larger than free space is refused
+  command: [restore, demo, --yes]
+  restore_size: 999999999999999999
+  expect_exit: 1
+
+- name: restore-low-space-allowed
+  description: --allow-low-space continues after the warning
+  command: [restore, demo, --yes, --allow-low-space]
+  restore_size: 999999999999999999
+  expect_exit: 0
+
+- name: restore-apply-existing
+  description: restore --apply over an existing files deployment runs restore actions, rsyncs data and removes the download
+  command: [restore, demo, --apply, --yes]
+  expect_exit: 0
+
+- name: restore-apply-action-fails
+  description: a failing required restore.before action aborts the apply without touching data
+  command: [restore, demo, --apply, --yes]
+  fakes:
+    - {tool: parity-action, prefix: [restore-before], exit: 9, stderr: "refusing\n"}
+  expect_exit: 1
+
+- name: apply-rebuild
+  description: apply on a host where the data target and its parent are missing recreates ancestors from inventory metadata
+  command: [apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001, --yes]
+  files:
+    /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
+    /srv/parity/data/demo: null
+    /srv/parity/data/demo/a.txt: null
+    /srv/parity/data/demo/only-local.txt: null
+  fakes:
+    - {tool: parity-action, prefix: [restore-before],
+       effects: [{kind: record_tree, at: /srv/parity}]}
+  setup_trees:
+    snapshot: /var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+  expect_exit: 0
+
+- name: apply-existing
+  description: apply of a prepared restore directory over an existing deployment
+  command: [apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001, --yes]
+  files:
+    /srv/parity/data/demo: {type: dir, mode: '0755'}
+    /srv/parity/data/demo/a.txt: "local alpha\n"
+    /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
+  setup_trees:
+    snapshot: /var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+  expect_exit: 0
+
+- name: apply-needs-yes
+  description: apply without --yes is refused
+  command: [apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001]
+  expect_exit: 1
+
+- name: apply-outside-restore-root
+  description: a restore directory outside restore_root is refused
+  command: [apply, demo, /srv/parity/20260101-000000-000000001, --yes]
+  files:
+    /srv/parity/20260101-000000-000000001: {type: dir, mode: '0700'}
+  expect_exit: 1
+
+- name: apply-bad-restore-id
+  description: a restore directory name that is not a restore ID is refused
+  command: [apply, demo, /var/lib/homelab-backup/restores/demo/latest, --yes]
+  expect_exit: 1
+
+- name: cleanup-restores-all
+  description: cleanup-restores --all --yes removes every downloaded restore
+  command: [cleanup-restores, --all, --yes]
+  files:
+    /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/demo/20260101-000000-000000001: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/x: "x\n"
+    /var/lib/homelab-backup/restores/demo/20260102-000000-000000002: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/other: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/other/20260103-000000-000000003: {type: dir, mode: '0700'}
+  expect_exit: 0
+
+- name: cleanup-restores-targets
+  description: cleanup-restores SERVICE/ID removes only that restore; a missing one is reported
+  command: [cleanup-restores, demo/20260101-000000-000000001, demo/20260109-000000-000000009, --yes]
+  files:
+    /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/demo/20260101-000000-000000001: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/demo/20260102-000000-000000002: {type: dir, mode: '0700'}
+  expect_exit: 1
+
+- name: cleanup-restores-needs-yes
+  description: cleanup-restores without --yes is refused
+  command: [cleanup-restores, --all]
+  expect_exit: 1
+
+- name: cleanup-restores-both
+  description: targets together with --all is refused
+  command: [cleanup-restores, --all, demo/20260101-000000-000000001, --yes]
+  expect_exit: 1
+
+- name: cleanup-restores-invalid-target
+  description: a target that is not SERVICE/RESTORE_ID is refused
+  command: [cleanup-restores, ../etc, --yes]
+  expect_exit: 1
+
+- name: cleanup-restores-stray-entry
+  description: --all refuses a restore root containing an unexpected directory
+  command: [cleanup-restores, --all, --yes]
+  files:
+    /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
+    /var/lib/homelab-backup/restores/demo/notes: {type: dir, mode: '0700'}
+  expect_exit: 1
+
+- name: restore-apply-docker-existing
+  description: restore --apply --start over an existing stop-mode Compose deployment with a path and a named volume
+  command: [restore, web, --apply, --start, --yes]
+  restic_snapshots:
+    - {id: "cccccccc11111111111111111111111111111111111111111111111111111111", hostname: parity-host, tags: ["service:web"]}
+  files:
+    /srv/parity/data/web: {type: dir, mode: '0755'}
+    /srv/parity/data/web/conf.ini: "local=1\n"
+  services:
+    - dir: web
+      compose: "services:\n  app: {image: nginx}\n"
+      compose_model: {name: web, services: {app: {}}, volumes: {}}
+      running: [app]
+      manifest: &web_manifest |
+        version: 1
+        service: web
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: stop}
+        sources:
+          paths:
+            - {id: conf, path: /srv/parity/data/web}
+          volumes:
+            - {id: db, name: web_db}
+  docker:
+    volumes:
+      web_db: {}
+  trees:
+    snapshot:
+      .: {mode: '0700'}
+      _meta: {type: dir, mode: '0700'}
+      _meta/backup.yaml: {mode: '0600', content: *web_manifest}
+      _meta/inventory.json:
+        mode: '0600'
+        content: |
+          {
+            "version": 1,
+            "service": "web",
+            "service_directory": "/srv/parity/services/web",
+            "service_relative_directory": "web",
+            "paths": [
+              {"id": "conf", "path": "/srv/parity/data/web", "type": "directory", "present": true,
+               "ancestors": [
+                 {"path": "srv", "uid": 0, "gid": 0, "mode": 493},
+                 {"path": "srv/parity", "uid": 0, "gid": 0, "mode": 493},
+                 {"path": "srv/parity/data", "uid": 0, "gid": 0, "mode": 493}],
+               "capture_method": "quiesced-copy"}
+            ],
+            "volumes": [
+              {"id": "db", "name": "web_db", "compose_volume": null, "actual_name": "web_db",
+               "present": true, "capture_method": "quiesced-copy"}
+            ],
+            "consistency": {"mode": "stop", "guarantee": "quiesced-copy", "optional_action_failures": [], "writers": []},
+            "compose": {"project_name": "web", "services": ["app"], "compose_files": ["compose.yaml"],
+                        "volumes": [{"id": "db", "logical_name": null, "actual_name": "web_db"}]}
+          }
+      paths: {type: dir, mode: '0700'}
+      paths/conf: {type: dir, mode: '0755'}
+      paths/conf/conf.ini: "snapshot=1\n"
+      volumes: {type: dir, mode: '0700'}
+      volumes/db: {type: dir, mode: '0755', owner: '999:999'}
+      volumes/db/PG_VERSION: {content: "16\n", owner: '999:999', mode: '0600'}
+  expect_exit: 0

@@ -1,0 +1,89 @@
+scenario: validate-manifest-schema-errors
+description: one manifest per schema error class, all reported in one run
+command: backupctl validate
+exit: 1
+
+== calls ==
+
+== http ==
+
+== stdout (selected lines) ==
+== Validating a (/srv/parity/services/a-version/backup.yaml) ==
+== Validating bad name (/srv/parity/services/b-service/backup.yaml) ==
+== Validating c (/srv/parity/services/c-cron/backup.yaml) ==
+== Validating d (/srv/parity/services/d-cron-never/backup.yaml) ==
+== Validating e (/srv/parity/services/e-retention/backup.yaml) ==
+== Validating f (/srv/parity/services/f-mode/backup.yaml) ==
+== Validating g (/srv/parity/services/g-retry/backup.yaml) ==
+== Validating h (/srv/parity/services/h-sources/backup.yaml) ==
+== Validating i (/srv/parity/services/i-actions/backup.yaml) ==
+== Validating j (/srv/parity/services/j-volumes-files/backup.yaml) ==
+
+== stderr (selected lines) ==
+ERROR: /srv/parity/services/k-enabled/backup.yaml: /srv/parity/services/k-enabled/backup.yaml: enabled must be boolean
+ERROR: a (/srv/parity/services/a-version/backup.yaml): /srv/parity/services/a-version/backup.yaml: version must be 1
+ERROR: bad name (/srv/parity/services/b-service/backup.yaml): /srv/parity/services/b-service/backup.yaml: service contains unsupported characters
+ERROR: c (/srv/parity/services/c-cron/backup.yaml): /srv/parity/services/c-cron/backup.yaml: schedule.cron must contain exactly 5 fields: minute hour day-of-month month day-of-week
+ERROR: d (/srv/parity/services/d-cron-never/backup.yaml): /srv/parity/services/d-cron-never/backup.yaml: schedule.cron is invalid or never matches a real calendar date: Bad day-of-month
+ERROR: e (/srv/parity/services/e-retention/backup.yaml): /srv/parity/services/e-retention/backup.yaml: retention must keep at least one snapshot
+ERROR: f (/srv/parity/services/f-mode/backup.yaml): /srv/parity/services/f-mode/backup.yaml: invalid consistency.mode 'freeze'; expected stop, hooks, external, live, snapshot, files
+ERROR: g (/srv/parity/services/g-retry/backup.yaml): /srv/parity/services/g-retry/backup.yaml: schedule.retry_after must match <number><m|h|d|w>, for example 30m, 6h, 1d
+ERROR: h (/srv/parity/services/h-sources/backup.yaml): /srv/parity/services/h-sources/backup.yaml: duplicate or overlapping path target: /srv/parity/data/demo/a.txt
+ERROR: i (/srv/parity/services/i-actions/backup.yaml): /srv/parity/services/i-actions/backup.yaml: duplicate action name 'dump'
+ERROR: j (/srv/parity/services/j-volumes-files/backup.yaml): /srv/parity/services/j-volumes-files/backup.yaml: sources.volumes is not supported with consistency.mode files
+VALIDATION FAILED
+  - /srv/parity/services/k-enabled/backup.yaml: /srv/parity/services/k-enabled/backup.yaml: enabled must be boolean
+  - a (/srv/parity/services/a-version/backup.yaml): /srv/parity/services/a-version/backup.yaml: version must be 1
+  - bad name (/srv/parity/services/b-service/backup.yaml): /srv/parity/services/b-service/backup.yaml: service contains unsupported characters
+  - c (/srv/parity/services/c-cron/backup.yaml): /srv/parity/services/c-cron/backup.yaml: schedule.cron must contain exactly 5 fields: minute hour day-of-month month day-of-week
+  - d (/srv/parity/services/d-cron-never/backup.yaml): /srv/parity/services/d-cron-never/backup.yaml: schedule.cron is invalid or never matches a real calendar date: Bad day-of-month
+  - e (/srv/parity/services/e-retention/backup.yaml): /srv/parity/services/e-retention/backup.yaml: retention must keep at least one snapshot
+  - f (/srv/parity/services/f-mode/backup.yaml): /srv/parity/services/f-mode/backup.yaml: invalid consistency.mode 'freeze'; expected stop, hooks, external, live, snapshot, files
+  - g (/srv/parity/services/g-retry/backup.yaml): /srv/parity/services/g-retry/backup.yaml: schedule.retry_after must match <number><m|h|d|w>, for example 30m, 6h, 1d
+  - h (/srv/parity/services/h-sources/backup.yaml): /srv/parity/services/h-sources/backup.yaml: duplicate or overlapping path target: /srv/parity/data/demo/a.txt
+  - i (/srv/parity/services/i-actions/backup.yaml): /srv/parity/services/i-actions/backup.yaml: duplicate action name 'dump'
+  - j (/srv/parity/services/j-volumes-files/backup.yaml): /srv/parity/services/j-volumes-files/backup.yaml: sources.volumes is not supported with consistency.mode files
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/a-version (unchanged)
+f 0600 0:0 /srv/parity/services/a-version/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/b-service (unchanged)
+f 0600 0:0 /srv/parity/services/b-service/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/c-cron (unchanged)
+f 0600 0:0 /srv/parity/services/c-cron/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/d-cron-never (unchanged)
+f 0600 0:0 /srv/parity/services/d-cron-never/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/e-retention (unchanged)
+f 0600 0:0 /srv/parity/services/e-retention/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/f-mode (unchanged)
+f 0600 0:0 /srv/parity/services/f-mode/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/g-retry (unchanged)
+f 0600 0:0 /srv/parity/services/g-retry/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/h-sources (unchanged)
+f 0600 0:0 /srv/parity/services/h-sources/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/i-actions (unchanged)
+f 0600 0:0 /srv/parity/services/i-actions/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/j-volumes-files (unchanged)
+f 0600 0:0 /srv/parity/services/j-volumes-files/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/k-enabled (unchanged)
+f 0600 0:0 /srv/parity/services/k-enabled/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

@@ -28,7 +28,7 @@ PARITY = os.path.dirname(HERE)
 REPO = os.path.dirname(PARITY)
 sys.path.insert(0, HERE)
 
-from fake import tree  # noqa: E402
+from fake import _copy_tree as copy_tree, tree  # noqa: E402
 from normalize import normalize_text  # noqa: E402
 
 SCENARIO_DIR = os.path.join(PARITY, 'scenarios')
@@ -86,7 +86,17 @@ def deep_merge(base, override):
         return copy.deepcopy(override)
     merged = copy.deepcopy(base)
     for key, value in override.items():
-        if value is None and key in merged and key != 'state':
+        if key in ('state', 'files', 'trees') and isinstance(value, dict) \
+                and isinstance(merged.get(key), dict):
+            # one level only: each state file / path / tree is replaced
+            # whole, and null removes it
+            merged[key] = dict(merged[key])
+            for item, spec in value.items():
+                if spec is None:
+                    merged[key].pop(item, None)
+                else:
+                    merged[key][item] = copy.deepcopy(spec)
+        elif value is None and key in merged:
             merged.pop(key)
         elif key in merged and isinstance(merged[key], dict) \
                 and isinstance(value, dict):
@@ -104,10 +114,11 @@ def load_scenarios():
         defaults = document.get('defaults') or {}
         for raw in document.get('scenarios') or []:
             scenario = deep_merge(defaults, raw)
-            # list-valued keys concatenate defaults first
+            # list-valued keys concatenate: the scenario's own rules are
+            # tried before the file defaults (first match wins)
             for key in ('fakes', 'http'):
-                scenario[key] = list(defaults.get(key) or []) \
-                    + list(raw.get(key) or [])
+                scenario[key] = list(raw.get(key) or []) \
+                    + list(defaults.get(key) or [])
             name = scenario['name']
             if name in scenarios:
                 raise SystemExit(f'duplicate scenario name: {name}')
@@ -155,6 +166,11 @@ def reset_sandbox():
     _rm(RUN)
     os.makedirs(f'{RUN}/trees')
     os.chmod(RUN, 0o755)
+    # Fakes also run as the unprivileged action user.
+    for name in ('calls.jsonl', 'fake-counters.json', 'http.jsonl'):
+        with open(f'{RUN}/{name}', 'w', encoding='utf-8'):
+            pass
+        os.chmod(f'{RUN}/{name}', 0o666)
     os.makedirs(HIDDEN_TOOLS_DIR, exist_ok=True)
     for name in os.listdir(HIDDEN_TOOLS_DIR):
         shutil.move(os.path.join(HIDDEN_TOOLS_DIR, name),
@@ -276,6 +292,12 @@ def build_sandbox(scenario):
     for tool in scenario.get('remove_tools') or []:
         shutil.move(os.path.join(TOOLS_DIR, tool),
                     os.path.join(HIDDEN_TOOLS_DIR, tool))
+    for name, destination in (scenario.get('setup_trees') or {}).items():
+        # a scripted tree copied into the sandbox before the run, e.g. a
+        # prepared restore directory for `apply`
+        _check_sandbox_path(destination)
+        _ensure_parents(destination)
+        copy_tree(os.path.join(RUN, 'trees', name), destination)
     for path, spec in (scenario.get('run_files') or {}).items():
         materialize(os.path.join(RUN, path), spec)
     return config
@@ -468,6 +490,9 @@ def run_scenario(scenario, impl):
         for entry in entries:
             label = root if entry['path'] == '.' else f"{root}/{entry['path']}"
             before[label] = entry
+    if not all(isinstance(item, str) for item in scenario['command']):
+        raise SystemExit(f"{scenario['name']}: command items must be strings "
+                         '(quote YAML 1.1 words such as off/yes/no)')
     command = [*implementation_command(impl), *scenario['command']]
     try:
         result = subprocess.run(
