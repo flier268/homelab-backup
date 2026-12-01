@@ -158,14 +158,12 @@ class BtrfsIntegrationTests(unittest.TestCase):
             subprocess.run(
                 ['btrfs', 'subvolume', 'create', nested], check=True, capture_output=True,
             )
-            with self.assertRaisesRegex(ValueError, 'nested Btrfs'):
-                security.validate_payload(payload, filesystem_type='btrfs')
             fd = os.open(
                 payload, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
             )
             try:
                 with self.assertRaisesRegex(ValueError, 'nested Btrfs'):
-                    security.validate_payload_fd(
+                    security.validate_source_tree(
                         fd, payload, filesystem_type='btrfs',
                     )
             finally:

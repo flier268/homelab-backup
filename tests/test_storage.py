@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -429,23 +430,19 @@ class PathSyncTests(unittest.TestCase):
                 ):
                     storage.validate_path_source_policy({}, value, source)
 
-    def test_directory_copy_uses_one_filesystem_and_detects_mount_change(self):
+    def test_directory_copy_stays_on_one_filesystem_and_keeps_special_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / 'source'
             source.mkdir()
-            state = ((1, 0, '8:1', '/', '/', 'ext4', '/dev/test'), ())
-            changed = ((2, 0, '8:1', '/', '/', 'ext4', '/dev/test'), ())
-            with mock.patch.object(
-                storage, 'validate_data_mount_boundary',
-                side_effect=[state, changed],
-            ), mock.patch.object(storage, 'run') as runner, \
-                    self.assertRaisesRegex(RuntimeError, 'mount topology changed'):
+            with mock.patch.object(storage, 'run') as runner:
                 storage._copy_path_source(
                     source, root / 'stage', {'id': 'source'},
                 )
 
-            self.assertIn('--one-file-system', runner.call_args.args[0])
+            command = runner.call_args.args[0]
+            self.assertIn('--one-file-system', command)
+            self.assertEqual(command[1], '-aHAX')
 
     def test_path_filter_args_are_ordered_with_excludes_first(self):
         source = {
@@ -841,20 +838,53 @@ class PathSyncTests(unittest.TestCase):
             ), self.assertRaisesRegex(ValueError, 'missing source'):
                 storage.sync_paths(value, root / 'stage')
 
-    def test_fifo_payload_is_rejected_before_rsync(self):
+    def test_fifo_and_socket_do_not_fail_the_backup_and_are_staged(self):
+        import socket
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             payload = root / 'demo' / 'data'
-            payload.mkdir(parents=True)
-            os.mkfifo(payload / 'pipe')
-            value = manifest(root, sources={
-                'paths': [{'id': 'data', 'path': 'data'}], 'volumes': [],
-            })
+            (payload / 'nested').mkdir(parents=True)
+            os.mkfifo(payload / 'nested' / 'pipe')
+            (payload / 'nested' / 'kept').write_text('data', encoding='utf-8')
+            handle = socket.socket(socket.AF_UNIX)
+            try:
+                try:
+                    handle.bind(str(payload / 'sock'))
+                except (PermissionError, OSError):
+                    self.skipTest('cannot create a Unix socket here')
+                value = manifest(root, sources={
+                    'paths': [{'id': 'data', 'path': 'data'}], 'volumes': [],
+                })
 
-            with mock.patch.object(storage, 'rsync') as rsync_mock:
-                with self.assertRaisesRegex(ValueError, 'unsupported payload'):
-                    storage.sync_paths(value, root / 'stage')
-            rsync_mock.assert_not_called()
+                storage.estimate_path_source(
+                    {}, value, value['sources']['paths'][0],
+                )
+                storage.sync_paths(value, root / 'stage')
+            finally:
+                handle.close()
+
+            staged = root / 'stage' / 'paths' / 'data'
+            self.assertEqual(
+                (staged / 'nested' / 'kept').read_text(encoding='utf-8'), 'data',
+            )
+            self.assertTrue(stat.S_ISFIFO(
+                os.lstat(staged / 'nested' / 'pipe').st_mode,
+            ))
+            self.assertTrue(stat.S_ISSOCK(os.lstat(staged / 'sock').st_mode))
+
+    def test_mount_appearing_during_copy_fails_the_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'source'
+            source.mkdir()
+            with mock.patch.object(
+                storage, 'validate_data_mount_boundary',
+                side_effect=[None, ValueError('nested mount is not supported')],
+            ), mock.patch.object(storage, 'run'), \
+                    self.assertRaisesRegex(ValueError, 'nested mount'):
+                storage._copy_path_source(
+                    source, root / 'stage', {'id': 'source'},
+                )
 
     def test_payload_hardlinks_are_preserved_inside_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:

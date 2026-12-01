@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .actions import action_entries, failure_environment, run_actions
-from .common import add_exception_note, run, run_cleanup
+from .common import RSYNC_ARCHIVE, add_exception_note, run, run_cleanup
 from .manifest import compose_model, compose_run, requires_docker, source_path
 from .restore_plan import (
     RestorePlan,
@@ -27,7 +27,7 @@ from .security import (
     atomic_copy_file, clear_control_leaf, data_object_metadata_state,
     data_object_state, ensure_control_parent, open_data_parent, open_data_path,
     remove_data_entry, validate_data_mount_boundary, validate_data_parent,
-    validate_data_path, validate_payload,
+    validate_data_path,
 )
 from .storage import (
     build_path_filter_args, create_restore_volume, docker_mount_conflicts,
@@ -89,7 +89,7 @@ def _restore_non_directory(restored, parent_fd, name, *, on_publish=None):
         if temporary_fd < 0:
             raise RuntimeError('cannot reserve a restore publication directory')
         run([
-            'rsync', '-aHAX', '--numeric-ids', str(restored),
+            'rsync', RSYNC_ARCHIVE, '--numeric-ids', str(restored),
             f'/proc/self/fd/{temporary_fd}/payload',
         ], pass_fds=(temporary_fd,))
         payload_fd = os.open(
@@ -157,7 +157,7 @@ def _restore_rebuild_directory(
             break
         if temporary_fd < 0:
             raise RuntimeError('cannot reserve a restore publication directory')
-        command = ['rsync', '-aHAX', '--numeric-ids', '--delete']
+        command = ['rsync', RSYNC_ARCHIVE, '--numeric-ids', '--delete']
         command += [f'{restored}/', f'/proc/self/fd/{temporary_fd}/']
         run(command, pass_fds=(temporary_fd,))
         prepared_state = data_object_state(temporary_fd)
@@ -213,8 +213,7 @@ def restore_path_source(
         validate_data_parent(target, allow_missing=True)
     else:
         validate_data_path(target)
-    mount_state = validate_data_mount_boundary(target)
-    validate_payload(restored)
+    validate_data_mount_boundary(target)
     if hasattr(inventory, 'paths_by_id'):
         entry = inventory.paths_by_id[source['id']]
         ancestor_metadata = [item.model_dump() for item in entry.ancestors]
@@ -248,7 +247,7 @@ def restore_path_source(
             )
             try:
                 command = [
-                    'rsync', '-aHAX', '--numeric-ids', '--delete',
+                    'rsync', RSYNC_ARCHIVE, '--numeric-ids', '--delete',
                     '--one-file-system',
                 ]
                 command += build_path_filter_args(
@@ -264,8 +263,8 @@ def restore_path_source(
                 os.close(target_fd)
     finally:
         os.close(parent_fd)
-    if validate_data_mount_boundary(target) != mount_state:
-        raise RuntimeError(f'mount topology changed during restore: {target}')
+    # A mount that appeared during the restore was skipped by rsync.
+    validate_data_mount_boundary(target)
     return identity
 
 

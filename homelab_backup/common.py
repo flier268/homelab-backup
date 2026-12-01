@@ -11,6 +11,9 @@ from pathlib import Path
 import yaml
 
 
+# Archive mode keeps sockets, FIFOs and device nodes (-D) so that a restore
+# with --delete does not remove them from a live tree.
+RSYNC_ARCHIVE = '-aHAX'
 MIN_FREE_BYTES = 1024**3
 
 
