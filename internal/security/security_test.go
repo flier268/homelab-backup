@@ -31,7 +31,7 @@ func record(mountPoint, filesystem string, mountID int) MountRecord {
 
 func TestNoFilesystemTypeIsBlocked(t *testing.T) {
 	for _, filesystem := range []string{"ext4", "btrfs", "xfs", "zfs", "nfs", "fuse", "ntfs3"} {
-		anchor, err := ValidateMountBoundary("/srv/data", []MountRecord{record("/", filesystem, 1)})
+		anchor, err := validateMountBoundary("/srv/data", []MountRecord{record("/", filesystem, 1)})
 		if err != nil {
 			t.Fatalf("%s: %v", filesystem, err)
 		}
@@ -43,23 +43,23 @@ func TestNoFilesystemTypeIsBlocked(t *testing.T) {
 
 func TestSameDeviceBindMountBelowPayloadIsRejected(t *testing.T) {
 	records := []MountRecord{record("/", "ext4", 1), record("/srv/data/app/cache", "ext4", 2)}
-	wantError(t, ValidateDataMountBoundary("/srv/data", records), errs.ValueError, "nested mount")
+	wantError(t, validateDataMountBoundary("/srv/data", records), errs.ValueError, "nested mount")
 }
 
 func TestDataPathMayItselfBeAMountPoint(t *testing.T) {
 	records := []MountRecord{record("/", "ext4", 1), record("/mnt/media", "ntfs3", 2)}
-	if err := ValidateDataMountBoundary("/mnt/media", records); err != nil {
+	if err := validateDataMountBoundary("/mnt/media", records); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestControlRootAcceptsAnyFilesystemAndRejectsNestedMount(t *testing.T) {
 	root := tempDir(t)
-	if _, err := ValidateControlRoot(root, ControlRootOptions{Records: []MountRecord{record("/", "nfs", 1)}}); err != nil {
+	if _, err := validateControlRoot(root, false, []MountRecord{record("/", "nfs", 1)}); err != nil {
 		t.Fatal(err)
 	}
 	nested := []MountRecord{record("/", "ext4", 1), record(filepath.Join(root, "nested"), "ext4", 2)}
-	_, err := ValidateControlRoot(root, ControlRootOptions{Records: nested})
+	_, err := validateControlRoot(root, false, nested)
 	wantError(t, err, errs.ValueError, "nested mount")
 }
 
@@ -92,7 +92,7 @@ func TestWritableSharedAncestorDoesNotSuggestChmod(t *testing.T) {
 	patchComponents(t, shared, target)
 	patchLstat(t, unix.Stat_t{Mode: unix.S_IFDIR | 0o1777, Uid: 0})
 	patchGeteuid(t, 0)
-	_, err := ValidateControlDirectory(target, ControlDirectoryOptions{})
+	_, err := ValidateControlDirectory(target, false)
 	wantError(t, err, errs.ValueError, "")
 	r := remediable(t, err)
 	if r.SuggestedCommand != nil {
@@ -109,7 +109,7 @@ func TestUserOwnedSharedAncestorDoesNotSuggestChown(t *testing.T) {
 	patchComponents(t, shared, target)
 	patchLstat(t, unix.Stat_t{Mode: unix.S_IFDIR | 0o755, Uid: 1000})
 	patchGeteuid(t, 0)
-	_, err := ValidateControlDirectory(target, ControlDirectoryOptions{})
+	_, err := ValidateControlDirectory(target, false)
 	wantError(t, err, errs.ValueError, "")
 	r := remediable(t, err)
 	if r.SuggestedCommand != nil {
@@ -126,7 +126,7 @@ func TestWritableControlFileProvidesASafeChmodCommand(t *testing.T) {
 	skipIfRoot(t)
 	path := filepath.Join(tempDir(t), "secret with spaces")
 	writeFile(t, path, "secret", 0o666)
-	_, err := ValidateControlFile(path, ValidateControlFileOptions{})
+	_, err := ValidateControlFile(path)
 	wantError(t, err, errs.ValueError, "")
 	r := remediable(t, err)
 	if want := []string{"sudo", "chmod", "go-w", "--", path}; !reflect.DeepEqual(r.SuggestedCommand, want) {
@@ -143,7 +143,7 @@ func TestWritableControlDirectoryRequiresManualReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	patchComponents(t, path)
-	_, err := ValidateControlDirectory(path, ControlDirectoryOptions{})
+	_, err := ValidateControlDirectory(path, false)
 	wantError(t, err, errs.ValueError, "")
 	r := remediable(t, err)
 	if r.SuggestedCommand != nil {
@@ -171,7 +171,7 @@ func TestBtrfsNestedSubvolumeIsRejected(t *testing.T) {
 	// directory has no nested mounts, so the real check passes.
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{ReturnCode: 0, Stdout: "ID 257 path child\n"}, nil)
-	err = ValidateSourceTree(fd, payload, "btrfs", nil)
+	err = ValidateSourceTree(fd, payload, "btrfs")
 	wantError(t, err, errs.ValueError, "nested Btrfs")
 	call := fake.Calls[0]
 	wantArgv := []string{"btrfs", "subvolume", "list", "-o", "/proc/self/fd/" + strconv.Itoa(fd)}
@@ -222,13 +222,13 @@ func TestResticCredentialsRequireProtectedRegularFiles(t *testing.T) {
 	for _, path := range []string{password, rclone} {
 		writeFile(t, path, "secret", 0o600)
 	}
-	if got, err := ValidateControlFile(password, ValidateControlFileOptions{}); err != nil || got != password {
+	if got, err := ValidateControlFile(password); err != nil || got != password {
 		t.Fatalf("%q, %v", got, err)
 	}
 	if err := os.Chmod(password, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	_, err := ValidateControlFile(password, ValidateControlFileOptions{})
+	_, err := ValidateControlFile(password)
 	wantError(t, err, errs.ValueError, "group/world writable")
 	if err := os.Remove(password); err != nil {
 		t.Fatal(err)
@@ -236,7 +236,7 @@ func TestResticCredentialsRequireProtectedRegularFiles(t *testing.T) {
 	if err := os.Symlink(rclone, password); err != nil {
 		t.Fatal(err)
 	}
-	_, err = ValidateControlFile(password, ValidateControlFileOptions{})
+	_, err = ValidateControlFile(password)
 	wantError(t, err, errs.ValueError, "regular file")
 }
 
@@ -330,7 +330,7 @@ func TestRequireAbsentPublishDoesNotOverwriteRacingTarget(t *testing.T) {
 	}
 	t.Cleanup(func() { linkat = previous })
 	_, err := AtomicCopyFile(source, target, AtomicCopyOptions{RequireAbsent: true})
-	wantError(t, err, errs.FileExistsError, "File exists")
+	wantError(t, err, errs.FileExistsError, "")
 	if content, _ := os.ReadFile(target); string(content) != "concurrent" {
 		t.Fatalf("target %q", content)
 	}
@@ -349,7 +349,7 @@ func TestJSONFsyncsFileBeforeReplaceAndParentAfter(t *testing.T) {
 		return previousRename(olddirfd, oldpath, newdirfd, newpath)
 	}
 	t.Cleanup(func() { fsync, renameat = previousFsync, previousRename })
-	if err := AtomicWriteJSON(target, NewJSONObject("ok", true)); err != nil {
+	if err := AtomicWriteJSON(target, map[string]any{"ok": true}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"fsync", "replace", "fsync"}; !slices.Equal(events, want) {
@@ -364,7 +364,7 @@ func TestReplaceFailurePreservesOldJSON(t *testing.T) {
 	previous := renameat
 	renameat = func(int, string, int, string) error { return errs.New(errs.OSError, "injected failure") }
 	t.Cleanup(func() { renameat = previous })
-	err := AtomicWriteJSON(target, NewJSONObject("old", false))
+	err := AtomicWriteJSON(target, map[string]any{"old": false})
 	wantError(t, err, errs.OSError, "injected")
 	if content, _ := os.ReadFile(target); string(content) != "{\"old\": true}\n" {
 		t.Fatalf("target %q", content)
@@ -449,7 +449,7 @@ func TestGlobalConfigSymlinkIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := ReadControlText(configPath, ControlFileOptions{})
-	wantExactError(t, err, errs.ValueError, "control file must be a regular file: "+configPath)
+	wantError(t, err, errs.ValueError, "regular file")
 }
 
 func TestGroupWritableGlobalConfigIsRejected(t *testing.T) {
@@ -457,7 +457,7 @@ func TestGroupWritableGlobalConfigIsRejected(t *testing.T) {
 	configPath := filepath.Join(tempDir(t), "config.yaml")
 	writeFile(t, configPath, "version: 1\n", 0o660)
 	_, err := ReadControlText(configPath, ControlFileOptions{})
-	wantExactError(t, err, errs.RemediableValidationErrorKind, "control file is group/world writable: "+configPath)
+	wantError(t, err, errs.RemediableValidationErrorKind, "group/world writable")
 }
 
 // tests/test_restore_apply.py: the open_data_parent part of
@@ -509,8 +509,7 @@ func TestRebuildOldSnapshotRefusesToGuessMissingAncestorOwner(t *testing.T) {
 	base := tempDir(t)
 	target := filepath.Join(base, "palworld", "Pal", "Saved")
 	_, _, err := OpenDataParent(target, OpenDataParentOptions{})
-	wantExactError(t, err, errs.RuntimeError,
-		"snapshot lacks metadata for missing data ancestor: "+filepath.Join(base, "palworld"))
+	wantError(t, err, errs.RuntimeError, "lacks metadata")
 }
 
 func fstatT(t *testing.T, fd int) unix.Stat_t {

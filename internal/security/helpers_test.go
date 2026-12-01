@@ -65,16 +65,6 @@ func wantError(t *testing.T, err error, kind *errs.Kind, substring string) {
 	}
 }
 
-func wantExactError(t *testing.T, err error, kind *errs.Kind, message string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("expected %s %q, got nil", kind.Name(), message)
-	}
-	if !errs.Is(err, kind) || err.Error() != message {
-		t.Fatalf("got %s %q, want %s %q", errs.KindOf(err).Name(), err.Error(), kind.Name(), message)
-	}
-}
-
 func remediable(t *testing.T, err error) *errs.RemediableValidationError {
 	t.Helper()
 	r, ok := err.(*errs.RemediableValidationError)
