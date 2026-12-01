@@ -1,0 +1,27 @@
+defaults:
+  command: [validate]
+  capture: ['^OK: ', '^== Validating ']
+  services:
+    - dir: demo
+      manifest: |
+        version: 1
+        service: demo
+        schedule:
+          cron: "0 3 * * *"
+        retention:
+          keep_last: 3
+        consistency:
+          mode: files
+        sources:
+          paths:
+            - id: data
+              path: /srv/parity/data/demo
+      compose: null
+  files:
+    /srv/parity/data/demo: {type: dir, mode: '0755'}
+    /srv/parity/data/demo/a.txt: "alpha\n"
+
+scenarios:
+- name: validate-ok-files
+  description: one files-mode service with a path source validates cleanly
+  expect_exit: 0
