@@ -52,10 +52,7 @@ class StatusSkipsGlobalLockTests(LockFixture):
         # lock; any attempt to take it (cli, maintenance or common) raises.
         started = (NOW - dt.timedelta(hours=14)).isoformat()
         self.hold(f'pid=4242 started={started}\n')
-        config = {
-            'host_id': 'h', 'lock_file': str(self.lock_file),
-            'state_root': str(Path(self.tmp.name) / 'state'),
-        }
+        config = {'host_id': 'h', 'lock_file': str(self.lock_file)}
         refuse = mock.Mock(side_effect=AssertionError('global lock taken'))
         with self.root_check_passes(), \
                 mock.patch.object(cli, 'cfg', return_value=config), \
@@ -68,6 +65,7 @@ class StatusSkipsGlobalLockTests(LockFixture):
                 mock.patch.object(
                     maintenance, 'due_status', return_value=(False, 'next', None),
                 ), mock.patch.object(maintenance, 'load_state', return_value=FRESH), \
+                mock.patch.object(maintenance, '_failed_units', return_value=[]), \
                 mock.patch.object(maintenance, 'notify', return_value=True) as notify, \
                 redirect_stdout(StringIO()) as out, \
                 redirect_stderr(StringIO()) as err, \
@@ -79,10 +77,8 @@ class StatusSkipsGlobalLockTests(LockFixture):
         self.assertIn('ALERT: global lock held by pid=4242', err.getvalue())
         self.assertIn('stalled', notify.call_args.args[1])
         self.assertNotIn('WARNING', err.getvalue())
-        # The holder line written by the other process is untouched, and the
-        # alert state used its own lock.
+        # The holder line written by the other process is untouched.
         self.assertIn('pid=4242', self.lock_file.read_text())
-        self.assertTrue((Path(config['state_root']) / '_alerts.lock').exists())
 
 
 class GlobalLockReleaseTests(LockFixture):
@@ -236,6 +232,7 @@ class StatusStalledLockTests(LockFixture):
                 mock.patch.object(
                     maintenance, 'due_status', return_value=(False, 'next', None),
                 ), mock.patch.object(maintenance, 'load_state', return_value=FRESH), \
+                mock.patch.object(maintenance, '_failed_units', return_value=[]), \
                 mock.patch.object(maintenance, 'notify') as notify, \
                 redirect_stdout(out), redirect_stderr(err):
             code = 0
@@ -262,9 +259,10 @@ class StatusStalledLockTests(LockFixture):
         self.assertIn('ALERT: global lock held by pid=4242', err)
         self.assertIn('"held_seconds": 50400', err)
         self.assertFalse(json.loads(out)['stale'])
-        title, body = notify.call_args.args[1:3]
+        title, body = notify.call_args.args[1].split('\n\n', 1)
         self.assertIn('stalled', title)
         self.assertIn('pid=4242', body)
+        self.assertNotIn('ok', notify.call_args.kwargs)
 
     def test_lock_held_briefly_is_ok(self):
         self._hold_since(minutes=30)

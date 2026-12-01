@@ -17,13 +17,15 @@ check:
 # Optional alerting (stop-the-bleeding). `backupctl status` exits 2 when a
 # scheduled service has no successful backup within the larger of
 # max_success_age and two schedule periods + 1h. notify_url_file holds a single
-# https ntfy topic URL or healthchecks.io ping URL; it must be root-owned 0600
+# https healthchecks ping URL (hc-ping.com, or a self-hosted URL whose path
+# contains /ping/; nothing else is supported); it must be root-owned 0600
 # (group/other access is refused) and kept out of git.
 # max_lock_age (default 13h, keep it above the 12h backup unit timeout) also
 # alerts when a backup or check has held the global lock longer than that.
-# An unchanged problem is pushed again only after renotify_after (default 24h).
+# `status --notify` (every 6h) sends the success ping, or /fail while anything
+# is wrong; a failed unit sends /fail right away. healthchecks does the
+# deduplication: set its period to 6 hours and its grace to at least 1 hour.
 #alert:
 #  max_success_age: 36h
 #  max_lock_age: 13h
-#  renotify_after: 24h
 #  notify_url_file: /etc/homelab-backup/notify-url

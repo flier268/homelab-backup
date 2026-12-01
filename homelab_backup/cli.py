@@ -77,7 +77,8 @@ def build_parser():
     )
     command.add_argument(
         '--notify', action='store_true',
-        help='send the result to alert.notify_url_file (ntfy/healthchecks)',
+        help='ping the healthchecks URL in alert.notify_url_file: success '
+             'when everything is healthy, otherwise /fail with the problems',
     )
     sub.add_parser('validate')
     sub.add_parser('init')
@@ -138,20 +139,15 @@ def build_parser():
     sub.add_parser('unlock')
     command = sub.add_parser(
         'notify-failure',
-        help='send a failure notification for a systemd unit (OnFailure=); '
-             'the push includes the last 30 journal lines of the unit and '
-             'is repeated at most once per alert.renotify_after while the '
-             'failure is unchanged',
-        description='Log an ALERT line for UNIT and push a notification '
-                    'including the last 30 journal lines of the unit to '
-                    'alert.notify_url_file. run-due failures are throttled '
-                    'per service: a service is pushed when it newly fails or '
-                    'its last push is older than alert.renotify_after, and its '
-                    'successful backup resets it; a run-due that ended '
-                    'without recording its failures (crash, timeout, kill) is '
-                    'pushed per result type. Other units are pushed at most '
-                    'once per alert.renotify_after; a successful run of the '
-                    'unit resets this.',
+        help='report a failed systemd unit (OnFailure=): log an ALERT line '
+             'and send a healthchecks /fail ping with the last 30 journal '
+             'lines of the unit',
+        description='Log an ALERT line for UNIT and send a /fail ping with '
+                    'the unit name and the last 30 journal lines of the unit '
+                    'to the healthchecks URL in alert.notify_url_file. Every '
+                    'call pings; nothing is throttled or remembered, because '
+                    'healthchecks only notifies when the check changes state. '
+                    'Success pings come only from "status --notify".',
     )
     command.add_argument('unit')
     sub.add_parser('docs')
