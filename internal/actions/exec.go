@@ -45,7 +45,10 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 			return errs.Value("action %s has no command", errs.PyRepr(name))
 		}
 	}
-	timeout := integer(action["timeout"], 30)
+	timeout, err := integer(action["timeout"], 30)
+	if err != nil {
+		return err
+	}
 	user, err := identity.ActionUser(action)
 	if err != nil {
 		return err

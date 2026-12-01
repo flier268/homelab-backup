@@ -279,16 +279,20 @@ func text(value any) string {
 	return fmt.Sprint(value)
 }
 
-func integer(value any, fallback int) int {
+// integer reads an optional integer field; a value of another type is an
+// error rather than a silent default (manifest validation rejects it).
+func integer(value any, fallback int) (int, error) {
 	switch n := value.(type) {
+	case nil:
+		return fallback, nil
 	case int:
-		return n
+		return n, nil
 	case int64:
-		return int(n)
+		return int(n), nil
 	case uint64:
-		return int(n)
+		return int(n), nil
 	}
-	return fallback
+	return 0, errs.Errorf(errs.TypeError, "expected an integer, got %T", value)
 }
 
 // splitLines is Python's str.splitlines (no trailing empty piece).

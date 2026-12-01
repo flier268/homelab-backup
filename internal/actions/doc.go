@@ -23,7 +23,8 @@
 //     or a timeout and carried in the CommandError after a non-zero exit.
 //
 // Known difference: Go's forkExec changes directory after dropping the
-// credential, CPython before it. An action whose user cannot search the
+// credential; CPython's _posixsubprocess child_exec does it before (as read
+// from the CPython source, not verified on a host). An action whose user cannot search the
 // service directory fails to start here and ran in Python.
 //
 // Allowed internal imports: errs, identity, runner, shlex, stdio, types.
