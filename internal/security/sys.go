@@ -44,7 +44,7 @@ func retry(call func() error) error {
 }
 
 // pathError wraps a failed call on name. errs.Is classifies the errno
-// (ENOENT is FileNotFoundError, EEXIST FileExistsError, ...).
+// (ENOENT is NotFound, EEXIST Exists, ...).
 func pathError(op, name string, err error) error {
 	if err == nil {
 		return nil

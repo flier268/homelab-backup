@@ -34,7 +34,7 @@ type Account struct {
 }
 
 func invalidIdentity(field string) error {
-	return errs.Value("%s must be a local user name or quoted \"UID:GID\" string", field)
+	return errs.Invalidf("%s must be a local user name or quoted \"UID:GID\" string", field)
 }
 
 func isDigits(s string) bool {
@@ -134,14 +134,14 @@ func AccountFor(value any) (Account, error) {
 	if err != nil {
 		var unknown user.UnknownUserError
 		if errors.As(err, &unknown) {
-			return Account{}, errs.Value("local user does not exist: %s", text)
+			return Account{}, errs.Invalidf("local user does not exist: %s", text)
 		}
 		return Account{}, err
 	}
 	uidNum, uidErr := strconv.ParseUint(record.Uid, 10, 32)
 	gidNum, gidErr := strconv.ParseUint(record.Gid, 10, 32)
 	if uidErr != nil || gidErr != nil {
-		return Account{}, errs.Value("local user does not exist: %s", text)
+		return Account{}, errs.Invalidf("local user does not exist: %s", text)
 	}
 	return Account{Name: record.Username, UID: uint32(uidNum), GID: uint32(gidNum), Home: record.HomeDir}, nil
 }
@@ -160,7 +160,7 @@ func SubprocessIdentity(value any) (*syscall.Credential, error) {
 		return nil, nil
 	}
 	if geteuid() != 0 {
-		return nil, errs.Errorf(errs.PermissionError,
+		return nil, errs.Errorf(errs.Permission,
 			"cannot run as %d:%d without root coordinator privileges", record.UID, record.GID)
 	}
 	return &syscall.Credential{Uid: record.UID, Gid: record.GID, Groups: []uint32{}}, nil
@@ -183,11 +183,11 @@ func FixedEnvironment(value any) ([]string, error) {
 }
 
 // ActionUser returns action["run_as"]. The raw value is returned
-// unvalidated; AccountFor validates it. A missing key is a KeyError.
+// unvalidated; AccountFor validates it. A missing key is a MissingKey.
 func ActionUser(action map[string]any) (any, error) {
 	value, ok := action["run_as"]
 	if !ok {
-		return nil, errs.Errorf(errs.KeyError, "action has no run_as")
+		return nil, errs.Errorf(errs.MissingKey, "action has no run_as")
 	}
 	return value, nil
 }

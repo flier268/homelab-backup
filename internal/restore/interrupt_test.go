@@ -11,7 +11,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// ApplyOne handles only errors in errs.Exception: an interrupt
+// ApplyOne handles only errors in errs.Recoverable: an interrupt
 // mid-restore skips the finally and on_failure actions, the rebuild
 // rollback and the restart. The services stay stopped.
 func TestInterruptedApplyRunsNoRollbackOrRestart(t *testing.T) {
@@ -38,7 +38,7 @@ func TestInterruptedApplyRunsNoRollbackOrRestart(t *testing.T) {
 	patch(t, &newOperationID, func() string { return "operation" })
 	runnertest.Install(t, &run)
 	err := ApplyOne(types.GlobalConfig{}, map[string]any{}, "/restore", false)
-	if !errs.Is(err, errs.KeyboardInterrupt) || errOut.Len() != 0 {
+	if !errs.Is(err, errs.UserInterrupt) || errOut.Len() != 0 {
 		t.Fatalf("err %v stderr %q", err, errOut)
 	}
 	if !reflect.DeepEqual(events, []string{"stop", "preflight", "actions before", "publish", "restore-data"}) {
@@ -46,7 +46,7 @@ func TestInterruptedApplyRunsNoRollbackOrRestart(t *testing.T) {
 	}
 }
 
-// CmdRestore's loop records only errs.Exception errors: Ctrl-C ends the batch, without the
+// CmdRestore's loop records only errs.Recoverable errors: Ctrl-C ends the batch, without the
 // next service and without a RESTORE FAILURES summary.
 func TestInterruptStopsTheRestoreBatch(t *testing.T) {
 	_, errOut := quiet(t)
@@ -54,7 +54,7 @@ func TestInterruptStopsTheRestoreBatch(t *testing.T) {
 	errs.Interrupt()
 	calls := recordRestoreOne(t, "/restore", map[string]error{"one": errs.TakeInterrupt()})
 	err := CmdRestore(types.GlobalConfig{"host_id": "host"}, RestoreArgs{All: true, Yes: true, KeepManifest: true, Snapshot: "latest"})
-	if !errs.Is(err, errs.KeyboardInterrupt) || len(*calls) != 1 || strings.Contains(errOut.String(), "FAILURES") {
+	if !errs.Is(err, errs.UserInterrupt) || len(*calls) != 1 || strings.Contains(errOut.String(), "FAILURES") {
 		t.Fatalf("err %v calls %v stderr %q", err, *calls, errOut)
 	}
 }

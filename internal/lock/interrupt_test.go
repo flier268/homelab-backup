@@ -7,7 +7,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// Ctrl-C ends a blocking flock and the retry sleep with KeyboardInterrupt.
+// Ctrl-C ends a blocking flock and the retry sleep with UserInterrupt.
 // Go restarts flock after a signal, so Acquire must stop waiting itself.
 func TestInterruptEndsABlockingWait(t *testing.T) {
 	_ = errs.TakeInterrupt()
@@ -18,7 +18,7 @@ func TestInterruptEndsABlockingWait(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		errs.Interrupt()
 	}()
-	if _, err := Acquire(path, Options{}); !errs.Is(err, errs.KeyboardInterrupt) {
+	if _, err := Acquire(path, Options{}); !errs.Is(err, errs.UserInterrupt) {
 		t.Fatal(err)
 	}
 	if Held(path) || readFile(t, path) != "pid=1 started=x\n" {
@@ -32,7 +32,7 @@ func TestInterruptEndsTheRetrySleep(t *testing.T) {
 	path := lockPath(t)
 	hold(t, path, "pid=1 started=x\n")
 	errs.Interrupt()
-	if _, err := Acquire(path, Options{NonBlocking: true, Retries: 3}); !errs.Is(err, errs.KeyboardInterrupt) {
+	if _, err := Acquire(path, Options{NonBlocking: true, Retries: 3}); !errs.Is(err, errs.UserInterrupt) {
 		t.Fatal(err)
 	}
 }

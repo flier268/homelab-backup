@@ -42,7 +42,7 @@ func ValidateDockerVolumeName(v any, field string) (string, error) {
 		if field == "" {
 			field = "Docker volume name"
 		}
-		return "", errs.Value("%s must be a safe Docker volume name", field)
+		return "", errs.Invalidf("%s must be a safe Docker volume name", field)
 	}
 	return s, nil
 }
@@ -72,7 +72,7 @@ func ValidateServiceRelativeDirectory(v any, field string) (string, error) {
 	}
 	value, ok := v.(string)
 	if !ok || value == "" {
-		return "", errs.Value("%s must be a non-empty relative path", field)
+		return "", errs.Invalidf("%s must be a non-empty relative path", field)
 	}
 	var parts []string // drop empty and "." components
 	for _, p := range strings.Split(value, "/") {
@@ -81,11 +81,11 @@ func ValidateServiceRelativeDirectory(v any, field string) (string, error) {
 		}
 	}
 	if strings.HasPrefix(value, "/") || strings.Join(parts, "/") != value || len(parts) == 0 {
-		return "", errs.Value("%s must be a normalized relative path", field)
+		return "", errs.Invalidf("%s must be a normalized relative path", field)
 	}
 	for _, p := range parts {
 		if !ValidDisplayName(p) {
-			return "", errs.Value("%s contains an unsupported path component", field)
+			return "", errs.Invalidf("%s contains an unsupported path component", field)
 		}
 	}
 	return value, nil
@@ -128,18 +128,18 @@ func loadDiscovered(root, path string) (types.ServiceManifest, error) {
 	}
 	v, err := config.LoadYAML(path, true)
 	if err != nil {
-		if errs.Is(err, config.YAMLError) {
-			return nil, errs.Value("%s: invalid manifest YAML: %v", path, err)
+		if errs.Is(err, config.YAMLFailed) {
+			return nil, errs.Invalidf("%s: invalid manifest YAML: %v", path, err)
 		}
 		return nil, err
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return nil, errs.Value("%s: manifest must be a YAML mapping", path)
+		return nil, errs.Invalidf("%s: manifest must be a YAML mapping", path)
 	}
 	if enabled, ok := m["enabled"]; ok {
 		if _, isBool := enabled.(bool); !isBool {
-			return nil, errs.Value("%s: enabled must be boolean", path)
+			return nil, errs.Invalidf("%s: enabled must be boolean", path)
 		}
 	}
 	m["_path"], m["_dir"], m["_relative_dir"] = path, dir, rel
@@ -184,7 +184,7 @@ func duplicateError(service string, values []types.ServiceManifest) error {
 	for i, v := range values {
 		paths[i] = str(v["_path"])
 	}
-	return errs.Value("duplicate service ID %s: %s", errs.Quote(service), strings.Join(paths, ", "))
+	return errs.Invalidf("duplicate service ID %s: %s", errs.Quote(service), strings.Join(paths, ", "))
 }
 
 // Manifests returns every manifest under services_root.
@@ -255,14 +255,14 @@ func FindManifest(c types.GlobalConfig, name string, includeDisabled bool) (type
 }
 
 // Manifest returns the one enabled manifest for a service ID, or an
-// errs.ValueError.
+// errs.Invalid.
 func Manifest(c types.GlobalConfig, name string) (types.ServiceManifest, error) {
 	m, err := FindManifest(c, name, false)
 	if err != nil {
 		return nil, err
 	}
 	if m == nil {
-		return nil, errs.Value("unknown or disabled service: %s", name)
+		return nil, errs.Invalidf("unknown or disabled service: %s", name)
 	}
 	return m, nil
 }

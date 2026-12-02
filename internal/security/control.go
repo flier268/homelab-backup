@@ -40,17 +40,17 @@ func ValidateControlDirectory(path string, allowMissing bool) (string, error) {
 	}
 	for _, component := range comps {
 		metadata, err := lstatPath(component)
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			if allowMissing {
 				break
 			}
-			return "", errs.Value("control directory does not exist: %s", component)
+			return "", errs.Invalidf("control directory does not exist: %s", component)
 		}
 		if err != nil {
 			return "", err
 		}
 		if !isMode(metadata.Mode, unix.S_IFDIR) {
-			return "", errs.Value("control path component is not a real directory: %s", component)
+			return "", errs.Invalidf("control path component is not a real directory: %s", component)
 		}
 		if !rootOrSelf(metadata.Uid) && !(euid != 0 && int(metadata.Uid) == rootDirectoryUID) {
 			return "", reviewDirectory("control directory is not owned by root: "+component, component)
@@ -87,9 +87,9 @@ func openControlFile(path string, requireProtected, private bool) (int, error) {
 	case err == unix.ENOENT:
 		return -1, pathError("open", p.String(), err)
 	case err == unix.ELOOP:
-		return -1, errs.Value("control file must be a regular file: %s", p)
+		return -1, errs.Invalidf("control file must be a regular file: %s", p)
 	case err != nil:
-		return -1, errs.Value("control file could not be opened: %w", pathError("open", p.String(), err))
+		return -1, errs.Invalidf("control file could not be opened: %w", pathError("open", p.String(), err))
 	}
 	if err := checkControlFile(fd, p.String(), requireProtected, private); err != nil {
 		closeFD(fd)
@@ -104,7 +104,7 @@ func checkControlFile(fd int, path string, requireProtected, private bool) error
 		return err
 	}
 	if !isMode(metadata.Mode, unix.S_IFREG) {
-		return errs.Value("control file must be a regular file: %s", path)
+		return errs.Invalidf("control file must be a regular file: %s", path)
 	}
 	if requireProtected && !rootOrSelf(metadata.Uid) {
 		return errs.NewRemediableCommand("control file is not owned by root: "+path,
@@ -134,7 +134,7 @@ type ControlFileOptions struct {
 }
 
 // ReadControlText returns the content of a control file. The content must
-// be UTF-8 (a ValueError otherwise); "\r\n" and "\r" become "\n".
+// be UTF-8 (an Invalid otherwise); "\r\n" and "\r" become "\n".
 func ReadControlText(path string, opts ControlFileOptions) (string, error) {
 	fd, err := openControlFile(path, !opts.AllowUnprotected, opts.Private)
 	if err != nil {
@@ -146,7 +146,7 @@ func ReadControlText(path string, opts ControlFileOptions) (string, error) {
 		return "", err
 	}
 	if !utf8.Valid(data) {
-		return "", errs.Value("%s is not valid UTF-8", path)
+		return "", errs.Invalidf("%s is not valid UTF-8", path)
 	}
 	return strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"), nil
 }
@@ -197,7 +197,7 @@ func validateControlRoot(path string, allowMissing bool, records []MountRecord) 
 	case allowMissing:
 		_, err = ValidateControlDirectory(p.parent().String(), false)
 	default:
-		err = errs.Value("control root does not exist: %s", p)
+		err = errs.Invalidf("control root does not exist: %s", p)
 	}
 	if err != nil {
 		return "", err
@@ -254,11 +254,11 @@ func EnsurePrivateDirectory(path string, replace bool) (string, error) {
 	target := p.String()
 	refuseSymlink := func() error {
 		st, err := lstatPath(target)
-		if err != nil && !errs.Is(err, errs.FileNotFoundError) {
+		if err != nil && !errs.Is(err, errs.NotFound) {
 			return err
 		}
 		if err == nil && isMode(st.Mode, unix.S_IFLNK) {
-			return errs.Value("workspace must not be a symbolic link: %s", target)
+			return errs.Invalidf("workspace must not be a symbolic link: %s", target)
 		}
 		return nil
 	}
@@ -282,10 +282,10 @@ func EnsurePrivateDirectory(path string, replace bool) (string, error) {
 			return "", err
 		}
 		if isMode(metadata.Mode, unix.S_IFLNK) {
-			return "", errs.Value("workspace must not be a symbolic link: %s", target)
+			return "", errs.Invalidf("workspace must not be a symbolic link: %s", target)
 		}
 		if !isMode(metadata.Mode, unix.S_IFDIR) || !rootOrSelf(metadata.Uid) {
-			return "", errs.Value("workspace is not a root-owned real directory: %s", target)
+			return "", errs.Invalidf("workspace is not a root-owned real directory: %s", target)
 		}
 		if err := retry(func() error { return unix.Chmod(target, 0o700) }); err != nil {
 			return "", pathError("chmod", target, err)
@@ -322,7 +322,7 @@ func ensureControlDirectory(path string, mode uint32) (string, error) {
 	var missing []string
 	for {
 		metadata, err := lstatPath(existing.String())
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			missing = append(missing, existing.name())
 			existing = existing.parent()
 			continue
@@ -331,7 +331,7 @@ func ensureControlDirectory(path string, mode uint32) (string, error) {
 			return "", err
 		}
 		if !isMode(metadata.Mode, unix.S_IFDIR) {
-			return "", errs.Value("control path component is not a real directory: %s", existing)
+			return "", errs.Invalidf("control path component is not a real directory: %s", existing)
 		}
 		break
 	}
@@ -362,7 +362,7 @@ func ensureControlDirectory(path string, mode uint32) (string, error) {
 			return "", err
 		}
 		if !rootOrSelf(metadata.Uid) || groupOrWorldWritable(metadata.Mode) {
-			return "", errs.Value("created control directory is not protected: %s", target)
+			return "", errs.Invalidf("created control directory is not protected: %s", target)
 		}
 	}
 	if err := syncFD(currentFD); err != nil {

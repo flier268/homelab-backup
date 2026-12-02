@@ -166,27 +166,27 @@ func (m *RestoreInventoryModel) ComposeVolumesByID() map[string]*ComposeVolumeId
 }
 
 // Parse decodes and validates an inventory document. The error (an
-// errs.ValueError) names the first offending field. Integers beyond int64
+// errs.Invalid) names the first offending field. Integers beyond int64
 // are rejected.
 func Parse(payload []byte) (*RestoreInventoryModel, error) {
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	var raw any
 	if err := dec.Decode(&raw); err != nil {
-		return nil, errs.Value("invalid JSON: %v", err)
+		return nil, errs.Invalidf("invalid JSON: %v", err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, errs.Value("invalid JSON: trailing data")
+		return nil, errs.Invalidf("invalid JSON: trailing data")
 	}
 	model := &RestoreInventoryModel{}
 	if err := fill(reflect.ValueOf(model).Elem(), raw, ""); err != nil {
-		return nil, errs.Value("%v", err)
+		return nil, errs.Invalidf("%v", err)
 	}
 	if obj, ok := raw.(map[string]any); ok {
 		_, model.ServiceRelativeDirectorySet = obj["service_relative_directory"]
 	}
 	if err := model.validate(); err != nil {
-		return nil, errs.Value("%v", err)
+		return nil, errs.Invalidf("%v", err)
 	}
 	return model, nil
 }
@@ -199,7 +199,7 @@ func FromSnapshotData(data any) (*RestoreInventoryModel, error) {
 	}
 	payload, err := json.Marshal(data)
 	if err != nil {
-		return nil, errs.Value("%v", err)
+		return nil, errs.Invalidf("%v", err)
 	}
 	return Parse(payload)
 }

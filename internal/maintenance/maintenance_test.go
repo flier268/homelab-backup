@@ -117,7 +117,7 @@ func dueAlways(f *fixture, due bool) {
 	})
 }
 
-func cmdErr(msg string) error { return errs.Value("%s", msg) }
+func cmdErr(msg string) error { return errs.Invalidf("%s", msg) }
 
 func TestListContinuesAfterManifestAndScheduleErrors(t *testing.T) {
 	f := newFixture(t)
@@ -466,7 +466,7 @@ func TestMaintenanceRecoversOrphanJournalsAndContinuesAfterFailure(t *testing.T)
 	patch(t, &cleanupSnapshotState, func(_ types.GlobalConfig, service string) error {
 		cleaned = append(cleaned, service)
 		if service == "disabled" {
-			return errs.Runtime("identity mismatch")
+			return errs.Failedf("identity mismatch")
 		}
 		return nil
 	})
@@ -581,7 +581,7 @@ func TestMaintenanceContinuesWhenClearingStateFails(t *testing.T) {
 	patch(t, &saveState, func(types.GlobalConfig, string, types.BackupState) error {
 		saves++
 		if saves == 1 {
-			return errs.New(errs.OSError, "state unavailable")
+			return errs.New(errs.OS, "state unavailable")
 		}
 		return nil
 	})
@@ -866,7 +866,7 @@ func TestMaxAgeFlagOverridesThreshold(t *testing.T) {
 func TestInvalidMaxAgeIsAnErrorBeforeAnyOutput(t *testing.T) {
 	f := newFixture(t)
 	err := CmdStatus(f.cfg, StatusArgs{MaxAge: "30s"})
-	if !errs.Is(err, errs.ValueError) || f.out.Len() != 0 {
+	if !errs.Is(err, errs.Invalid) || f.out.Len() != 0 {
 		t.Fatal(err, f.out.String())
 	}
 }
@@ -960,7 +960,7 @@ func TestStatusInvalidMaxLockAgeIsAnError(t *testing.T) {
 	f.cfg["alert"] = map[string]any{"max_lock_age": "soon"}
 	f.manifest = []types.ServiceManifest{daily()}
 	dueAlways(f, false)
-	if err := CmdStatus(f.cfg, StatusArgs{}); !errs.Is(err, errs.ValueError) {
+	if err := CmdStatus(f.cfg, StatusArgs{}); !errs.Is(err, errs.Invalid) {
 		t.Fatal(err)
 	}
 }

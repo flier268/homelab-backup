@@ -31,7 +31,7 @@ func stateRoot(t *testing.T) (string, types.GlobalConfig) {
 
 func mustErrContain(t *testing.T, err error, want string) {
 	t.Helper()
-	if err == nil || !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), want) {
+	if err == nil || !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got %v, want ValueError containing %q", err, want)
 	}
 }

@@ -163,7 +163,7 @@ func Uninstall(purge bool) error {
 // interrupt is returned.
 func ignoreFailure(argv ...string) error {
 	err := quiet(argv...)
-	if errs.Is(err, errs.KeyboardInterrupt) {
+	if errs.Is(err, errs.UserInterrupt) {
 		return err
 	}
 	return nil

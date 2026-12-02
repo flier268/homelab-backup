@@ -179,8 +179,8 @@ func (w fixtureExpected) result(t *testing.T) any {
 	return decodeTagged(parseJSON(t, string(w.Result)))
 }
 
-// checkError verifies a rejection: same outcome, error class ValueError
-// where the fixture records ValueError, and the message where the fixture says
+// checkError verifies a rejection: same outcome, error class Invalid
+// where the fixture records Invalid, and the message where the fixture says
 // exact or prefix. subst maps the fixture state_root to the real one.
 func checkError(t *testing.T, c fixtureCase, want fixtureExpected, err error, subst func(string) string) {
 	t.Helper()
@@ -188,7 +188,7 @@ func checkError(t *testing.T, c fixtureCase, want fixtureExpected, err error, su
 		t.Errorf("%s: want error %q, got none", c.ID, want.Error)
 		return
 	}
-	if want.ErrorType == "ValueError" && !errs.Is(err, errs.ValueError) {
+	if want.ErrorType == "ValueError" && !errs.Is(err, errs.Invalid) {
 		t.Errorf("%s: error %v is not a ValueError", c.ID, err)
 	}
 	switch {

@@ -18,7 +18,7 @@ func interrupt() error {
 	return errs.TakeInterrupt()
 }
 
-// The run-due loop records only errs.Exception errors: Ctrl-C ends it.
+// The run-due loop records only errs.Recoverable errors: Ctrl-C ends it.
 func TestInterruptStopsRunDue(t *testing.T) {
 	f := newFixture(t)
 	f.manifest = []types.ServiceManifest{svc("one"), svc("two")}
@@ -31,12 +31,12 @@ func TestInterruptStopsRunDue(t *testing.T) {
 		return interrupt()
 	})
 	err := CmdRunDue(f.cfg)
-	if !errs.Is(err, errs.KeyboardInterrupt) || !slices.Equal(backed, []string{"one"}) || strings.Contains(f.err.String(), "FAILURES") {
+	if !errs.Is(err, errs.UserInterrupt) || !slices.Equal(backed, []string{"one"}) || strings.Contains(f.err.String(), "FAILURES") {
 		t.Fatal(err, backed, f.err.String())
 	}
 }
 
-// The retention loop of maintenance records only errs.Exception errors:
+// The retention loop of maintenance records only errs.Recoverable errors:
 // Ctrl-C ends it.
 func TestInterruptStopsMaintenance(t *testing.T) {
 	f := newFixture(t)
@@ -47,17 +47,17 @@ func TestInterruptStopsMaintenance(t *testing.T) {
 		return runner.Result{}, interrupt()
 	}
 	err := CmdMaintenance(f.cfg, MaintenanceArgs{})
-	if !errs.Is(err, errs.KeyboardInterrupt) || !reflect.DeepEqual(f.argvs(), [][]string{forgetArgv("first")}) {
+	if !errs.Is(err, errs.UserInterrupt) || !reflect.DeepEqual(f.argvs(), [][]string{forgetArgv("first")}) {
 		t.Fatal(err, f.argvs())
 	}
 }
 
-// CmdNotifyFailure's journal lookup catches errs.Exception errors, not Ctrl-C.
+// CmdNotifyFailure's journal lookup catches errs.Recoverable errors, not Ctrl-C.
 func TestInterruptedJournalLookupEndsNotifyFailure(t *testing.T) {
 	f := newFixture(t)
 	f.fake.Handler = func([]string, runner.Options) (runner.Result, error) { return runner.Result{}, interrupt() }
 	err := CmdNotifyFailure(f.cfg, NotifyFailureArgs{Unit: "u.service", AlertPrinted: true})
-	if !errs.Is(err, errs.KeyboardInterrupt) || len(f.pings) != 0 {
+	if !errs.Is(err, errs.UserInterrupt) || len(f.pings) != 0 {
 		t.Fatal(err, f.pings)
 	}
 }
@@ -71,7 +71,7 @@ func TestInterruptedPingEndsNotifyFailure(t *testing.T) {
 		return false
 	})
 	err := CmdNotifyFailure(f.cfg, NotifyFailureArgs{Unit: "u.service", AlertPrinted: true})
-	if !errs.Is(err, errs.KeyboardInterrupt) || strings.Contains(f.err.String(), "WARNING") {
+	if !errs.Is(err, errs.UserInterrupt) || strings.Contains(f.err.String(), "WARNING") {
 		t.Fatal(err, f.err.String())
 	}
 }

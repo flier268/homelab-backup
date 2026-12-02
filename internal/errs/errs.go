@@ -1,35 +1,54 @@
 // Package errs defines the error categories ("kinds") that backupctl's
 // control flow depends on, and the helpers that attach them to Go errors.
 //
-// A Kind is a name plus a parent kind. Call sites return errors of a kind
-// (Value for invalid input, Runtime for a failed operation, ...) and callers
-// decide what to do with Is(err, kind), which follows the parent chain:
-// CommandError is a RuntimeError, RemediableValidationError and
-// JSONDecodeError are ValueErrors, and so on. Kind matching looks at the
-// outermost error in the chain that carries a kind, so wrapping an error with
-// a different kind changes how callers treat it; a plain fmt.Errorf with %w
-// is transparent and keeps the inner kind.
+// A Kind is a stable external name plus a parent kind. Call sites return
+// errors of a kind (Invalid for bad input or configuration, Failed for an
+// operation that could not complete, NotFound for a missing file, ...) and
+// callers decide what to do with Is(err, kind), which follows the parent
+// chain: CommandFailed (package runner) is a Failed, RemediableInvalid and
+// InvalidJSON are Invalid, NotFound and Exists are OS, and so on. Kind
+// matching looks at the outermost error in the chain that carries a kind, so
+// wrapping an error with a different kind changes how callers treat it; a
+// plain fmt.Errorf with %w is transparent and keeps the inner kind.
 //
-// The kind hierarchy is deliberately small and mirrors the error classes of
-// earlier (Python-based) releases, because two things outside this process
-// depend on those names: the BACKUPCTL_FAILURE_TYPE variable that on_failure
-// actions receive (user scripts may branch on it), and the exit handling in
-// cmd/backupctl, which treats an ExitError (SystemExit) and an interrupt
-// (KeyboardInterrupt) differently from ordinary failures. Kind names are not
-// printed in operator-facing messages; they appear only in
-// BACKUPCTL_FAILURE_TYPE and in BACKUPCTL_DEBUG=1 output.
+// # Two roots
+//
+// Every kind descends from Any. Below it there are two families that batch
+// loops and cleanup code must tell apart:
+//
+//   - Recoverable is the root of ordinary errors: invalid input, failed
+//     operations, OS errors, command failures. Loops that process many
+//     services collect such an error, report it and continue with the next
+//     item. An error that carries no kind at all is Recoverable.
+//   - ExitRequest and UserInterrupt are requests rather than failures: a
+//     deliberate exit with a status (ExitError, Exit, Die) and a user
+//     interrupt (SIGINT, see interrupt.go). They are not Recoverable, so a
+//     handler written as errs.Is(err, errs.Recoverable) never swallows them;
+//     they must propagate up to cmd/backupctl, which exits accordingly.
+//
+// # External names are a compatibility contract
+//
+// Go identifiers may be renamed freely; the name string given to NewKind
+// may not. Kind.Name is part of two interfaces outside this process: the
+// BACKUPCTL_FAILURE_TYPE variable that on_failure actions receive (user
+// scripts may branch on it), and the kind line of BACKUPCTL_DEBUG=1 output.
+// The names are those of the Python-based releases that preceded the Go
+// port ("ValueError" for Invalid, "RuntimeError" for Failed, and so on), and
+// parity fixtures record them as expected error types. TestExternalNames
+// pins the whole table. Kind names are not printed in operator-facing
+// messages.
 //
 // Common constructors:
 //
-//   - invalid input                     -> errs.Value("...")
-//   - failed operation with a cause     -> errs.Errorf(errs.RuntimeError, "...: %w", err)
+//   - invalid input                     -> errs.Invalidf("...")
+//   - failed operation with a cause     -> errs.Errorf(errs.Failed, "...: %w", err)
 //   - OS error from a Go call           -> errs.FromOS(err)
-//   - test for a category               -> errs.Is(err, errs.ValueError)
+//   - test for a category               -> errs.Is(err, errs.Invalid)
 //   - name of the category              -> errs.KindOf(err).Name()
 //   - exit with a status / message      -> errs.Exit(n) / errs.Die(msg)
 //
-// Interrupts (SIGINT, see interrupt.go) are special: a chain that contains
-// one is a KeyboardInterrupt, so cleanup code never swallows it by wrapping.
+// Interrupts are special: a chain that contains one is a UserInterrupt, so
+// cleanup code never swallows it by wrapping.
 //
 // Allowed internal imports: shlex, stdio.
 package errs
@@ -52,11 +71,12 @@ type Kind struct {
 	parent *Kind
 }
 
-// NewKind declares an error category. Packages with their own category
-// (DocsError, UpgradeError, ActionTimeoutError, ...) declare it once as a
-// package-level variable:
+// NewKind declares an error category. name is the kind's external name
+// (see the package comment): it is what BACKUPCTL_FAILURE_TYPE carries, so
+// it must not change when the Go identifier does. Packages with their own
+// category declare it once as a package-level variable:
 //
-//	var DocsError = errs.NewKind("DocsError", errs.RuntimeError)
+//	var DocsFailed = errs.NewKind("DocsError", errs.Failed)
 func NewKind(name string, parent *Kind) *Kind {
 	if parent == nil {
 		panic("errs.NewKind: parent is required")
@@ -64,10 +84,12 @@ func NewKind(name string, parent *Kind) *Kind {
 	return &Kind{name: name, parent: parent}
 }
 
-// Name returns the kind name used in BACKUPCTL_FAILURE_TYPE.
+// Name returns the external name of the kind, the value of
+// BACKUPCTL_FAILURE_TYPE. It is a compatibility contract, not the Go
+// identifier.
 func (k *Kind) Name() string { return k.name }
 
-// Is reports whether k is target or a subclass of target.
+// Is reports whether k is target or a descendant of target.
 func (k *Kind) Is(target *Kind) bool {
 	for c := k; c != nil; c = c.parent {
 		if c == target {
@@ -77,47 +99,77 @@ func (k *Kind) Is(target *Kind) bool {
 	return false
 }
 
-// The kinds the code base returns and tests for. The names are kept for
-// compatibility with earlier releases (see the package comment).
+// The kinds the code base returns and tests for. The string in each
+// declaration is the external name, see the package comment.
 var (
-	BaseException     = &Kind{name: "BaseException"}
-	SystemExit        = NewKind("SystemExit", BaseException)
-	KeyboardInterrupt = NewKind("KeyboardInterrupt", BaseException)
-	Exception         = NewKind("Exception", BaseException)
+	// Any is the root of all kinds.
+	Any = &Kind{name: "BaseException"}
+	// ExitRequest is a deliberate request to exit (ExitError). It is not
+	// Recoverable and must propagate to cmd/backupctl.
+	ExitRequest = NewKind("SystemExit", Any)
+	// UserInterrupt is a SIGINT delivered as an error (interrupt.go). It is
+	// not Recoverable and must propagate to cmd/backupctl.
+	UserInterrupt = NewKind("KeyboardInterrupt", Any)
+	// Recoverable is the root of ordinary errors that batch loops collect
+	// and continue past. Errors without a kind are Recoverable.
+	Recoverable = NewKind("Exception", Any)
 
-	ValueError = NewKind("ValueError", Exception)
-	// JSONDecodeError is json.JSONDecodeError, a ValueError subclass.
-	JSONDecodeError = NewKind("JSONDecodeError", ValueError)
-	RuntimeError    = NewKind("RuntimeError", Exception)
-	TypeError       = NewKind("TypeError", Exception)
-	LookupError     = NewKind("LookupError", Exception)
-	KeyError        = NewKind("KeyError", LookupError)
-	IndexError      = NewKind("IndexError", LookupError)
+	// Invalid is bad input, configuration or on-disk data.
+	Invalid = NewKind("ValueError", Recoverable)
+	// InvalidJSON is a document that is not valid JSON.
+	InvalidJSON = NewKind("JSONDecodeError", Invalid)
+	// Failed is an operation that could not complete.
+	Failed = NewKind("RuntimeError", Recoverable)
+	// WrongType is a value of the wrong type in a decoded document or
+	// action result.
+	WrongType = NewKind("TypeError", Recoverable)
+	// MissingKey is a required entry that is not present in a lookup.
+	MissingKey = NewKind("KeyError", Recoverable)
 
-	OSError            = NewKind("OSError", Exception)
-	FileNotFoundError  = NewKind("FileNotFoundError", OSError)
-	FileExistsError    = NewKind("FileExistsError", OSError)
-	PermissionError    = NewKind("PermissionError", OSError)
-	NotADirectoryError = NewKind("NotADirectoryError", OSError)
-	IsADirectoryError  = NewKind("IsADirectoryError", OSError)
-	BlockingIOError    = NewKind("BlockingIOError", OSError)
-	ChildProcessError  = NewKind("ChildProcessError", OSError)
-	InterruptedError   = NewKind("InterruptedError", OSError)
-	ProcessLookupError = NewKind("ProcessLookupError", OSError)
-	TimeoutError       = NewKind("TimeoutError", OSError)
-	ConnectionError    = NewKind("ConnectionError", OSError)
-	// The Connection* kinds and BrokenPipeError are ConnectionError
-	// subkinds.
-	BrokenPipeError        = NewKind("BrokenPipeError", ConnectionError)
-	ConnectionAbortedError = NewKind("ConnectionAbortedError", ConnectionError)
-	ConnectionRefusedError = NewKind("ConnectionRefusedError", ConnectionError)
-	ConnectionResetError   = NewKind("ConnectionResetError", ConnectionError)
+	// OS is a failed system call or file operation; see FromOS. The kinds
+	// below are the subkinds the code base matches on.
+	OS = NewKind("OSError", Recoverable)
+	// NotFound is a file or directory that does not exist (ENOENT).
+	NotFound = NewKind("FileNotFoundError", OS)
+	// Exists is a path that already exists (EEXIST).
+	Exists = NewKind("FileExistsError", OS)
+	// Permission is a refused operation (EACCES, EPERM).
+	Permission = NewKind("PermissionError", OS)
+	// NotDir is a path component that is not a directory (ENOTDIR).
+	NotDir = NewKind("NotADirectoryError", OS)
 
-	// SubprocessError and TimeoutExpired: runner.Run returns TimeoutExpired
-	// when Options.Timeout fires.
-	SubprocessError = NewKind("SubprocessError", Exception)
-	TimeoutExpired  = NewKind("TimeoutExpired", SubprocessError)
+	// TimedOut is a command that exceeded runner.Options.Timeout.
+	TimedOut = NewKind("TimeoutExpired", Recoverable)
 )
+
+// errnoKinds maps the errno values the code base distinguishes to their
+// kind. Errnos that nothing matches on get unexported OS subkinds, kept
+// only so that Name (BACKUPCTL_FAILURE_TYPE) stays the same as in earlier
+// releases; every other errno is plain OS.
+var errnoKinds = func() map[syscall.Errno]*Kind {
+	sub := func(name string) *Kind { return NewKind(name, OS) }
+	blocking, brokenPipe := sub("BlockingIOError"), sub("BrokenPipeError")
+	return map[syscall.Errno]*Kind{
+		syscall.ENOENT:       NotFound,
+		syscall.EEXIST:       Exists,
+		syscall.EACCES:       Permission,
+		syscall.EPERM:        Permission,
+		syscall.ENOTDIR:      NotDir,
+		syscall.EISDIR:       sub("IsADirectoryError"),
+		syscall.EAGAIN:       blocking,
+		syscall.EALREADY:     blocking,
+		syscall.EINPROGRESS:  blocking,
+		syscall.ECHILD:       sub("ChildProcessError"),
+		syscall.EPIPE:        brokenPipe,
+		syscall.ESHUTDOWN:    brokenPipe,
+		syscall.ECONNABORTED: sub("ConnectionAbortedError"),
+		syscall.ECONNREFUSED: sub("ConnectionRefusedError"),
+		syscall.ECONNRESET:   sub("ConnectionResetError"),
+		syscall.EINTR:        sub("InterruptedError"),
+		syscall.ESRCH:        sub("ProcessLookupError"),
+		syscall.ETIMEDOUT:    sub("TimeoutError"),
+	}
+}()
 
 // Kinded is implemented by every error type that carries a kind.
 // Custom error types with extra fields (runner.CommandError,
@@ -148,23 +200,23 @@ func Errorf(k *Kind, format string, args ...any) error {
 	return &Error{kind: k, msg: wrapped.Error(), cause: errors.Unwrap(wrapped)}
 }
 
-// Value is shorthand for Errorf(ValueError, ...).
-func Value(format string, args ...any) error { return Errorf(ValueError, format, args...) }
+// Invalidf is shorthand for Errorf(Invalid, ...).
+func Invalidf(format string, args ...any) error { return Errorf(Invalid, format, args...) }
 
-// Runtime is shorthand for Errorf(RuntimeError, ...).
-func Runtime(format string, args ...any) error { return Errorf(RuntimeError, format, args...) }
+// Failedf is shorthand for Errorf(Failed, ...).
+func Failedf(format string, args ...any) error { return Errorf(Failed, format, args...) }
 
-// KindOf returns the kind of err: KeyboardInterrupt when an interrupt is
+// KindOf returns the kind of err: UserInterrupt when an interrupt is
 // anywhere in the chain (see containsInterrupt); else the kind of the
-// outermost error in the chain that has one; for bare OS errors the OSError
-// subkind that matches the errno; otherwise Exception.
+// outermost error in the chain that has one; for bare OS errors the OS
+// subkind that matches the errno; otherwise Recoverable.
 // KindOf(nil) is nil.
 func KindOf(err error) *Kind {
 	if err == nil {
 		return nil
 	}
 	if containsInterrupt(err) {
-		return KeyboardInterrupt
+		return UserInterrupt
 	}
 	var kinded Kinded
 	if errors.As(err, &kinded) {
@@ -174,7 +226,7 @@ func KindOf(err error) *Kind {
 	if errors.As(err, &errno) {
 		return errnoKind(errno)
 	}
-	return Exception
+	return Recoverable
 }
 
 // Is reports whether err is of kind k or one of its subkinds.
@@ -184,43 +236,16 @@ func Is(err error, k *Kind) bool {
 }
 
 func errnoKind(errno syscall.Errno) *Kind {
-	switch errno {
-	case syscall.ENOENT:
-		return FileNotFoundError
-	case syscall.EEXIST:
-		return FileExistsError
-	case syscall.EACCES, syscall.EPERM:
-		return PermissionError
-	case syscall.ENOTDIR:
-		return NotADirectoryError
-	case syscall.EISDIR:
-		return IsADirectoryError
-	case syscall.EAGAIN, syscall.EALREADY, syscall.EINPROGRESS:
-		return BlockingIOError
-	case syscall.ECHILD:
-		return ChildProcessError
-	case syscall.EPIPE, syscall.ESHUTDOWN:
-		return BrokenPipeError
-	case syscall.ECONNABORTED:
-		return ConnectionAbortedError
-	case syscall.ECONNREFUSED:
-		return ConnectionRefusedError
-	case syscall.ECONNRESET:
-		return ConnectionResetError
-	case syscall.EINTR:
-		return InterruptedError
-	case syscall.ESRCH:
-		return ProcessLookupError
-	case syscall.ETIMEDOUT:
-		return TimeoutError
+	if k, ok := errnoKinds[errno]; ok {
+		return k
 	}
-	return OSError
+	return OS
 }
 
-// OSErrorFor builds the error for a failed system call: the kind follows the
+// FromErrno builds the error for a failed system call: the kind follows the
 // errno, and the message is "FILE: reason" (or "OLD -> NEW: reason" for
 // two-path calls such as rename). Pass no filename for errors without one.
-func OSErrorFor(errno syscall.Errno, filenames ...string) error {
+func FromErrno(errno syscall.Errno, filenames ...string) error {
 	msg := errno.Error()
 	if len(filenames) > 0 {
 		prefix := filenames[0]
@@ -232,7 +257,7 @@ func OSErrorFor(errno syscall.Errno, filenames ...string) error {
 	return &Error{kind: errnoKind(errno), msg: msg, cause: errno}
 }
 
-// FromOS gives Go's *fs.PathError, *os.LinkError and syscall.Errno the OSError
+// FromOS gives Go's *fs.PathError, *os.LinkError and syscall.Errno the OS
 // subkind that matches their errno (see errnoKind). The message stays Go's
 // own ("open /x: no such file or directory"). Other errors, including those
 // that already carry a kind, are returned unchanged.
@@ -288,10 +313,10 @@ func Quote(s string) string {
 	return b.String()
 }
 
-// ExitError asks the process to exit with a status (kind SystemExit). It
+// ExitError asks the process to exit with a status (kind ExitRequest). It
 // must be returned up the stack to cmd/backupctl, never handled by os.Exit
 // deep in the code, so deferred cleanup (lock release, rollbacks) still
-// runs. "Catch everything" handlers use errs.Is(err, errs.Exception), which
+// runs. "Catch everything" handlers use errs.Is(err, errs.Recoverable), which
 // is false for ExitError, so a requested exit is never treated as a failure.
 type ExitError struct {
 	// Code is the process exit status.
@@ -306,7 +331,7 @@ func (e *ExitError) Error() string {
 	}
 	return fmt.Sprint(e.Code)
 }
-func (e *ExitError) Kind() *Kind { return SystemExit }
+func (e *ExitError) Kind() *Kind { return ExitRequest }
 
 // Exit asks for exit status code.
 func Exit(code int) error { return &ExitError{Code: code} }
@@ -352,11 +377,11 @@ func AddNote(err error, note string) error {
 	return &notedError{err: err, notes: []string{note}}
 }
 
-// RemediableValidationErrorKind is the kind of RemediableValidationError, a
-// ValueError subkind.
-var RemediableValidationErrorKind = NewKind("RemediableValidationError", ValueError)
+// RemediableInvalid is the kind of RemediableValidationError, a
+// Invalid subkind.
+var RemediableInvalid = NewKind("RemediableValidationError", Invalid)
 
-// RemediableValidationError is a ValueError that carries exactly one
+// RemediableValidationError is an Invalid that carries exactly one
 // suggestion: a command the operator can run, or a free-text action.
 type RemediableValidationError struct {
 	Message          string
@@ -365,7 +390,7 @@ type RemediableValidationError struct {
 }
 
 func (e *RemediableValidationError) Error() string { return e.Message }
-func (e *RemediableValidationError) Kind() *Kind   { return RemediableValidationErrorKind }
+func (e *RemediableValidationError) Kind() *Kind   { return RemediableInvalid }
 
 // NewRemediableCommand returns a RemediableValidationError suggesting a
 // command. An empty command is a programming error and panics.

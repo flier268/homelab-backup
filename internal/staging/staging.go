@@ -78,7 +78,7 @@ func prepareStage(c types.GlobalConfig, m types.ServiceManifest) (stage, mode st
 			return "", "", err
 		}
 		if overlap {
-			return "", "", errs.Value("staging directory %s overlaps protected path %s", stage, target)
+			return "", "", errs.Invalidf("staging directory %s overlaps protected path %s", stage, target)
 		}
 	}
 	if _, err := ensurePrivateDirectory(root, false); err != nil {

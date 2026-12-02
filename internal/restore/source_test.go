@@ -69,13 +69,13 @@ func TestExistingDirectoryTargetRejectsNestedMountBeforeRsync(t *testing.T) {
 	mkdirs(t, filepath.Join(restored, "paths", "saved"), target)
 	previous := validateDataMountBoundary
 	validateDataMountBoundary = func(string) error {
-		return errs.Value("nested mount is not supported: %s", filepath.Join(target, "cache"))
+		return errs.Invalidf("nested mount is not supported: %s", filepath.Join(target, "cache"))
 	}
 	t.Cleanup(func() { validateDataMountBoundary = previous })
 	fake := runnertest.Install(t, &run)
 	source := map[string]any{"id": "saved", "path": target}
 	err := restorePathSource(manifestFor(base), restored, source, pathInventory(dirEntry("saved", target)), pathRestoreOptions{})
-	if !errs.Is(err, errs.ValueError) {
+	if !errs.Is(err, errs.Invalid) {
 		t.Fatalf("err = %v, want ValueError", err)
 	}
 	if len(fake.Calls) != 0 {
@@ -204,7 +204,7 @@ func TestRebuildOldSnapshotRefusesToGuessMissingAncestorOwner(t *testing.T) {
 	target := filepath.Join(base, "palworld", "Pal", "Saved")
 	source := map[string]any{"id": "saved", "path": target}
 	err := restorePathSource(manifestFor(base), restored, source, pathInventory(dirEntry("saved", target)), pathRestoreOptions{Rebuild: true})
-	if !errs.Is(err, errs.RuntimeError) {
+	if !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v, want RuntimeError", err)
 	}
 	if lexists(filepath.Join(base, "palworld")) {
@@ -223,11 +223,11 @@ func TestRebuildDirectoryIsNotPublishedUntilRsyncSucceeds(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Handler = func(argv []string, opts runner.Options) (runner.Result, error) {
 		writeFile(t, fmt.Sprintf("/proc/self/fd/%d/partial", opts.PassFDs[0]), "partial")
-		return runner.Result{}, errs.Runtime("rsync failed")
+		return runner.Result{}, errs.Failedf("rsync failed")
 	}
 	source := map[string]any{"id": "saved", "path": target}
 	err := restorePathSource(manifestFor(base), restored, source, pathInventory(dirEntry("saved", target)), pathRestoreOptions{Rebuild: true})
-	if !errs.Is(err, errs.RuntimeError) {
+	if !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if entries, _ := os.ReadDir(target); len(entries) != 0 {
@@ -250,7 +250,7 @@ func TestMissingPresentPathIsRejected(t *testing.T) {
 			source["required"] = req
 		}
 		err := restorePathSource(manifestFor(dir), root, source, pathInventory(dirEntry("data", target)), pathRestoreOptions{Direct: true})
-		if !errs.Is(err, errs.RuntimeError) {
+		if !errs.Is(err, errs.Failed) {
 			t.Fatalf("required=%v: err = %v", req, err)
 		}
 	}

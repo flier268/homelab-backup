@@ -16,8 +16,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/version"
 )
 
-// UpgradeError is the error kind for upgrade failures (a RuntimeError).
-var UpgradeError = errs.NewKind("UpgradeError", errs.RuntimeError)
+// UpgradeFailed is the error kind for upgrade failures (a Failed error).
+var UpgradeFailed = errs.NewKind("UpgradeError", errs.Failed)
 
 const (
 	// The release download URL, kept in a variable so tests can point it at
@@ -36,7 +36,7 @@ var checksumRE = regexp.MustCompile(
 	`^([0-9a-f]{64})  (homelab-backup-(\d+)\.(\d+)\.(\d+))\.tar\.gz\n?$`)
 
 func upgradeError(format string, args ...any) error {
-	return errs.Errorf(UpgradeError, format, args...)
+	return errs.Errorf(UpgradeFailed, format, args...)
 }
 
 // latestRelease reads SHA256SUMS and returns the latest release. The version is returned as digit
@@ -121,7 +121,7 @@ func Upgrade() error {
 	err := upgrade()
 	// Network, file, archive and installer-start failures are reported as
 	// upgrade failures; UpgradeErrors already carry their own message.
-	if err != nil && errs.Is(err, errs.Exception) && !errs.Is(err, UpgradeError) {
+	if err != nil && errs.Is(err, errs.Recoverable) && !errs.Is(err, UpgradeFailed) {
 		return upgradeError("upgrade failed: %w", err)
 	}
 	return err

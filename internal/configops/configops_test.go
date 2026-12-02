@@ -211,7 +211,7 @@ func TestArchivePublicationRollsBackAfterLateFailure(t *testing.T) {
 	writeFile(t, filepath.Join(root, "new.age"), "new-ciphertext")
 	writeFile(t, filepath.Join(root, "archive.age"), "old-ciphertext")
 	err := PublishArchive(filepath.Join(root, "new.age"), filepath.Join(root, "archive.age"), "replace", true)
-	if err == nil || !strings.Contains(err.Error(), "late publication failure") || !errs.Is(err, errs.OSError) {
+	if err == nil || !strings.Contains(err.Error(), "late publication failure") || !errs.Is(err, errs.OS) {
 		t.Fatalf("got %v", err)
 	}
 	if got := readText(t, filepath.Join(root, "archive.age")); got != "old-ciphertext" {
@@ -282,7 +282,7 @@ func TestBundlePublicationRollsBackPartialFailure(t *testing.T) {
 	o := ownerOpts()
 	o.FailAfter = true
 	err := PublishBundle(source, target, o)
-	if err == nil || !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "injected") {
+	if err == nil || !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "injected") {
 		t.Fatalf("got %v", err)
 	}
 	for rel, v := range oldValues {

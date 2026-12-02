@@ -15,7 +15,7 @@ import (
 )
 
 func identityError(e *entry, reason string) error {
-	return errs.Runtime("Btrfs snapshot identity does not fully match state (%s); "+
+	return errs.Failedf("Btrfs snapshot identity does not fully match state (%s); "+
 		"refusing automatic deletion of %s. Inspect the snapshot and state file manually.",
 		reason, errs.Quote(e.SnapshotPath))
 }
@@ -74,7 +74,7 @@ func validateCleanupIdentity(e *entry, creating bool) (string, *subvolume, error
 		snapshotStat, err = lstat(snapshot)
 	}
 	if err != nil {
-		if errs.Is(err, errs.FileNotFoundError) || errs.Is(err, errs.ValueError) {
+		if errs.Is(err, errs.NotFound) || errs.Is(err, errs.Invalid) {
 			return "", nil, identityError(e, "workspace or snapshot path is invalid: "+err.Error())
 		}
 		return "", nil, err
@@ -122,7 +122,7 @@ func commitEntryRemoval(c types.GlobalConfig, state *journal, workspace string) 
 	if err != nil {
 		return err
 	}
-	_ = unix.Rmdir(workspace) // _remove_empty_workspace ignores OSError
+	_ = unix.Rmdir(workspace) // _remove_empty_workspace ignores OS
 	return nil
 }
 

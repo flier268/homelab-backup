@@ -35,32 +35,32 @@ func TestMountRecordsDecodeErrorsAndLineBreaks(t *testing.T) {
 	}
 	writeFile(t, path, "1 0 8:1 / /\xff rw - ext4 /dev/x rw\n", 0o644)
 	_, err = mountRecords(path)
-	wantError(t, err, errs.ValueError, "not valid UTF-8")
+	wantError(t, err, errs.Invalid, "not valid UTF-8")
 }
 
 func TestLexicalAbsoluteUnknownUser(t *testing.T) {
 	_, err := LexicalAbsolute("~no-such-user-x/y")
-	wantError(t, err, errs.RuntimeError, "")
+	wantError(t, err, errs.Failed, "")
 }
 
 func TestValidateControlDirectoryRefusals(t *testing.T) {
 	root := tempDir(t)
 	missing := filepath.Join(root, "missing", "deeper")
 	_, err := ValidateControlDirectory(missing, false)
-	wantError(t, err, errs.ValueError, "does not exist")
+	wantError(t, err, errs.Invalid, "does not exist")
 	if got, err := ValidateControlDirectory(missing, true); err != nil || got != missing {
 		t.Fatalf("allow_missing: %q, %v", got, err)
 	}
 	file := filepath.Join(root, "file")
 	writeFile(t, file, "", 0o600)
 	_, err = ValidateControlDirectory(filepath.Join(file, "x"), true)
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 	link := filepath.Join(root, "link")
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
 	_, err = ValidateControlDirectory(filepath.Join(link, "x"), true)
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 }
 
 func TestNonRootRelaxations(t *testing.T) {
@@ -75,7 +75,7 @@ func TestNonRootRelaxations(t *testing.T) {
 	}
 	patchGeteuid(t, 0)
 	_, err := ValidateControlDirectory("/tmp", false)
-	wantError(t, err, errs.RemediableValidationErrorKind, "group/world writable")
+	wantError(t, err, errs.RemediableInvalid, "group/world writable")
 
 	// The owner of "/" counts as root only when not root.
 	patchGeteuid(t, 4242)
@@ -88,7 +88,7 @@ func TestNonRootRelaxations(t *testing.T) {
 	}
 	patchGeteuid(t, 0)
 	_, err = ValidateControlDirectory("/tmp", false)
-	wantError(t, err, errs.RemediableValidationErrorKind, "not owned by root")
+	wantError(t, err, errs.RemediableInvalid, "not owned by root")
 }
 
 func TestReadControlTextModes(t *testing.T) {
@@ -101,29 +101,29 @@ func TestReadControlTextModes(t *testing.T) {
 		t.Fatalf("%q, %v", text, err)
 	}
 	_, err = ReadControlText(path, ControlFileOptions{Private: true})
-	wantError(t, err, errs.RemediableValidationErrorKind, "must not be accessible")
+	wantError(t, err, errs.RemediableInvalid, "must not be accessible")
 	if r := remediable(t, err); strings.Join(r.SuggestedCommand, " ") != "sudo chmod 600 -- "+path {
 		t.Errorf("command %q", r.SuggestedCommand)
 	}
 
 	writeFile(t, path, "\xffbad", 0o600)
 	_, err = ReadControlText(path, ControlFileOptions{})
-	wantError(t, err, errs.ValueError, "not valid UTF-8")
+	wantError(t, err, errs.Invalid, "not valid UTF-8")
 
 	_, err = ReadControlText(filepath.Join(dir, "absent"), ControlFileOptions{})
-	wantError(t, err, errs.FileNotFoundError, "")
+	wantError(t, err, errs.NotFound, "")
 
 	fifo := filepath.Join(dir, "fifo")
 	mkfifo(t, fifo)
 	_, err = ReadControlText(fifo, ControlFileOptions{AllowUnprotected: true})
-	wantError(t, err, errs.ValueError, "regular file")
+	wantError(t, err, errs.Invalid, "regular file")
 
 	sub := filepath.Join(dir, "sub")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_, err = ReadControlText(sub, ControlFileOptions{AllowUnprotected: true})
-	wantError(t, err, errs.ValueError, "regular file")
+	wantError(t, err, errs.Invalid, "regular file")
 
 	// AllowUnprotected skips owner and mode, not the type check.
 	writeFile(t, path, "x", 0o666)
@@ -154,13 +154,13 @@ func TestOpenDataPathObjects(t *testing.T) {
 	}
 	unix.Close(fd)
 	_, _, err = OpenDataPath(fifo)
-	wantError(t, err, errs.ValueError, "unsupported payload")
+	wantError(t, err, errs.Invalid, "unsupported payload")
 	_, _, err = OpenDataPath(filepath.Join(dir, "absent"))
-	wantError(t, err, errs.FileNotFoundError, "")
+	wantError(t, err, errs.NotFound, "")
 	_, _, err = OpenDataPath(filepath.Join(file, "x"))
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 	_, _, err = OpenDataPath(filepath.Join(dir, "absent", "x"))
-	wantError(t, err, errs.FileNotFoundError, "")
+	wantError(t, err, errs.NotFound, "")
 	if err := ValidateDataParent(filepath.Join(dir, "absent", "x", "y"), true); err != nil {
 		t.Fatalf("allow_missing: %v", err)
 	}
@@ -207,9 +207,9 @@ func TestOpenDataParentSuffixMatchAndOnCreateFailure(t *testing.T) {
 	target = filepath.Join(base, "c", "leaf")
 	_, _, err = OpenDataParent(target, OpenDataParentOptions{
 		CreateMetadata: []AncestorMetadata{{Path: "c", UID: uid, GID: gid, Mode: 0o700}},
-		OnCreate:       func(string, FileIdentity) error { return errs.Runtime("claim failed") },
+		OnCreate:       func(string, FileIdentity) error { return errs.Failedf("claim failed") },
 	})
-	wantError(t, err, errs.RuntimeError, "claim failed")
+	wantError(t, err, errs.Failed, "claim failed")
 	if _, err := os.Lstat(filepath.Join(base, "c")); err != nil {
 		t.Errorf("the created ancestor stays: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestRemoveRefusesCrossDeviceDirectory(t *testing.T) {
 		t.Skip("/proc is not a separate device here")
 	}
 	err = removeEntryAt(rootFD, "proc", uint64(rootSt.Dev))
-	wantError(t, err, errs.ValueError, "cross-device")
+	wantError(t, err, errs.Invalid, "cross-device")
 }
 
 func TestDataObjectStateDetectsChangesAndRewinds(t *testing.T) {
@@ -339,7 +339,7 @@ func TestEnsureDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := EnsureControlDirectory(filepath.Join(link, "x"))
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 
 	workspace := filepath.Join(root, "work")
 	if got, err := EnsurePrivateDirectory(workspace, false); err != nil || got != workspace {
@@ -369,15 +369,15 @@ func TestEnsureDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = EnsurePrivateDirectory(linked, false)
-	wantError(t, err, errs.ValueError, "symbolic link")
+	wantError(t, err, errs.Invalid, "symbolic link")
 	file := filepath.Join(root, "file-work")
 	writeFile(t, file, "", 0o600)
 	_, err = EnsurePrivateDirectory(file, false)
 	// Control root validation rejects the file before mkdir is attempted.
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 
 	_, err = ValidateControlRoot(filepath.Join(root, "absent"), false)
-	wantError(t, err, errs.ValueError, "does not exist")
+	wantError(t, err, errs.Invalid, "does not exist")
 }
 
 func currentUmask() uint32 {
@@ -403,9 +403,9 @@ func TestAtomicCopyFile(t *testing.T) {
 		t.Fatalf("content %q", content)
 	}
 	_, err = AtomicCopyFile(source, target, AtomicCopyOptions{RequireAbsent: true})
-	wantError(t, err, errs.FileExistsError, "")
+	wantError(t, err, errs.Exists, "")
 	_, err = AtomicCopyFile(root, target, AtomicCopyOptions{})
-	wantError(t, err, errs.ValueError, "not a regular file")
+	wantError(t, err, errs.Invalid, "not a regular file")
 	if leftovers, _ := filepath.Glob(filepath.Join(root, ".*.tmp")); len(leftovers) != 0 {
 		t.Fatalf("temporary files left: %q", leftovers)
 	}
@@ -486,7 +486,7 @@ func TestValidateSourceTreeChecks(t *testing.T) {
 	patchGeteuid(t, 0)
 	fake.Push(runner.Result{ReturnCode: 1}, nil)
 	err = ValidateSourceTree(fd, dir+"/", "btrfs")
-	wantError(t, err, errs.RuntimeError, "cannot inspect Btrfs")
+	wantError(t, err, errs.Failed, "cannot inspect Btrfs")
 	fake.Push(runner.Result{ReturnCode: 0, Stdout: " \n"}, nil)
 	if err := ValidateSourceTree(fd, dir, "btrfs"); err != nil {
 		t.Fatal(err)
@@ -503,7 +503,7 @@ func TestDockerMountUsersEdgeCases(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{ReturnCode: 1}, nil)
 	_, err := DockerMountUsers([]string{"/srv"}, nil, DockerMountUsersOptions{IncludeStopped: true})
-	wantError(t, err, errs.RuntimeError, "cannot enumerate")
+	wantError(t, err, errs.Failed, "cannot enumerate")
 	if fake.Calls[0].Argv[2] != "-aq" {
 		t.Errorf("argv %q", fake.Calls[0].Argv)
 	}
@@ -514,12 +514,12 @@ func TestDockerMountUsersEdgeCases(t *testing.T) {
 	fake.Push(runner.Result{Stdout: "a b\n"}, nil)
 	fake.Push(runner.Result{ReturnCode: 1}, nil)
 	_, err = DockerMountUsers([]string{"/srv"}, nil, DockerMountUsersOptions{})
-	wantError(t, err, errs.RuntimeError, "cannot inspect Docker")
+	wantError(t, err, errs.Failed, "cannot inspect Docker")
 	// Targets are checked only after the docker calls.
 	fake.Push(runner.Result{Stdout: "a\n"}, nil)
 	fake.Push(runner.Result{Stdout: "[]"}, nil)
 	_, err = DockerMountUsers([]string{"relative"}, nil, DockerMountUsersOptions{})
-	wantError(t, err, errs.ValueError, "must be absolute")
+	wantError(t, err, errs.Invalid, "must be absolute")
 	// Read-only mounts count with IncludeReadOnly; Name is the
 	// fallback for a missing Id.
 	fake.Push(runner.Result{Stdout: "a\n"}, nil)
@@ -606,7 +606,7 @@ func TestControlFileSuggestions(t *testing.T) {
 	patchComponents(t)
 	patchGeteuid(t, 0)
 	_, err := ValidateControlFile(path)
-	wantError(t, err, errs.RemediableValidationErrorKind, "not owned by root")
+	wantError(t, err, errs.RemediableInvalid, "not owned by root")
 	if got := remediable(t, err).SuggestedCommand; strings.Join(got, " ") != "sudo chown root -- "+path {
 		t.Errorf("command %q", got)
 	}
@@ -620,12 +620,12 @@ func TestExportedMountChecksReadMountinfo(t *testing.T) {
 	if got, err := ContainingMount("/srv/n/x"); err != nil || got.FilesystemType != "btrfs" {
 		t.Fatalf("ContainingMount: %+v, %v", got, err)
 	}
-	wantError(t, ValidateDataMountBoundary("/srv"), errs.ValueError, "nested mount")
+	wantError(t, ValidateDataMountBoundary("/srv"), errs.Invalid, "nested mount")
 	if err := ValidateDataMountBoundary("/srv/n"); err != nil {
 		t.Fatal(err)
 	}
 	_, err := validateMountBoundary("/srv", nil)
-	wantError(t, err, errs.ValueError, "nested mount")
+	wantError(t, err, errs.Invalid, "nested mount")
 }
 
 func TestJSONKeepsIntegersThroughLoadModifySave(t *testing.T) {
@@ -649,6 +649,6 @@ func TestJSONKeepsIntegersThroughLoadModifySave(t *testing.T) {
 	if !strings.HasSuffix(string(written), "}\n") || stat(t, path).Mode&0o7777 != 0o600 {
 		t.Errorf("format or mode: %q", written)
 	}
-	wantError(t, ReadJSON([]byte(`{} {}`), &state), errs.JSONDecodeError, "")
-	wantError(t, ReadJSON([]byte(`{`), &state), errs.ValueError, "")
+	wantError(t, ReadJSON([]byte(`{} {}`), &state), errs.InvalidJSON, "")
+	wantError(t, ReadJSON([]byte(`{`), &state), errs.Invalid, "")
 }

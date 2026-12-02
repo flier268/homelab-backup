@@ -23,7 +23,7 @@ func TestInterruptCancelsTheRequest(t *testing.T) {
 		errs.Interrupt()
 	}()
 	start := time.Now()
-	if err := post(server.URL, []byte("x")); !errs.Is(err, errs.KeyboardInterrupt) || time.Since(start) > 5*time.Second {
+	if err := post(server.URL, []byte("x")); !errs.Is(err, errs.UserInterrupt) || time.Since(start) > 5*time.Second {
 		t.Fatal(err)
 	}
 }

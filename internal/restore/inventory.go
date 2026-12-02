@@ -20,29 +20,29 @@ type Inventory = inventory.RestoreInventoryModel
 func LoadRestoreInventory(root, expectedService string) (*Inventory, error) {
 	path := joinPath(root, "_meta", "inventory.json")
 	payload, err := security.ReadControlText(path, security.ControlFileOptions{AllowUnprotected: true})
-	if errs.Is(err, errs.FileNotFoundError) {
-		return nil, errs.Errorf(errs.RuntimeError, "restore inventory is missing: %s: %w", path, err)
+	if errs.Is(err, errs.NotFound) {
+		return nil, errs.Errorf(errs.Failed, "restore inventory is missing: %s: %w", path, err)
 	}
 	if err != nil {
-		return nil, errs.Errorf(errs.RuntimeError, "cannot read restore inventory %s: %w", path, err)
+		return nil, errs.Errorf(errs.Failed, "cannot read restore inventory %s: %w", path, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader([]byte(payload)))
 	dec.UseNumber()
 	var data any
 	if err := dec.Decode(&data); err != nil {
-		return nil, errs.Errorf(errs.RuntimeError, "cannot read restore inventory %s: %w", path, err)
+		return nil, errs.Errorf(errs.Failed, "cannot read restore inventory %s: %w", path, err)
 	}
 	object, ok := data.(map[string]any)
 	if !ok {
-		return nil, errs.Runtime("restore inventory must be a JSON object: %s", path)
+		return nil, errs.Failedf("restore inventory must be a JSON object: %s", path)
 	}
 	if expectedService != "" && object["service"] != expectedService {
-		return nil, errs.Runtime("restore inventory belongs to service %s, expected %s",
+		return nil, errs.Failedf("restore inventory belongs to service %s, expected %s",
 			reprAny(object["service"]), errs.Quote(expectedService))
 	}
 	model, err := inventory.Parse([]byte(payload))
 	if err != nil {
-		return nil, errs.Errorf(errs.RuntimeError, "cannot read restore inventory %s: restore inventory is invalid: %w", path, err)
+		return nil, errs.Errorf(errs.Failed, "cannot read restore inventory %s: restore inventory is invalid: %w", path, err)
 	}
 	return model, nil
 }
@@ -64,16 +64,16 @@ func reprAny(v any) string {
 // snapshots).
 func RestoreInventoryServiceDirectory(inv *Inventory, service string) (string, error) {
 	if !manifest.ValidServiceName(service) {
-		return "", errs.Value("invalid service ID: %s", errs.Quote(service))
+		return "", errs.Invalidf("invalid service ID: %s", errs.Quote(service))
 	}
 	if inv == nil {
-		return "", errs.Runtime("restore inventory must be a JSON object")
+		return "", errs.Failedf("restore inventory must be a JSON object")
 	}
 	if inv.Version != 1 {
-		return "", errs.Runtime("restore inventory version must be 1")
+		return "", errs.Failedf("restore inventory version must be 1")
 	}
 	if inv.Service != service {
-		return "", errs.Runtime("restore inventory belongs to service %s, expected %s",
+		return "", errs.Failedf("restore inventory belongs to service %s, expected %s",
 			errs.Quote(inv.Service), errs.Quote(service))
 	}
 	var value any = service
@@ -126,45 +126,45 @@ func ValidateRestoreInventory(m types.ServiceManifest, inv *Inventory) (*Invento
 	inventoryPaths := inv.PathsByID()
 	inventoryVolumes := inv.VolumesByID()
 	if !sameKeys(declaredPaths, inventoryPaths) {
-		return nil, errs.Runtime("restore inventory path source IDs do not match manifest")
+		return nil, errs.Failedf("restore inventory path source IDs do not match manifest")
 	}
 	if !sameKeys(declaredVolumes, inventoryVolumes) {
-		return nil, errs.Runtime("restore inventory volume source IDs do not match manifest")
+		return nil, errs.Failedf("restore inventory volume source IDs do not match manifest")
 	}
 	for _, source := range sources(m, "paths") {
 		id := str(source["id"])
 		entry := inventoryPaths[id]
 		if entry.Path != source["path"] {
-			return nil, errs.Runtime("restore inventory path differs for source %s", errs.Quote(id))
+			return nil, errs.Failedf("restore inventory path differs for source %s", errs.Quote(id))
 		}
 		if required(source) && !entry.Present {
-			return nil, errs.Runtime("required path is marked absent: %s", errs.Quote(id))
+			return nil, errs.Failedf("required path is marked absent: %s", errs.Quote(id))
 		}
 	}
 	if !manifest.RequiresDocker(m) {
 		if len(inv.Volumes) > 0 {
-			return nil, errs.Runtime("files restore inventory must not contain volumes")
+			return nil, errs.Failedf("files restore inventory must not contain volumes")
 		}
 		if inv.Compose != nil {
-			return nil, errs.Runtime("files restore inventory must not contain Compose identity")
+			return nil, errs.Failedf("files restore inventory must not contain Compose identity")
 		}
 		if inv.Consistency == nil || inv.Consistency.Mode != "files" {
-			return nil, errs.Runtime("files restore inventory consistency mode is invalid")
+			return nil, errs.Failedf("files restore inventory consistency mode is invalid")
 		}
 		return inv, nil
 	}
 	if inv.Compose == nil {
-		return nil, errs.Runtime("restore inventory has no Compose identity")
+		return nil, errs.Failedf("restore inventory has no Compose identity")
 	}
 	byIdentityID := inv.ComposeVolumesByID()
 	if !sameKeys(byIdentityID, declaredVolumes) {
-		return nil, errs.Runtime("restore inventory Compose volume mapping differs from sources")
+		return nil, errs.Failedf("restore inventory Compose volume mapping differs from sources")
 	}
 	for _, source := range sources(m, "volumes") {
 		id := str(source["id"])
 		entry := inventoryVolumes[id]
 		if required(source) && !entry.Present {
-			return nil, errs.Runtime("required volume is marked absent: %s", errs.Quote(id))
+			return nil, errs.Failedf("required volume is marked absent: %s", errs.Quote(id))
 		}
 		actualName, err := manifest.ValidateDockerVolumeName(entry.ActualName, "inventory volume "+errs.Quote(id)+" actual_name")
 		if err != nil {
@@ -178,25 +178,25 @@ func ValidateRestoreInventory(m types.ServiceManifest, inv *Inventory) (*Invento
 			}
 		}
 		if fields != 1 {
-			return nil, errs.Runtime("restore inventory volume declaration differs: %s", errs.Quote(id))
+			return nil, errs.Failedf("restore inventory volume declaration differs: %s", errs.Quote(id))
 		}
 		if truthy(name) && actualName != name {
-			return nil, errs.Runtime("restore inventory volume target differs: %s", errs.Quote(id))
+			return nil, errs.Failedf("restore inventory volume target differs: %s", errs.Quote(id))
 		}
 		identity := byIdentityID[id]
 		if identity.ActualName != actualName || optional(identity.LogicalName) != composeVolume {
-			return nil, errs.Runtime("restore inventory volume identity differs: %s", errs.Quote(id))
+			return nil, errs.Failedf("restore inventory volume identity differs: %s", errs.Quote(id))
 		}
 		if truthy(source["name"]) {
 			if actualName != source["name"] {
-				return nil, errs.Runtime("restore inventory volume target differs: %s", errs.Quote(id))
+				return nil, errs.Failedf("restore inventory volume target differs: %s", errs.Quote(id))
 			}
 		} else if name != nil || composeVolume != source["compose_volume"] {
-			return nil, errs.Runtime("restore inventory volume declaration differs: %s", errs.Quote(id))
+			return nil, errs.Failedf("restore inventory volume declaration differs: %s", errs.Quote(id))
 		}
 	}
 	if !slices.Equal(inv.Compose.ComposeFiles, composeFileNames(m)) {
-		return nil, errs.Runtime("restore inventory Compose file list differs from manifest")
+		return nil, errs.Failedf("restore inventory Compose file list differs from manifest")
 	}
 	return inv, nil
 }
@@ -218,7 +218,7 @@ func RestoredPathDetails(m types.ServiceManifest, root string, source map[string
 	target = manifest.SourcePath(m, source)
 	entry := pathEntry(inv, id)
 	if entry == nil {
-		return "", "", "", errs.Runtime("restore inventory has no path source %s", errs.Quote(id))
+		return "", "", "", errs.Failedf("restore inventory has no path source %s", errs.Quote(id))
 	}
 	switch {
 	case !entry.Present:
@@ -233,7 +233,7 @@ func RestoredPathDetails(m types.ServiceManifest, root string, source map[string
 		if entry.Type != "" {
 			typ = errs.Quote(entry.Type)
 		}
-		return "", "", "", errs.Runtime("restore inventory has invalid type for path source %s: %s", errs.Quote(id), typ)
+		return "", "", "", errs.Failedf("restore inventory has invalid type for path source %s: %s", errs.Quote(id), typ)
 	}
 	return "directory", staged, target, nil
 }
@@ -259,21 +259,21 @@ func ValidateRestoreSources(m types.ServiceManifest, root string, inv *Inventory
 			exists = isSymlink(restored)
 		}
 		if !exists {
-			return errs.Runtime("restored %s artifact is missing: %s", kind, restored)
+			return errs.Failedf("restored %s artifact is missing: %s", kind, restored)
 		}
 	}
 	volumes := inv.VolumesByID()
 	for _, source := range sources(m, "volumes") {
 		entry := volumes[str(source["id"])]
 		if entry == nil {
-			return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
+			return errs.Errorf(errs.MissingKey, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		if !entry.Present {
 			continue
 		}
 		restored := joinPath(root, "volumes", str(source["id"]))
 		if !isRealDir(restored) {
-			return errs.Runtime("restored volume artifact is missing or not a real directory: %s", restored)
+			return errs.Failedf("restored volume artifact is missing or not a real directory: %s", restored)
 		}
 	}
 	return nil
@@ -306,13 +306,13 @@ func ValidateRestorePathSeparation(m types.ServiceManifest, root string, inv *In
 		if overlap, err := security.PathsOverlap(root, target); err != nil {
 			return err
 		} else if overlap {
-			return errs.Value("restore directory %s overlaps live path target %s", root, target)
+			return errs.Invalidf("restore directory %s overlaps live path target %s", root, target)
 		}
 		for _, artifact := range staged {
 			if overlap, err := security.PathsOverlap(artifact, target); err != nil {
 				return err
 			} else if overlap {
-				return errs.Value("restored source %s overlaps live path target %s", artifact, target)
+				return errs.Invalidf("restored source %s overlaps live path target %s", artifact, target)
 			}
 		}
 	}

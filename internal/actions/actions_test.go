@@ -137,7 +137,7 @@ func TestFailureActionsReceiveSanitizedFailureEnvironment(t *testing.T) {
 	m["actions"].(map[string]any)["on_failure"] = []any{
 		map[string]any{"name": "notify", "command": []any{"notify"}, "run_as": "root"},
 	}
-	failures, err := RunFailureActions(m, errs.Runtime("disk\x00 full"), "staging")
+	failures, err := RunFailureActions(m, errs.Failedf("disk\x00 full"), "staging")
 	if err != nil || len(failures) != 0 {
 		t.Fatal(failures, err)
 	}
@@ -167,7 +167,7 @@ func TestEmptyLegacyConsistencyHooksAreDeprecated(t *testing.T) {
 func TestOptionalFailureIsRecordedAndLaterActionsContinue(t *testing.T) {
 	calls := fakeRunAction(t, func(name string) error {
 		if name == "optional" {
-			return errs.Runtime("unavailable")
+			return errs.Failedf("unavailable")
 		}
 		return nil
 	})
@@ -393,7 +393,7 @@ func TestRootExecutableChecks(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	// Only a missing file means "not found"; other lstat errors surface.
-	if _, err := validateRootExecutable("/usr/bin/env/x"); !errs.Is(err, errs.NotADirectoryError) {
+	if _, err := validateRootExecutable("/usr/bin/env/x"); !errs.Is(err, errs.NotDir) {
 		t.Fatal(err)
 	}
 	// A file under a directory not owned by root is refused.
@@ -429,7 +429,7 @@ func TestRootExecutableChecks(t *testing.T) {
 			t.Fatal(command, got, err)
 		}
 	}
-	if _, err := ActionExecutable([]string{"env"}, "Bad User"); !errs.Is(err, errs.ValueError) {
+	if _, err := ActionExecutable([]string{"env"}, "Bad User"); !errs.Is(err, errs.Invalid) {
 		t.Fatal(err)
 	}
 }
@@ -454,7 +454,7 @@ func TestMissingExecutableIsReportedWithoutScript(t *testing.T) {
 	out, _ := captureOutput(t)
 	action := map[string]any{"name": "x", "command": []any{"no-such-tool-anywhere", "secret"}, "run_as": currentUser(t).Username}
 	err := runOneAction(action, legacyManifest(t), "backup", "before", nil)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "no-such-tool-anywhere") || strings.Contains(err.Error(), "secret") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "no-such-tool-anywhere") || strings.Contains(err.Error(), "secret") {
 		t.Fatal(err)
 	}
 	if out.Len() != 0 {
@@ -505,20 +505,20 @@ func boolInt(b bool) int {
 func TestOptionalActionDoesNotSwallowSystemExit(t *testing.T) {
 	fakeRunAction(t, func(string) error { return errs.Exit(3) })
 	_, err := RunBeforeActions(nestedManifest(t, map[string]any{"name": "x", "command": []any{"x"}, "required": false}))
-	if !errs.Is(err, errs.SystemExit) {
+	if !errs.Is(err, errs.ExitRequest) {
 		t.Fatal(err)
 	}
 }
 
 func TestFailureEnvironmentReasonAndSecondary(t *testing.T) {
 	m := types.ServiceManifest{"service": "demo"}
-	err := errs.AddNote(errs.AddNote(errs.Value("line one\r\nline two\n\nlast\n"), "a"), "b")
+	err := errs.AddNote(errs.AddNote(errs.Invalidf("line one\r\nline two\n\nlast\n"), "a"), "b")
 	env := FailureEnvironment(m, err, "restic")
 	if env["BACKUPCTL_FAILURE_REASON"] != "line one line two  last" || env["BACKUPCTL_FAILURE_SECONDARY"] != "a | b" ||
 		env["BACKUPCTL_FAILURE_TYPE"] != "ValueError" || env["BACKUPCTL_FAILURE_PHASE"] != "restic" {
 		t.Fatal(env)
 	}
-	long := FailureEnvironment(m, errs.Runtime("%s", strings.Repeat("é", 5000)), "x")
+	long := FailureEnvironment(m, errs.Failedf("%s", strings.Repeat("é", 5000)), "x")
 	if got := long["BACKUPCTL_FAILURE_REASON"]; got != strings.Repeat("é", 4096) {
 		t.Fatal(len(got))
 	}
@@ -668,8 +668,8 @@ func TestUnknownContainerStateIsNotFalse(t *testing.T) {
 		result runner.Result
 		err    error
 	}{
-		{err: errs.OSErrorFor(syscall.ENOENT, "docker")},
-		{err: errs.OSErrorFor(syscall.EACCES, "docker.sock")},
+		{err: errs.FromErrno(syscall.ENOENT, "docker")},
+		{err: errs.FromErrno(syscall.EACCES, "docker.sock")},
 		{err: &runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1,
 			Stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"}},
 		{err: &runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1, Stderr: "permission denied while trying to connect"}},
@@ -681,17 +681,17 @@ func TestUnknownContainerStateIsNotFalse(t *testing.T) {
 			t.Fatal(c)
 		}
 	}
-	// Errors that are neither CommandError nor OSError propagate.
+	// Errors that are neither CommandError nor OS propagate.
 	fake := runnertest.Install(t, &run)
-	fake.Push(runner.Result{}, errs.Value("boom"))
-	if _, _, err := containerRunning("db"); !errs.Is(err, errs.ValueError) {
+	fake.Push(runner.Result{}, errs.Invalidf("boom"))
+	if _, _, err := containerRunning("db"); !errs.Is(err, errs.Invalid) {
 		t.Fatal(err)
 	}
 }
 
 func TestUnknownStateRunsActionWithWarning(t *testing.T) {
 	for _, failure := range []error{
-		errs.OSErrorFor(syscall.ENOENT, "docker"),
+		errs.FromErrno(syscall.ENOENT, "docker"),
 		&runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1, Stderr: "daemon unreachable"},
 	} {
 		fake := runnertest.Install(t, &run)
@@ -711,8 +711,8 @@ func TestUnknownStateRunsActionWithWarning(t *testing.T) {
 
 func TestUnknownStateLetsRequiredActionFailureSurface(t *testing.T) {
 	fake := runnertest.Install(t, &run)
-	fake.Push(runner.Result{}, errs.New(errs.OSError, "docker"))
-	fakeRunAction(t, func(string) error { return errs.Runtime("dump failed") })
+	fake.Push(runner.Result{}, errs.New(errs.OS, "docker"))
+	fakeRunAction(t, func(string) error { return errs.Failedf("dump failed") })
 	captureOutput(t)
 	_, err := RunBeforeActions(nestedManifest(t,
 		map[string]any{"name": "dump", "command": []any{"dump"}, "skip_if_not_running": "db"}))

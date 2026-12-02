@@ -3,8 +3,8 @@
 // downloaded and verified, unpacked by a short strict extractor
 // (extract.go) and handed to the install.sh it contains (the entry point
 // every release archive provides, which releases up to 1.1.0 also run when
-// upgrading). UpgradeError is errs.NewKind("UpgradeError",
-// errs.RuntimeError).
+// upgrading). UpgradeFailed is errs.NewKind("UpgradeError",
+// errs.Failed).
 //
 // Allowed internal imports: errs, runner, shlex, stdio, version.
 package upgrade

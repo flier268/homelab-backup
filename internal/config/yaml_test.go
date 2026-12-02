@@ -63,8 +63,8 @@ func TestParseYAMLRejects(t *testing.T) {
 		"recursive alias":   "a: &x [*x]",
 		"merge of scalar":   "a:\n  <<: 5",
 	} {
-		if _, err := ParseYAML(in); !errs.Is(err, YAMLError) {
-			t.Errorf("%s: want YAMLError, got %v", name, err)
+		if _, err := ParseYAML(in); !errs.Is(err, YAMLFailed) {
+			t.Errorf("%s: want YAMLFailed, got %v", name, err)
 		}
 	}
 }
@@ -80,7 +80,7 @@ func TestLoadYAML(t *testing.T) {
 			t.Errorf("protected=%v: %#v, %v", protected, got, err)
 		}
 	}
-	if _, err := LoadYAML(path+".missing", false); !errs.Is(err, errs.FileNotFoundError) {
+	if _, err := LoadYAML(path+".missing", false); !errs.Is(err, errs.NotFound) {
 		t.Errorf("missing file: %v", err)
 	}
 	if err := os.Chmod(path, 0o660); err != nil {
@@ -88,5 +88,12 @@ func TestLoadYAML(t *testing.T) {
 	}
 	if _, err := LoadYAML(path, true); err == nil || !strings.Contains(err.Error(), "writable") {
 		t.Errorf("group-writable file accepted: %v", err)
+	}
+}
+
+// The external name is the BACKUPCTL_FAILURE_TYPE contract (see package errs).
+func TestYAMLFailedExternalName(t *testing.T) {
+	if got := YAMLFailed.Name(); got != "YAMLError" {
+		t.Fatalf("external name %q, want YAMLError", got)
 	}
 }

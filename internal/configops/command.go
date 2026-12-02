@@ -218,7 +218,7 @@ func statusOf(err error) (int, error) {
 	if err == nil {
 		return 0, nil
 	}
-	if errs.Is(err, errs.KeyboardInterrupt) {
+	if errs.Is(err, errs.UserInterrupt) {
 		return 0, err
 	}
 	if exit, ok := err.(*errs.ExitError); ok {

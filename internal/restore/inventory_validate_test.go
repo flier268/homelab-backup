@@ -34,7 +34,7 @@ func TestServiceRelativeDirectoryIsValidated(t *testing.T) {
 	}
 	for _, unsafe := range []any{nil, "/outside", "../outside", "Minecraft//Server", "Minecraft/two  spaces"} {
 		data["service_relative_directory"] = unsafe
-		if err := validateInventoryData(m, data); !errs.Is(err, errs.ValueError) {
+		if err := validateInventoryData(m, data); !errs.Is(err, errs.Invalid) {
 			t.Errorf("%v: got %v, want a ValueError", unsafe, err)
 		}
 	}

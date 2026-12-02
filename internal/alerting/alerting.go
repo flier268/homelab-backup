@@ -47,7 +47,7 @@ func NotificationURL(c types.GlobalConfig) string {
 	// Private: the URL is a secret, so the file must be mode 0600 or stricter.
 	text, err := security.ReadControlText(path, security.ControlFileOptions{Private: true})
 	if err != nil {
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			warn("notification URL file is missing: %s", path)
 		} else {
 			warn("notification URL file is unusable: %s: %v", path, err)

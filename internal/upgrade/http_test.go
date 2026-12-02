@@ -214,7 +214,7 @@ func TestHTTPTimeoutWhileReadingTheBody(t *testing.T) {
 	defer close(release)
 	_, err := httpUpgrade(t, server.URL)
 	assertUpgradeError(t, err, `^upgrade failed: `)
-	if !errs.Is(err, UpgradeError) {
+	if !errs.Is(err, UpgradeFailed) {
 		t.Fatal(err)
 	}
 }

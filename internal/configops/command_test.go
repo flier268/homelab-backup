@@ -534,7 +534,7 @@ func TestInterruptRemovesThePlaintextWorkspace(t *testing.T) {
 	fakeAge(t, "exit 0\n")
 	errs.Interrupt()
 	err := Restore([]string{"--yes", archive})
-	if !errs.Is(err, errs.KeyboardInterrupt) {
+	if !errs.Is(err, errs.UserInterrupt) {
 		errs.TakeInterrupt()
 		t.Fatalf("restore = %v", err)
 	}

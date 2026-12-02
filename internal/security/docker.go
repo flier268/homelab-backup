@@ -53,7 +53,7 @@ func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOp
 		return nil, err
 	}
 	if listed.ReturnCode != 0 {
-		return nil, errs.Runtime("cannot enumerate Docker containers")
+		return nil, errs.Failedf("cannot enumerate Docker containers")
 	}
 	ids := strings.Fields(listed.Stdout)
 	if len(ids) == 0 {
@@ -64,7 +64,7 @@ func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOp
 		return nil, err
 	}
 	if inspected.ReturnCode != 0 {
-		return nil, errs.Runtime("cannot inspect Docker containers")
+		return nil, errs.Failedf("cannot inspect Docker containers")
 	}
 	targets := make([]posixPath, len(targetPaths))
 	for i, path := range targetPaths {

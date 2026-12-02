@@ -11,10 +11,10 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
-// CommandErrorKind is the failure kind of CommandError. It is a
-// RuntimeError kind, so errs.Is(err, errs.RuntimeError) matches command
+// CommandFailed is the failure kind of CommandError. It is a
+// Failed kind, so errs.Is(err, errs.Failed) matches command
 // failures.
-var CommandErrorKind = errs.NewKind("CommandError", errs.RuntimeError)
+var CommandFailed = errs.NewKind("CommandError", errs.Failed)
 
 // CommandError is a command that exited non-zero while its exit status was
 // being checked. Always handle it as a pointer; Reported is set by
@@ -33,14 +33,14 @@ func (e *CommandError) Error() string {
 }
 
 // Kind implements errs.Kinded.
-func (e *CommandError) Kind() *errs.Kind { return CommandErrorKind }
+func (e *CommandError) Kind() *errs.Kind { return CommandFailed }
 
 // AsCommandError returns the CommandError if err is one. It looks only at
 // the outermost error carrying a kind, not at a CommandError that is merely
-// the cause of, say, a RuntimeError.
+// the cause of, say, a Failed error.
 func AsCommandError(err error) (*CommandError, bool) {
 	var kinded errs.Kinded
-	if errs.Is(err, errs.KeyboardInterrupt) || !errors.As(err, &kinded) {
+	if errs.Is(err, errs.UserInterrupt) || !errors.As(err, &kinded) {
 		return nil, false
 	}
 	ce, ok := kinded.(*CommandError)
@@ -100,7 +100,7 @@ func splitLines(s string) []string {
 // If something is in flight, the cleanup failure is printed (a
 // CommandError as a full failure report) and attached as a note to
 // *primary, whose message and class stay unchanged. A cleanup failure that
-// is not an Exception (SystemExit) always replaces *primary.
+// is an exit request or an interrupt (not Recoverable) always replaces *primary.
 func RunCleanup(primary *error, context string, action func() error) {
 	// A SIGINT that arrived during Go-only work in the protected block
 	// becomes the error in flight instead of stopping the cleanup's first
@@ -112,7 +112,7 @@ func RunCleanup(primary *error, context string, action func() error) {
 	if cleanupErr == nil {
 		return
 	}
-	if *primary == nil || !errs.Is(cleanupErr, errs.Exception) {
+	if *primary == nil || !errs.Is(cleanupErr, errs.Recoverable) {
 		*primary = cleanupErr
 		return
 	}
@@ -172,7 +172,7 @@ func (s *FailureSummary) RecordException(operation string, err error, opts Recor
 // HasFailures reports whether anything was recorded.
 func (s *FailureSummary) HasFailures() bool { return len(s.Items) > 0 }
 
-// RaiseIfAny prints the summary under title and returns SystemExit(1) when
+// RaiseIfAny prints the summary under title and returns an exit request with status 1 when
 // there are failures; otherwise it returns nil.
 func (s *FailureSummary) RaiseIfAny(title string) error {
 	if len(s.Items) == 0 {

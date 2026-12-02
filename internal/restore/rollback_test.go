@@ -40,7 +40,7 @@ func failingRestorePath(t *testing.T, before func(opts pathRestoreOptions)) {
 		if before != nil {
 			before(opts)
 		}
-		return errs.Runtime("restore failed")
+		return errs.Failedf("restore failed")
 	})
 }
 
@@ -83,7 +83,7 @@ func TestFailedRebuildRollsBackCreatedPathAndVolume(t *testing.T) {
 	patch(t, &volumeOwnedByOperation, func(string, string) (bool, error) { return true, nil })
 	fake := runnertest.Install(t, &run)
 	err := ApplyOne(types.GlobalConfig{}, m, root, false)
-	if !errs.Is(err, errs.RuntimeError) {
+	if !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if lexists(target) {
@@ -116,7 +116,7 @@ func TestFailedRebuildRollsBackDirectlyCreatedComposeVolume(t *testing.T) {
 	})
 	patch(t, &volumeOwnedByOperation, func(string, string) (bool, error) { return true, nil })
 	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error {
-		return errs.Runtime("restore failed")
+		return errs.Failedf("restore failed")
 	})
 	fake := runnertest.Install(t, &run)
 	fake.Handler = func(argv []string, _ runner.Options) (runner.Result, error) {
@@ -125,7 +125,7 @@ func TestFailedRebuildRollsBackDirectlyCreatedComposeVolume(t *testing.T) {
 		}
 		return runner.Result{}, nil
 	}
-	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if !reflect.DeepEqual(events, []string{"create-volume", "remove-volume"}) {
@@ -147,10 +147,10 @@ func TestRebuildRollbackPreservesVolumeWhoseOwnershipChanged(t *testing.T) {
 	})
 	patch(t, &volumeOwnedByOperation, func(string, string) (bool, error) { return false, nil })
 	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error {
-		return errs.Runtime("restore failed")
+		return errs.Failedf("restore failed")
 	})
 	fake := runnertest.Install(t, &run)
-	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(fake.Calls) != 0 {
@@ -179,7 +179,7 @@ func TestRebuildRollbackPreservesConcurrentTargetContent(t *testing.T) {
 		publishTarget(t, opts, target)
 		writeFile(t, filepath.Join(target, "foreign"), "keep")
 	})
-	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if got := readText(t, filepath.Join(target, "foreign")); got != "keep" {
@@ -202,7 +202,7 @@ func TestRebuildRollbackRemovesPublishedUnmodifiedTarget(t *testing.T) {
 		writeFile(t, filepath.Join(target, "restored"), "snapshot")
 		publishTarget(t, opts, target)
 	})
-	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if lexists(target) {
@@ -230,7 +230,7 @@ func TestRebuildRollbackRemovesCreatedAncestorsOnlyWhenEmpty(t *testing.T) {
 				writeFile(t, filepath.Join(serviceDir, "foreign"), "keep")
 			}
 		})
-		if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
+		if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.Failed) {
 			t.Fatalf("foreign=%v: err = %v", foreign, err)
 		}
 		if foreign {
@@ -262,7 +262,7 @@ func TestRebuildRollbackRemovesPartialFileCreatedByThisRestore(t *testing.T) {
 		writeFile(t, target, "partial restore output")
 		publishTarget(t, opts, target)
 	})
-	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if lexists(target) {
@@ -275,14 +275,14 @@ func TestRollbackLedgerReportsCleanupFailuresAndContinues(t *testing.T) {
 	var order []string
 	ledger := rollbackLedger{}
 	ledger.add(&testClaim{"first", nil, &order})
-	ledger.add(&testClaim{"second", errs.Runtime("boom"), &order})
+	ledger.add(&testClaim{"second", errs.Failedf("boom"), &order})
 	ledger.add(&testClaim{"third", nil, &order})
-	primary := errs.Runtime("restore failed")
+	primary := errs.Failedf("restore failed")
 	ledger.rollback(&primary)
 	if !reflect.DeepEqual(order, []string{"third", "second", "first"}) {
 		t.Fatalf("order = %v", order)
 	}
-	if !errs.Is(primary, errs.RuntimeError) || primary.Error() != "restore failed" {
+	if !errs.Is(primary, errs.Failed) || primary.Error() != "restore failed" {
 		t.Fatalf("primary replaced: %v", primary)
 	}
 	if !contains(errOut.String(), "remove rebuild target second cleanup also failed") {

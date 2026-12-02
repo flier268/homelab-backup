@@ -19,7 +19,7 @@
 //   - Captured text gets universal-newline translation ("\r\n" and "\r"
 //     become "\n").
 //   - A child killed by signal N has ReturnCode -N.
-//   - If the program cannot be started, the error is an OSError-kind error
+//   - If the program cannot be started, the error is an OS-kind error
 //     ("[Errno 2] No such file or directory: 'restic'"), not a
 //     CommandError. The "+" line has already been printed.
 //   - Env nil inherits the environment; a non-nil map is the complete

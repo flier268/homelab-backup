@@ -26,7 +26,7 @@ func TestRunPendingInterruptStartsNothingAndIsDeliveredOnce(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	errs.Interrupt()
 	_, err := Run([]string{"touch", marker}, Options{})
-	if !errs.Is(err, errs.KeyboardInterrupt) || errs.Is(err, errs.Exception) {
+	if !errs.Is(err, errs.UserInterrupt) || errs.Is(err, errs.Recoverable) {
 		t.Fatalf("got %v", err)
 	}
 	if _, statErr := os.Stat(marker); statErr == nil || out.Len() != 0 {
@@ -64,7 +64,7 @@ func TestRunInterruptDuringChildKillsItAndReturnsKeyboardInterrupt(t *testing.T)
 		}()
 		start := time.Now()
 		_, err := Run([]string{"sh", "-c", "echo $$ > " + pidFile + "; exec sleep 30"}, opts)
-		if !errs.Is(err, errs.KeyboardInterrupt) {
+		if !errs.Is(err, errs.UserInterrupt) {
 			t.Fatalf("%+v: got %v", opts, err)
 		}
 		if elapsed := time.Since(start); elapsed > 10*time.Second {
@@ -83,7 +83,7 @@ func TestRunInterruptDuringChildKillsItAndReturnsKeyboardInterrupt(t *testing.T)
 }
 
 // The terminal signals the child too; it dies from SIGINT, and the error is
-// still the KeyboardInterrupt, even when the signal is recorded a little
+// still the UserInterrupt, even when the signal is recorded a little
 // after the child's exit and even with NoCheck.
 func TestRunChildKilledBySigintIsKeyboardInterrupt(t *testing.T) {
 	resetInterrupt(t)
@@ -96,7 +96,7 @@ func TestRunChildKilledBySigintIsKeyboardInterrupt(t *testing.T) {
 		errs.Interrupt()
 	}()
 	_, err := Run([]string{"sh", "-c", "kill -INT $$"}, Options{NoCheck: true})
-	if !errs.Is(err, errs.KeyboardInterrupt) {
+	if !errs.Is(err, errs.UserInterrupt) {
 		t.Fatalf("got %v", err)
 	}
 	if _, ok := AsCommandError(err); ok {
@@ -114,7 +114,7 @@ func TestRunFailureWithoutInterruptIsCommandError(t *testing.T) {
 	}
 }
 
-// RunCleanup catches only Exception: a second Ctrl-C during a cleanup
+// RunCleanup catches only Recoverable: a second Ctrl-C during a cleanup
 // command replaces the error in flight.
 func TestRunCleanupLetsASecondInterruptThrough(t *testing.T) {
 	resetInterrupt(t)
@@ -135,7 +135,7 @@ func TestRunCleanupLetsASecondInterruptThrough(t *testing.T) {
 		_, err := Run([]string{"sh", "-c", "touch " + started + "; exec sleep 30"}, Options{})
 		return err
 	})
-	if !errs.Is(err, errs.KeyboardInterrupt) || len(errs.Notes(err)) != 0 || errs.InterruptPending() {
+	if !errs.Is(err, errs.UserInterrupt) || len(errs.Notes(err)) != 0 || errs.InterruptPending() {
 		t.Fatalf("got %v notes %v", err, errs.Notes(err))
 	}
 }
@@ -152,7 +152,7 @@ func TestRunCleanupRunsAfterAnUndeliveredInterrupt(t *testing.T) {
 		_, err := Run([]string{"touch", marker}, Options{})
 		return err
 	})
-	if _, statErr := os.Stat(marker); statErr != nil || !errs.Is(err, errs.KeyboardInterrupt) {
+	if _, statErr := os.Stat(marker); statErr != nil || !errs.Is(err, errs.UserInterrupt) {
 		t.Fatalf("restart ran: %v; err %v", statErr == nil, err)
 	}
 }

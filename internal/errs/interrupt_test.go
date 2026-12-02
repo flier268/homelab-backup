@@ -19,14 +19,14 @@ func TestInterruptIsDeliveredOnce(t *testing.T) {
 		t.Fatal("nothing should be pending")
 	}
 	Interrupt()
-	Interrupt() // two signals before a delivery are one KeyboardInterrupt
+	Interrupt() // two signals before a delivery are one UserInterrupt
 	select {
 	case <-Interrupted():
 	default:
 		t.Fatal("wake channel not closed")
 	}
 	err := TakeInterrupt()
-	if KindOf(err) != KeyboardInterrupt || Is(err, Exception) || !Is(err, BaseException) {
+	if KindOf(err) != UserInterrupt || Is(err, Recoverable) || !Is(err, Any) {
 		t.Fatalf("got %v (%v)", err, KindOf(err))
 	}
 	if TakeInterrupt() != nil {
@@ -45,16 +45,16 @@ func TestWrappedInterruptKeepsItsKind(t *testing.T) {
 	Interrupt()
 	ki := TakeInterrupt()
 	for _, err := range []error{
-		Errorf(RuntimeError, "upgrade failed: %w", ki),
+		Errorf(Failed, "upgrade failed: %w", ki),
 		fmt.Errorf("context: %w", ki),
-		errors.Join(Value("x"), ki),
+		errors.Join(Invalidf("x"), ki),
 		AddNote(ki, "note"),
 	} {
-		if KindOf(err) != KeyboardInterrupt || Is(err, Exception) || Is(err, RuntimeError) {
+		if KindOf(err) != UserInterrupt || Is(err, Recoverable) || Is(err, Failed) {
 			t.Fatalf("%v: kind %v", err, KindOf(err))
 		}
 	}
-	if KindOf(New(KeyboardInterrupt, "")) != KeyboardInterrupt {
+	if KindOf(New(UserInterrupt, "")) != UserInterrupt {
 		t.Fatal("plain KeyboardInterrupt")
 	}
 }
@@ -69,7 +69,7 @@ func TestAwaitAndSleepReturnOnInterrupt(t *testing.T) {
 		Interrupt()
 	}()
 	start := time.Now()
-	if err := Sleep(time.Minute); !Is(err, KeyboardInterrupt) || time.Since(start) > 10*time.Second {
+	if err := Sleep(time.Minute); !Is(err, UserInterrupt) || time.Since(start) > 10*time.Second {
 		t.Fatal(err)
 	}
 	ch := make(chan int, 1)
@@ -81,11 +81,11 @@ func TestAwaitAndSleepReturnOnInterrupt(t *testing.T) {
 
 func TestKeepPendingRecordsTheInterruptAgain(t *testing.T) {
 	resetInterrupt(t)
-	if KeepPending(Runtime("x")) || KeepPending(nil) || InterruptPending() {
+	if KeepPending(Failedf("x")) || KeepPending(nil) || InterruptPending() {
 		t.Fatal("not an interrupt")
 	}
 	Interrupt()
-	if !KeepPending(TakeInterrupt()) || !Is(TakeInterrupt(), KeyboardInterrupt) {
+	if !KeepPending(TakeInterrupt()) || !Is(TakeInterrupt(), UserInterrupt) {
 		t.Fatal("interrupt lost")
 	}
 }

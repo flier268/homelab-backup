@@ -6,7 +6,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// upgrade() wraps only OSError and TarError; Ctrl-C passes through
+// upgrade() wraps only OS and TarError; Ctrl-C passes through
 // unchanged, so cli.main exits 130 and not 1.
 func TestInterruptIsNotAnUpgradeError(t *testing.T) {
 	errs.Interrupt()

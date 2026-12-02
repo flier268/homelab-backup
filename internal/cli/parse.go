@@ -183,7 +183,7 @@ func commandNames() []string {
 // caller exits 0.
 var errHelp = errs.Exit(0)
 
-// usageError prints a usage error and returns SystemExit(2).
+// usageError prints a usage error and returns an exit request with status 2.
 func usageError(usage, prog, format string, a ...any) error {
 	fmt.Fprintf(stdio.Err, "%s%s: error: %s\n", usage, prog, fmt.Sprintf(format, a...))
 	return errs.Exit(2)
@@ -273,7 +273,7 @@ func (c *command) printHelp(w io.Writer) {
 }
 
 // parse parses the command line. Usage errors print their message and
-// return SystemExit(2); --help and --version print to stdout and return
+// return an exit request with status 2; --help and --version print to stdout and return
 // errHelp.
 func parse(argv []string) (*args, error) {
 	usage := mainUsage()

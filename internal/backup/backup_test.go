@@ -204,9 +204,9 @@ func TestAllowLowSpaceReachesStagingAndTheFinalSpaceCheck(t *testing.T) {
 
 func TestBackupCleanupFailureIsPostcommitAndPreservesFirstError(t *testing.T) {
 	f := newWorkflow(t)
-	cleanupFailure := errs.New(errs.OSError, "staging filesystem unavailable")
-	actionFailure := errs.Runtime("notification failed")
-	stateFailure := errs.New(errs.OSError, "state filesystem unavailable")
+	cleanupFailure := errs.New(errs.OS, "staging filesystem unavailable")
+	actionFailure := errs.Failedf("notification failed")
+	stateFailure := errs.New(errs.OS, "state filesystem unavailable")
 	f.saveErrs[2] = stateFailure
 	patch(t, &removeStage, func(string) error { return cleanupFailure })
 	patch(t, &runSuccessActions, func(types.ServiceManifest) ([]actions.Failure, error) { return nil, actionFailure })
@@ -242,7 +242,7 @@ func TestSuccessWithoutPendingRetentionErrorAddsNone(t *testing.T) {
 func TestPrecommitFailurePreservesPendingRetentionError(t *testing.T) {
 	f := newWorkflow(t)
 	f.loaded["last_retention_error"] = "forget still pending"
-	failure := errs.Runtime("staging failed")
+	failure := errs.Failedf("staging failed")
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) { return "", failure })
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || f.last()["last_retention_error"] != "forget still pending" {
@@ -270,7 +270,7 @@ func TestFinalStateSaveFailureDoesNotPreserveCommittedStage(t *testing.T) {
 	marker := filepath.Join(f.stage, "snapshot-data")
 	must(t, os.MkdirAll(f.stage, 0o700))
 	must(t, os.WriteFile(marker, []byte("complete"), 0o600))
-	failure := errs.New(errs.OSError, "state filesystem unavailable")
+	failure := errs.New(errs.OS, "state filesystem unavailable")
 	f.saveErrs[2] = failure
 	captureOutput(t)
 	err := BackupOne(f.config, f.m, false)
@@ -295,7 +295,7 @@ func TestSourceRaceRecordsFailedStateInsteadOfRunning(t *testing.T) {
 		return "", err
 	})
 	err := BackupOne(f.config, f.m, false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if f.last()["last_result"] != "failed" || f.last()["last_error"] == nil || len(f.run.Calls) != 0 {
 		t.Fatal(f.last())
 	}
@@ -308,7 +308,7 @@ func TestFailedManifestRemovesPartialStageWithoutStartingResticBackup(t *testing
 	f := newWorkflow(t)
 	stagingRoot := f.config["staging_root"].(string)
 	stage := filepath.Join(stagingRoot, "demo")
-	failure := errs.Runtime("source staging failed")
+	failure := errs.Failedf("source staging failed")
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) {
 		must(t, os.MkdirAll(stage, 0o700))
 		must(t, os.WriteFile(filepath.Join(stage, "partial"), []byte("incomplete"), 0o600))
@@ -332,7 +332,7 @@ var removeStageReal = removeStage
 func TestPartialStageRemovalIsSkippedWithoutStagingRoot(t *testing.T) {
 	f := newWorkflow(t)
 	delete(f.config, "staging_root")
-	failure := errs.Runtime("staging failed")
+	failure := errs.Failedf("staging failed")
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) { return "", failure })
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || slices.Contains(f.events, "remove-stage") {
@@ -362,7 +362,7 @@ func TestResticFailureRecordsResticPhaseAndRemovesStage(t *testing.T) {
 
 func TestResticEnvironmentFailureIsResticPhase(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.Value("unsafe password file")
+	failure := errs.Invalidf("unsafe password file")
 	patch(t, &resticEnv, func(types.GlobalConfig) (map[string]string, error) { return nil, failure })
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || len(f.failures) != 1 || f.failures[0].phase != "restic" || len(f.run.Calls) != 0 {
@@ -372,7 +372,7 @@ func TestResticEnvironmentFailureIsResticPhase(t *testing.T) {
 
 func TestFinalSpaceCheckFailureIsStagingPhase(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.Runtime("insufficient backup staging space")
+	failure := errs.Failedf("insufficient backup staging space")
 	patch(t, &checkSpace, func(types.GlobalConfig, types.ServiceManifest, string, int64, bool) error { return failure })
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || f.failures[0].phase != "staging" || len(f.run.Calls) != 0 {
@@ -390,7 +390,7 @@ func TestSuccessActionRunsAfterResticCommit(t *testing.T) {
 
 func TestStagingFailurePassesReasonToFailureAction(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.Runtime("staging failed")
+	failure := errs.Failedf("staging failed")
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) { return "", failure })
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || len(f.failures) != 1 || f.failures[0].err != failure || f.failures[0].phase != "staging" {
@@ -400,7 +400,7 @@ func TestStagingFailurePassesReasonToFailureAction(t *testing.T) {
 
 func TestSuccessActionFailureTriggersFailureActionButStateIsSuccess(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.Runtime("notification failed")
+	failure := errs.Failedf("notification failed")
 	patch(t, &runSuccessActions, func(types.ServiceManifest) ([]actions.Failure, error) { return nil, failure })
 	captureOutput(t)
 	err := BackupOne(f.config, f.m, false)
@@ -412,12 +412,12 @@ func TestSuccessActionFailureTriggersFailureActionButStateIsSuccess(t *testing.T
 
 func TestFailureActionFailureIsANoteOnTheStagingError(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.Runtime("staging failed")
+	failure := errs.Failedf("staging failed")
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) { return "", failure })
 	patch(t, &runFailureActions, func(types.ServiceManifest, error, string) ([]actions.Failure, error) {
-		return nil, errs.Runtime("notify failed")
+		return nil, errs.Failedf("notify failed")
 	})
-	f.saveErrs[2] = errs.New(errs.OSError, "disk gone")
+	f.saveErrs[2] = errs.New(errs.OS, "disk gone")
 	_, stderr := captureOutput(t)
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || len(errs.Notes(err)) != 2 || strings.Count(stderr.String(), "ERROR: ") != 2 {
@@ -427,7 +427,7 @@ func TestFailureActionFailureIsANoteOnTheStagingError(t *testing.T) {
 
 func TestRunningStateSaveFailureRunsStateFailureActions(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.New(errs.OSError, "read-only state")
+	failure := errs.New(errs.OS, "read-only state")
 	f.saveErrs[1] = failure
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || len(f.failures) != 1 || f.failures[0].phase != "state" || len(f.events) != 1 {
@@ -439,7 +439,7 @@ func TestRunningStateSaveFailureRunsStateFailureActions(t *testing.T) {
 // the backup before anything runs, without on_failure actions.
 func TestUnreadableStateRunsNothing(t *testing.T) {
 	f := newWorkflow(t)
-	failure := errs.Value("bad state")
+	failure := errs.Invalidf("bad state")
 	patch(t, &loadState, func(types.GlobalConfig, string) (types.BackupState, error) { return nil, failure })
 	err := BackupOne(f.config, f.m, false)
 	if !errors.Is(err, failure) || len(f.events) != 0 || len(f.saved) != 0 {
@@ -451,7 +451,7 @@ func TestInvalidManifestIsRejectedBeforeState(t *testing.T) {
 	f := newWorkflow(t)
 	f.m["consistency"] = map[string]any{"mode": "invalid"}
 	err := BackupOne(f.config, f.m, false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if len(f.saved) != 0 || len(f.events) != 0 {
 		t.Fatal(f.saved, f.events)
 	}
@@ -471,7 +471,7 @@ func TestNonExceptionErrorIsNotRecorded(t *testing.T) {
 	f := newWorkflow(t)
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) { return "", errs.Exit(3) })
 	err := BackupOne(f.config, f.m, false)
-	wantKind(t, err, errs.SystemExit)
+	wantKind(t, err, errs.ExitRequest)
 	if len(f.saved) != 1 || len(f.failures) != 0 {
 		t.Fatal(f.saved, f.failures)
 	}
@@ -590,10 +590,10 @@ func newCommand(t *testing.T) *commandFixture {
 
 func TestUnknownServiceDoesNotSkipLaterExplicitService(t *testing.T) {
 	f := newCommand(t)
-	f.manifest["missing"] = errs.Value("unknown service")
+	f.manifest["missing"] = errs.Invalidf("unknown service")
 	_, stderr := captureOutput(t)
 	err := CmdBackup(f.config, BackupArgs{Services: []string{"missing", "two"}})
-	wantKind(t, err, errs.SystemExit)
+	wantKind(t, err, errs.ExitRequest)
 	if !slices.Equal(f.calls, []string{"two"}) {
 		t.Fatal(f.calls)
 	}
@@ -606,10 +606,10 @@ func TestUnknownServiceDoesNotSkipLaterExplicitService(t *testing.T) {
 
 func TestOneServiceFailureDoesNotSkipLaterServices(t *testing.T) {
 	f := newCommand(t)
-	f.fail["one"] = errs.Runtime("first failed")
+	f.fail["one"] = errs.Failedf("first failed")
 	_, stderr := captureOutput(t)
 	err := CmdBackup(f.config, BackupArgs{Services: []string{"one", "two", "one"}})
-	wantKind(t, err, errs.SystemExit)
+	wantKind(t, err, errs.ExitRequest)
 	if !slices.Equal(f.calls, []string{"one", "two"}) || !strings.Contains(stderr.String(), "  - one: first failed") {
 		t.Fatal(f.calls, stderr)
 	}
@@ -619,7 +619,7 @@ func TestCommandFailureGetsTheFullReport(t *testing.T) {
 	f := newCommand(t)
 	f.fail["one"] = &runner.CommandError{Cmd: []string{"restic", "backup"}, ReturnCode: 3}
 	_, stderr := captureOutput(t)
-	wantKind(t, CmdBackup(f.config, BackupArgs{Services: []string{"one"}}), errs.SystemExit)
+	wantKind(t, CmdBackup(f.config, BackupArgs{Services: []string{"one"}}), errs.ExitRequest)
 	if ce := f.fail["one"].(*runner.CommandError); !ce.Reported || !strings.Contains(stderr.String(), "  command: restic backup") {
 		t.Fatalf("%q", stderr)
 	}
@@ -656,9 +656,9 @@ func TestManualBackupUnlocksBeforeFirstService(t *testing.T) {
 
 func TestNoManifestsSkipsResticUnlock(t *testing.T) {
 	f := newCommand(t)
-	f.manifest["off"] = errs.Value("unknown or disabled service: off")
+	f.manifest["off"] = errs.Invalidf("unknown or disabled service: off")
 	captureOutput(t)
-	wantKind(t, CmdBackup(f.config, BackupArgs{Services: []string{"off"}}), errs.SystemExit)
+	wantKind(t, CmdBackup(f.config, BackupArgs{Services: []string{"off"}}), errs.ExitRequest)
 	if len(f.events) != 0 {
 		t.Fatal(f.events)
 	}
@@ -667,11 +667,11 @@ func TestNoManifestsSkipsResticUnlock(t *testing.T) {
 func TestInvalidManifestsAreSummarisedWhileOthersRun(t *testing.T) {
 	f := newCommand(t)
 	patch(t, &loadManifests, func(_ types.GlobalConfig, _ bool, onError func(string, error)) ([]types.ServiceManifest, error) {
-		onError("/srv/broken/backup.yaml", errs.Value("bad"))
+		onError("/srv/broken/backup.yaml", errs.Invalidf("bad"))
 		return []types.ServiceManifest{{"service": "alpha"}, {"service": "zeta"}}, nil
 	})
 	_, stderr := captureOutput(t)
-	wantKind(t, CmdBackup(f.config, BackupArgs{}), errs.SystemExit)
+	wantKind(t, CmdBackup(f.config, BackupArgs{}), errs.ExitRequest)
 	if !slices.Equal(f.calls, []string{"alpha", "zeta"}) || !strings.Contains(stderr.String(), "  - /srv/broken/backup.yaml: ") {
 		t.Fatal(f.calls, stderr)
 	}

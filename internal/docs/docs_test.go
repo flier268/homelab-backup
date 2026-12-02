@@ -69,9 +69,9 @@ func fakeOpener(t *testing.T, fail bool) *[]string {
 func assertDocsError(t *testing.T, err error, pattern string) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("no error, want DocsError matching %q", pattern)
+		t.Fatalf("no error, want DocsFailed matching %q", pattern)
 	}
-	if !errs.Is(err, DocsError) || !errs.Is(err, errs.RuntimeError) || errs.KindOf(err).Name() != "DocsError" {
+	if !errs.Is(err, DocsFailed) || !errs.Is(err, errs.Failed) || errs.KindOf(err).Name() != "DocsError" {
 		t.Fatalf("error %v is %s, want DocsError", err, errs.KindOf(err).Name())
 	}
 	if !regexp.MustCompile(pattern).MatchString(err.Error()) {
@@ -119,7 +119,7 @@ func TestDocsRejectsMissingGuide(t *testing.T) {
 	}
 	err := OpenDocs()
 	assertDocsError(t, err, "documentation is unavailable")
-	if !errs.Is(err, DocsError) || !strings.Contains(err.Error(), layout.guide) || !errors.Is(err, fs.ErrNotExist) {
+	if !errs.Is(err, DocsFailed) || !strings.Contains(err.Error(), layout.guide) || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("%q does not name %s", err, layout.guide)
 	}
 }
@@ -191,7 +191,7 @@ func TestDocsRejectsAMissingReleaseRoot(t *testing.T) {
 	missing := filepath.Join(layout.installRoot, "releases", "release.gone")
 	t.Setenv("HOMELAB_BACKUP_RELEASE_ROOT", missing)
 	err := OpenDocs()
-	if err == nil || !errs.Is(err, DocsError) || !strings.Contains(err.Error(), "installed release layout is invalid") ||
+	if err == nil || !errs.Is(err, DocsFailed) || !strings.Contains(err.Error(), "installed release layout is invalid") ||
 		!strings.Contains(err.Error(), missing) {
 		t.Fatalf("%v does not name %s", err, missing)
 	}

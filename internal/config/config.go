@@ -82,9 +82,9 @@ func load() (types.GlobalConfig, error) {
 	v, err := loadYAML(CFG, true)
 	switch {
 	case err == nil:
-	case errs.Is(err, errs.FileNotFoundError):
+	case errs.Is(err, errs.NotFound):
 		return nil, errs.Die("missing " + CFG)
-	case errs.Is(err, errs.OSError) || errs.Is(err, errs.ValueError) || errs.Is(err, YAMLError):
+	case errs.Is(err, errs.OS) || errs.Is(err, errs.Invalid) || errs.Is(err, YAMLFailed):
 		return nil, errs.Die(errs.FormatRemediable("cannot securely read "+CFG, err))
 	default:
 		return nil, err

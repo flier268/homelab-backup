@@ -32,7 +32,7 @@ func TestInterruptLeavesTheActionRunningWithoutEcho(t *testing.T) {
 	}()
 	start := time.Now()
 	err := runOneAction(scriptAction(t, `echo started; echo warn >&2; echo $$ > action.pid; sleep 60`, 30), m, "backup", "before", nil)
-	if !errs.Is(err, errs.KeyboardInterrupt) {
+	if !errs.Is(err, errs.UserInterrupt) {
 		t.Fatal(err)
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
@@ -56,7 +56,7 @@ func TestPendingInterruptStartsNoAction(t *testing.T) {
 	m := realManifest(t)
 	errs.Interrupt()
 	err := runOneAction(scriptAction(t, `touch ran`, 5), m, "backup", "before", nil)
-	if !errs.Is(err, errs.KeyboardInterrupt) {
+	if !errs.Is(err, errs.UserInterrupt) {
 		t.Fatal(err)
 	}
 	if _, statErr := os.Stat(filepath.Join(text(m["_dir"]), "ran")); statErr == nil {

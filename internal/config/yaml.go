@@ -16,8 +16,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/security"
 )
 
-// YAMLError is yaml.YAMLError: the text is not a loadable YAML document.
-var YAMLError = errs.NewKind("YAMLError", errs.Exception)
+// YAMLFailed is the kind of a YAML parse failure: the text is not a loadable YAML document.
+var YAMLFailed = errs.NewKind("YAMLError", errs.Recoverable)
 
 // maxYAMLDepth bounds recursion through nested collections and aliases, so a
 // self-referencing anchor cannot overflow the stack.
@@ -41,7 +41,7 @@ func LoadYAML(path string, protected bool) (any, error) {
 			return nil, errs.FromOS(err)
 		}
 		if !utf8.Valid(data) {
-			return nil, errs.Value("%s is not valid UTF-8", path)
+			return nil, errs.Invalidf("%s is not valid UTF-8", path)
 		}
 		text = string(data)
 	}
@@ -69,24 +69,24 @@ func LoadYAML(path string, protected bool) (any, error) {
 func ParseYAML(text string) (any, error) {
 	dec, err := yaml.NewLoader(strings.NewReader(text))
 	if err != nil {
-		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLFailed, "invalid YAML: %v", err)
 	}
 	var doc yaml.Node
 	if err := dec.Load(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
 			return map[string]any{}, nil
 		}
-		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLFailed, "invalid YAML: %v", err)
 	}
 	var second yaml.Node
 	if err := dec.Load(&second); err == nil {
-		return nil, errs.Errorf(YAMLError, "invalid YAML: expected a single document in the stream")
+		return nil, errs.Errorf(YAMLFailed, "invalid YAML: expected a single document in the stream")
 	} else if !errors.Is(err, io.EOF) {
-		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLFailed, "invalid YAML: %v", err)
 	}
 	value, err := convert(&doc, 0)
 	if err != nil {
-		return nil, errs.Errorf(YAMLError, "invalid YAML: %v", err)
+		return nil, errs.Errorf(YAMLFailed, "invalid YAML: %v", err)
 	}
 	if falsy(value) {
 		return map[string]any{}, nil

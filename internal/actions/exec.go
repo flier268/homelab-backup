@@ -45,7 +45,7 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 	} else {
 		argv = append([]string(nil), stringList(action["command"])...)
 		if len(argv) == 0 {
-			return errs.Value("action %s has no command", errs.Quote(name))
+			return errs.Invalidf("action %s has no command", errs.Quote(name))
 		}
 	}
 	timeout, err := integer(action["timeout"], 30)
@@ -75,7 +75,7 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 		return err
 	}
 	if executable == "" {
-		return errs.Runtime("action %s executable was not found: %s", errs.Quote(name), argv[0])
+		return errs.Failedf("action %s executable was not found: %s", errs.Quote(name), argv[0])
 	}
 	argv[0] = executable
 	display := argv

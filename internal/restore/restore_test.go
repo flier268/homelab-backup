@@ -20,7 +20,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-func isExit(err error) bool { return errs.Is(err, errs.SystemExit) }
+func isExit(err error) bool { return errs.Is(err, errs.ExitRequest) }
 
 func fakeResticEnv(t *testing.T, env map[string]string) {
 	patch(t, &resticEnv, func(types.GlobalConfig) (map[string]string, error) { return env, nil })
@@ -42,7 +42,7 @@ func TestInvalidServiceTagIsRejected(t *testing.T) {
 	fakeResticEnv(t, map[string]string{})
 	runnertest.Install(t, &run).Push(snapshotsJSON(t, map[string]any{"tags": []any{"service:/etc"}}), nil)
 	_, err := RepositoryServices(types.GlobalConfig{"host_id": "host"})
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "invalid service tag") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "invalid service tag") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -221,7 +221,7 @@ func TestInvalidRestoreSizeOutputIsRejected(t *testing.T) {
 	fakeResticEnv(t, map[string]string{})
 	for _, stdout := range []string{`{"total_size": -1}`, `{"total_size": 1.5}`, `{"total_size": true}`, `[]`, `x`} {
 		runnertest.Install(t, &run).Push(runner.Result{Stdout: stdout}, nil)
-		if _, err := EstimateRestoreSize(types.GlobalConfig{"host_id": "host"}, "demo", "latest"); !errs.Is(err, errs.RuntimeError) {
+		if _, err := EstimateRestoreSize(types.GlobalConfig{"host_id": "host"}, "demo", "latest"); !errs.Is(err, errs.Failed) {
 			t.Fatalf("%s: err = %v", stdout, err)
 		}
 	}
@@ -242,7 +242,7 @@ func TestLowSpaceRestoreRequiresExplicitOverrideWithoutTTY(t *testing.T) {
 	noTTY(t, false)
 	spaceCheck(t, 2*gib, 3*gib-1)
 	err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "demo", "latest", false)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "--allow-low-space") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "--allow-low-space") {
 		t.Fatalf("err = %v", err)
 	}
 	if !strings.HasPrefix(errOut.String(), "WARNING: restore for demo") {
@@ -414,7 +414,7 @@ func TestSnapshotManifestSymlinkIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := PrepareRestoredManifest(types.GlobalConfig{"services_root": services}, "demo", restored, "restore")
-	if !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), "regular file") {
+	if !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), "regular file") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -545,7 +545,7 @@ func TestExplicitSnapshotIsResolvedBeforeDownload(t *testing.T) {
 func TestOneServiceFailureDoesNotSkipLaterServices(t *testing.T) {
 	out, errOut := quiet(t)
 	commandSeams(t, "one", "two")
-	calls := recordRestoreOne(t, "/restore", map[string]error{"one": errs.Runtime("first failed")})
+	calls := recordRestoreOne(t, "/restore", map[string]error{"one": errs.Failedf("first failed")})
 	err := CmdRestore(types.GlobalConfig{"host_id": "host"}, RestoreArgs{All: true, Yes: true, KeepManifest: true, Snapshot: "latest"})
 	if !isExit(err) {
 		t.Fatalf("err = %v", err)
@@ -606,7 +606,7 @@ func TestRestoreCleanupFailureIsReportedAndRetained(t *testing.T) {
 	commandSeams(t, "demo")
 	recordRestoreOne(t, "/restore", nil)
 	patch(t, &applyOneFn, func(types.GlobalConfig, types.ServiceManifest, string, bool) error { return nil })
-	patch(t, &clearControlLeaf, func(string) error { return errs.Runtime("busy") })
+	patch(t, &clearControlLeaf, func(string) error { return errs.Failedf("busy") })
 	err := CmdRestore(types.GlobalConfig{"host_id": "host"}, RestoreArgs{Services: []string{"demo"}, Yes: true, Apply: true, KeepManifest: true, Snapshot: "latest"})
 	if !isExit(err) {
 		t.Fatalf("err = %v", err)
@@ -751,7 +751,7 @@ func TestApplyWorkspaceValidation(t *testing.T) {
 			}
 		}
 		_, err := validatedApplyWorkspace(c, "demo", value)
-		if !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), want) {
+		if !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: err = %v, want %q", value, err, want)
 		}
 	}
@@ -799,7 +799,7 @@ func TestMissingRestoreWorkspaceIsANormalException(t *testing.T) {
 		"schedule": map[string]any{"cron": "0 0 * * *"}, "retention": map[string]any{"keep_last": 1},
 		"consistency": map[string]any{"mode": "external"}, "sources": map[string]any{"paths": []any{}, "volumes": []any{}}}
 	_, err := loadAndValidateRestoreInput(m, filepath.Join(dir, "missing"))
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "does not exist") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -868,11 +868,18 @@ func TestPromptYesNo(t *testing.T) {
 	}
 	noTTY(t, true)
 	patch[io.Reader](t, &stdin, strings.NewReader(""))
-	if _, err := PromptYesNo("Go?", true); !errs.Is(err, eofError) {
+	if _, err := PromptYesNo("Go?", true); !errs.Is(err, endOfInput) {
 		t.Fatalf("EOF: %v", err)
 	}
 	noTTY(t, false)
 	if got, err := PromptYesNo("Go?", true); err != nil || !got {
 		t.Fatalf("non-TTY default: %v, %v", got, err)
+	}
+}
+
+// The external name is the BACKUPCTL_FAILURE_TYPE contract (see package errs).
+func TestEndOfInputExternalName(t *testing.T) {
+	if got := endOfInput.Name(); got != "EOFError" {
+		t.Fatalf("external name %q, want EOFError", got)
 	}
 }

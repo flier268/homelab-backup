@@ -74,10 +74,10 @@ func TestPathSourceNeedsNoGlobalAllowlist(t *testing.T) {
 func TestPathSourceRejectsRootAndControlPathOverlap(t *testing.T) {
 	root := t.TempDir()
 	m := withSources(t, root, []any{src("id", "data", "path", "/")}, nil)
-	wantKind(t, ValidateRuntimeSources(noConfig, m, map[string]any{}, false), errs.ValueError)
+	wantKind(t, ValidateRuntimeSources(noConfig, m, map[string]any{}, false), errs.Invalid)
 	m = withSources(t, root, []any{src("id", "data", "path", root)}, nil)
 	err := ValidateRuntimeSources(types.GlobalConfig{"staging_root": filepath.Join(root, "staging")}, m, map[string]any{}, false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if !strings.Contains(err.Error(), "staging_root") {
 		t.Fatal(err)
 	}
@@ -92,14 +92,14 @@ func TestPathSourceRejectsEveryRuntimeAndLocalRepositoryOverlap(t *testing.T) {
 	for _, key := range []string{"staging_root", "restore_root", "cache_root", "state_root",
 		"password_file", "rclone_config", "lock_file"} {
 		_, err := ValidatePathSourcePolicy(types.GlobalConfig{key: filepath.Join(sourcePath, "control")}, m, source)
-		wantKind(t, err, errs.ValueError)
+		wantKind(t, err, errs.Invalid)
 		if !strings.Contains(err.Error(), key) {
 			t.Fatal(key, err)
 		}
 	}
 	for _, repository := range []string{filepath.Join(sourcePath, "repository"), "local:" + filepath.Join(sourcePath, "repository")} {
 		_, err := ValidatePathSourcePolicy(types.GlobalConfig{"repository": repository}, m, source)
-		wantKind(t, err, errs.ValueError)
+		wantKind(t, err, errs.Invalid)
 		if !strings.Contains(err.Error(), "repository") {
 			t.Fatal(repository, err)
 		}
@@ -120,7 +120,7 @@ func TestPathSourceRejectsManifestAndBroadComposeControlOverlap(t *testing.T) {
 	}})
 	for _, c := range [][2]string{{".", "manifest"}, {"backup.yaml", "manifest"}, {"config", "Compose control"}} {
 		_, err := ValidatePathSourcePolicy(noConfig, m, src("id", "data", "path", c[0]))
-		wantKind(t, err, errs.ValueError)
+		wantKind(t, err, errs.Invalid)
 		if !strings.Contains(err.Error(), c[1]) {
 			t.Fatal(c, err)
 		}
@@ -218,7 +218,7 @@ func TestIncludeIsRejectedForFileAndSymlinkSources(t *testing.T) {
 	for _, name := range []string{"file", "link"} {
 		m := withSources(t, root, []any{src("id", name, "path", name, "include", []any{"payload/**"})}, nil)
 		_, err := syncPaths(t, m, filepath.Join(root, "stage-"+name), SyncOptions{})
-		wantKind(t, err, errs.ValueError)
+		wantKind(t, err, errs.Invalid)
 	}
 }
 
@@ -310,7 +310,7 @@ func TestUnfilteredEstimateWalksThePinnedTree(t *testing.T) {
 		t.Fatal(size, err)
 	}
 	_, err = EstimatePathSource(noConfig, m, src("id", "gone", "path", "gone"), "", 4096)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 }
 
 func TestFilteredSizeEstimateRejectsInvalidRsyncStats(t *testing.T) {
@@ -318,7 +318,7 @@ func TestFilteredSizeEstimateRejectsInvalidRsyncStats(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{Stdout: "invalid\n"}, nil)
 	_, err := estimateFilteredDirectory(fd, src("id", "data", "include", []any{"keep/**"}), 4096)
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 }
 
 func TestParseFilteredSizeStats(t *testing.T) {
@@ -374,7 +374,7 @@ func TestAncestorRenameAfterCopyFailsTheBackup(t *testing.T) {
 	}
 	t.Cleanup(func() { copyPathSource = previous })
 	_, err := syncPaths(t, m, filepath.Join(root, "stage"), SyncOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 }
 
 func TestCopyReusesSourceFdFromAncestorMetadataWalk(t *testing.T) {
@@ -457,7 +457,7 @@ func TestNestedSourceRejectsSymlinkedIntermediateComponent(t *testing.T) {
 	must(t, os.Mkdir(filepath.Join(root, "demo", "palworld"), 0o755))
 	must(t, os.Symlink(outside, filepath.Join(root, "demo", "palworld", "Pal")))
 	_, err := syncPaths(t, m, filepath.Join(root, "stage"), SyncOptions{})
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 }
 
 func TestSourceReplacementUsesPinnedFdAndFailsSnapshot(t *testing.T) {
@@ -474,7 +474,7 @@ func TestSourceReplacementUsesPinnedFdAndFailsSnapshot(t *testing.T) {
 		return runner.Result{}, nil
 	}
 	_, err := syncPaths(t, m, filepath.Join(root, "stage"), SyncOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	call := fake.Calls[0]
 	if !slices.ContainsFunc(call.Argv, func(s string) bool { return strings.HasPrefix(s, "/proc/self/fd/") }) ||
 		contains(call.Argv, payload) || len(call.Opts.PassFDs) == 0 {
@@ -492,7 +492,7 @@ func TestRequiredSourceDisappearingDuringSyncIsARegularFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { copyPathSource = previous })
 	_, err := syncPaths(t, m, filepath.Join(root, "stage"), SyncOptions{})
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 }
 
 func TestFifoAndSocketDoNotFailTheBackupAndAreStaged(t *testing.T) {
@@ -532,14 +532,14 @@ func TestMountAppearingDuringCopyFailsTheBackup(t *testing.T) {
 	validateDataMountBoundary = func(string) error {
 		calls++
 		if calls == 2 {
-			return errs.Value("nested mount is not supported")
+			return errs.Invalidf("nested mount is not supported")
 		}
 		return nil
 	}
 	t.Cleanup(func() { validateDataMountBoundary = previous })
 	runnertest.Install(t, &run)
 	_, err := copyOpenPathSource(source, filepath.Join(root, "stage"), src("id", "source"), fd, st)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if calls != 2 {
 		t.Fatal(calls)
 	}
@@ -735,11 +735,11 @@ func TestBeforeCopyRunsPerSourceAndItsErrorStopsTheSync(t *testing.T) {
 	_, err := syncPaths(t, m, filepath.Join(root, "stage"), SyncOptions{BeforeCopy: func(source map[string]any) error {
 		seen = append(seen, str(source["id"]))
 		if len(seen) == 2 {
-			return errs.Runtime("insufficient backup staging space")
+			return errs.Failedf("insufficient backup staging space")
 		}
 		return nil
 	}})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if !reflect.DeepEqual(seen, []string{"a", "b"}) {
 		t.Fatal(seen)
 	}
@@ -748,7 +748,7 @@ func TestBeforeCopyRunsPerSourceAndItsErrorStopsTheSync(t *testing.T) {
 func TestValidatePathPayloads(t *testing.T) {
 	root := t.TempDir()
 	m := withSources(t, root, []any{src("id", "data", "path", "missing")}, nil)
-	wantKind(t, ValidatePathPayloads(noConfig, m, false), errs.ValueError)
+	wantKind(t, ValidatePathPayloads(noConfig, m, false), errs.Invalid)
 	must(t, ValidatePathPayloads(noConfig, m, true))
 	must(t, os.Mkdir(filepath.Join(root, "demo", "missing"), 0o755))
 	must(t, ValidatePathPayloads(noConfig, m, false))

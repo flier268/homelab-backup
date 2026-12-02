@@ -84,7 +84,7 @@ func TestHandlerAndFDs(t *testing.T) {
 		t.Fatalf("child argv %q", fake.Calls[0].ChildArgv)
 	}
 	_, err = run([]string{"rsync", "/proc/self/fd/9/"}, runner.Options{})
-	if !errs.Is(err, errs.ValueError) {
+	if !errs.Is(err, errs.Invalid) {
 		t.Fatalf("missing PassFDs not rejected: %v", err)
 	}
 }

@@ -129,30 +129,30 @@ func ValidateRetention(m types.ServiceManifest) error {
 	path := pathOf(m)
 	retention, ok := m["retention"].(map[string]any)
 	if !ok || len(retention) == 0 {
-		return errs.Value("%s: retention must be a non-empty mapping", path)
+		return errs.Invalidf("%s: retention must be a non-empty mapping", path)
 	}
 	var keys []string
 	for _, f := range RetentionFlags {
 		keys = append(keys, f[0])
 	}
 	if unknown := unknownKeys(retention, keys...); unknown != "" {
-		return errs.Value("%s: unsupported retention fields: %s", path, unknown)
+		return errs.Invalidf("%s: unsupported retention fields: %s", path, unknown)
 	}
 	found, keeps := false, false
 	for _, key := range keys {
 		if v, ok := retention[key]; ok {
 			n, isInt := v.(int)
 			if !isInt || n < 0 {
-				return errs.Value("%s: retention.%s must be an integer >= 0", path, key)
+				return errs.Invalidf("%s: retention.%s must be an integer >= 0", path, key)
 			}
 			found, keeps = true, keeps || n > 0
 		}
 	}
 	if !found {
-		return errs.Value("%s: retention must define at least one keep_* rule", path)
+		return errs.Invalidf("%s: retention must define at least one keep_* rule", path)
 	}
 	if !keeps {
-		return errs.Value("%s: retention must keep at least one snapshot", path)
+		return errs.Invalidf("%s: retention must keep at least one snapshot", path)
 	}
 	return nil
 }
@@ -160,19 +160,19 @@ func ValidateRetention(m types.ServiceManifest) error {
 func validateHeader(m types.ServiceManifest) (string, error) {
 	path := pathOf(m)
 	if unknown := unknownKeys(m, manifestFields...); unknown != "" {
-		return "", errs.Value("%s: unsupported manifest fields: %s", path, unknown)
+		return "", errs.Invalidf("%s: unsupported manifest fields: %s", path, unknown)
 	}
 	if version, ok := m["version"].(int); !ok || version != 1 {
-		return "", errs.Value("%s: version must be 1", path)
+		return "", errs.Invalidf("%s: version must be 1", path)
 	}
 	if !truthy(m["service"]) {
-		return "", errs.Value("%s: missing service", path)
+		return "", errs.Invalidf("%s: missing service", path)
 	}
 	if !ValidServiceName(m["service"]) {
-		return "", errs.Value("%s: service contains unsupported characters", path)
+		return "", errs.Invalidf("%s: service contains unsupported characters", path)
 	}
 	if name, ok := m["name"]; ok && !ValidDisplayName(name) {
-		return "", errs.Value("%s: name contains unsupported characters", path)
+		return "", errs.Invalidf("%s: name contains unsupported characters", path)
 	}
 	if rel, ok := m["_relative_dir"]; ok {
 		if _, err := ValidateServiceRelativeDirectory(rel, path+": service directory"); err != nil {
@@ -181,7 +181,7 @@ func validateHeader(m types.ServiceManifest) (string, error) {
 	}
 	if enabled, ok := m["enabled"]; ok {
 		if _, isBool := enabled.(bool); !isBool {
-			return "", errs.Value("%s: enabled must be boolean", path)
+			return "", errs.Invalidf("%s: enabled must be boolean", path)
 		}
 	}
 	return path, nil
@@ -195,26 +195,26 @@ func validateConsistency(m types.ServiceManifest, path string) error {
 	case map[string]any:
 		consistency = v
 	default:
-		return errs.Value("%s: consistency must be a mapping", path)
+		return errs.Invalidf("%s: consistency must be a mapping", path)
 	}
 	if unknown := unknownKeys(consistency, "mode", "timeout", "before", "after"); unknown != "" {
-		return errs.Value("%s: unsupported consistency fields: %s", path, unknown)
+		return errs.Invalidf("%s: unsupported consistency fields: %s", path, unknown)
 	}
 	mode, _ := getd(consistency, "mode", "stop").(string)
 	if !contains(consistencyModes, mode) {
-		return errs.Value("%s: invalid consistency.mode %s; expected %s", path,
+		return errs.Invalidf("%s: invalid consistency.mode %s; expected %s", path,
 			str(consistency["mode"]), strings.Join(consistencyModes, ", "))
 	}
 	if !positiveInt(getd(consistency, "timeout", 120)) {
-		return errs.Value("%s: consistency.timeout must be an integer greater than zero", path)
+		return errs.Invalidf("%s: consistency.timeout must be an integer greater than zero", path)
 	}
 	for _, hook := range []string{"before", "after"} {
 		values := getd(consistency, hook, []any{})
 		if !strList(values, 0, nonEmpty) {
-			return errs.Value("%s: consistency.%s must be a list of non-empty strings", path, hook)
+			return errs.Invalidf("%s: consistency.%s must be a list of non-empty strings", path, hook)
 		}
 		if mode != "hooks" && len(values.([]any)) > 0 {
-			return errs.Value("%s: consistency.%s is only valid with mode hooks", path, hook)
+			return errs.Invalidf("%s: consistency.%s is only valid with mode hooks", path, hook)
 		}
 	}
 	return nil
@@ -223,17 +223,17 @@ func validateConsistency(m types.ServiceManifest, path string) error {
 func validateActionDefinition(action any, field string, seen map[string]bool) error {
 	a, ok := action.(map[string]any)
 	if !ok {
-		return errs.Value("%s must be a mapping", field)
+		return errs.Invalidf("%s must be a mapping", field)
 	}
 	if unknown := unknownKeys(a, actionFields...); unknown != "" {
-		return errs.Value("%s has unsupported fields: %s", field, unknown)
+		return errs.Invalidf("%s has unsupported fields: %s", field, unknown)
 	}
 	name, ok := a["name"].(string)
 	if !ok || name == "" {
-		return errs.Value("%s.name must be a non-empty string", field)
+		return errs.Invalidf("%s.name must be a non-empty string", field)
 	}
 	if seen[name] {
-		return errs.Value("duplicate action name %s", name)
+		return errs.Invalidf("duplicate action name %s", name)
 	}
 	seen[name] = true
 	if _, err := identity.ValidateIdentity(a["run_as"], field+".run_as"); err != nil {
@@ -241,26 +241,26 @@ func validateActionDefinition(action any, field string, seen map[string]bool) er
 	}
 	command, script := a["command"], a["script"]
 	if (command == nil) == (script == nil) {
-		return errs.Value("%s must define exactly one of command or script", field)
+		return errs.Invalidf("%s must define exactly one of command or script", field)
 	}
 	if command != nil && !strList(command, 1, nonEmpty) {
-		return errs.Value("%s.command must be a non-empty list of non-empty strings", field)
+		return errs.Invalidf("%s.command must be a non-empty list of non-empty strings", field)
 	}
 	if s, isStr := script.(string); script != nil && (!isStr || s == "") {
-		return errs.Value("%s.script must be a non-empty string", field)
+		return errs.Invalidf("%s.script must be a non-empty string", field)
 	}
 	if !positiveInt(getd(a, "timeout", 30)) {
-		return errs.Value("%s.timeout must be an integer greater than zero", field)
+		return errs.Invalidf("%s.timeout must be an integer greater than zero", field)
 	}
 	if _, isBool := getd(a, "required", true).(bool); !isBool {
-		return errs.Value("%s.required must be boolean", field)
+		return errs.Invalidf("%s.required must be boolean", field)
 	}
 	if containers, ok := a["skip_if_not_running"]; ok {
 		if s, isStr := containers.(string); isStr {
 			containers = []any{s}
 		}
 		if !strList(containers, 1, containerNameRE.MatchString) {
-			return errs.Value("%s.skip_if_not_running must be a container name or a non-empty list of container names", field)
+			return errs.Invalidf("%s.skip_if_not_running must be a container name or a non-empty list of container names", field)
 		}
 	}
 	return nil
@@ -273,7 +273,7 @@ func validateActions(m types.ServiceManifest, path string) error {
 	}
 	actions, ok := v.(map[string]any)
 	if !ok {
-		return errs.Value("%s: actions must be a mapping", path)
+		return errs.Invalidf("%s: actions must be a mapping", path)
 	}
 	has := func(keys []string) bool {
 		for _, k := range keys {
@@ -285,20 +285,20 @@ func validateActions(m types.ServiceManifest, path string) error {
 	}
 	nested, legacy := has(operations), has(legacyPhases)
 	if nested && legacy {
-		return errs.Value("%s: nested backup/restore actions cannot be mixed with legacy flat actions", path)
+		return errs.Invalidf("%s: nested backup/restore actions cannot be mixed with legacy flat actions", path)
 	}
 	allowed := legacyPhases
 	if nested {
 		allowed = operations
 	}
 	if unknown := unknownKeys(actions, allowed...); unknown != "" {
-		return errs.Value("%s: unsupported actions fields: %s", path, unknown)
+		return errs.Invalidf("%s: unsupported actions fields: %s", path, unknown)
 	}
 	consistency := section(m, "consistency")
 	_, hasBefore := consistency["before"]
 	_, hasAfter := consistency["after"]
 	if nested && (hasBefore || hasAfter) {
-		return errs.Value("%s: nested actions cannot be mixed with consistency.before/after hooks", path)
+		return errs.Invalidf("%s: nested actions cannot be mixed with consistency.before/after hooks", path)
 	}
 	type group struct {
 		operation string
@@ -316,26 +316,26 @@ func validateActions(m types.ServiceManifest, path string) error {
 	for _, g := range groups {
 		sec, ok := g.section.(map[string]any)
 		if !ok {
-			return errs.Value("%s: actions.%s must be a mapping", path, g.operation)
+			return errs.Invalidf("%s: actions.%s must be a mapping", path, g.operation)
 		}
 		prefix := "actions"
 		if g.operation != "" {
 			prefix += "." + g.operation
 		}
 		if unknown := unknownKeys(sec, g.phases...); unknown != "" {
-			return errs.Value("%s: unsupported %s fields: %s", path, prefix, unknown)
+			return errs.Invalidf("%s: unsupported %s fields: %s", path, prefix, unknown)
 		}
 		for _, phase := range g.phases {
 			entries, ok := getd(sec, phase, []any{}).([]any)
 			if !ok {
-				return errs.Value("%s: %s.%s must be a list", path, prefix, phase)
+				return errs.Invalidf("%s: %s.%s must be a list", path, prefix, phase)
 			}
 			for i, action := range entries {
 				field := fmt.Sprintf("%s: %s.%s[%d]", path, prefix, phase, i)
 				if a, isMap := action.(map[string]any); g.operation == "restore" && isMap {
 					if _, skip := a["skip_if_not_running"]; skip {
 						// A restore must never silently skip a step.
-						return errs.Value("%s.skip_if_not_running is only supported for backup actions", field)
+						return errs.Invalidf("%s.skip_if_not_running is only supported for backup actions", field)
 					}
 				}
 				if err := validateActionDefinition(action, field, seen); err != nil {
@@ -349,7 +349,7 @@ func validateActions(m types.ServiceManifest, path string) error {
 
 func validateCompose(m types.ServiceManifest, path string) error {
 	if _, present := m["compose"]; present && !RequiresDocker(m) {
-		return errs.Value("%s: compose is not supported with consistency.mode files", path)
+		return errs.Invalidf("%s: compose is not supported with consistency.mode files", path)
 	}
 	var compose map[string]any
 	switch v := m["compose"].(type) {
@@ -358,17 +358,17 @@ func validateCompose(m types.ServiceManifest, path string) error {
 	case map[string]any:
 		compose = v
 	default:
-		return errs.Value("%s: compose must be a mapping", path)
+		return errs.Invalidf("%s: compose must be a mapping", path)
 	}
 	if unknown := unknownKeys(compose, "files", "env_file"); unknown != "" {
-		return errs.Value("%s: unsupported compose fields: %s", path, unknown)
+		return errs.Invalidf("%s: unsupported compose fields: %s", path, unknown)
 	}
 	if !strList(getd(compose, "files", []any{"compose.yaml"}), 1, nonEmpty) {
-		return errs.Value("%s: compose.files must be a non-empty list of strings", path)
+		return errs.Invalidf("%s: compose.files must be a non-empty list of strings", path)
 	}
 	if env := compose["env_file"]; env != nil {
 		if s, ok := env.(string); !ok || s == "" {
-			return errs.Value("%s: compose.env_file must be a non-empty string", path)
+			return errs.Invalidf("%s: compose.env_file must be a non-empty string", path)
 		}
 	}
 	return nil
@@ -381,34 +381,34 @@ func validateSourceCommon(path, kind string, index int, source map[string]any, i
 	}
 	where := fmt.Sprintf("%s: sources.%s[%d]", path, kind, index)
 	if unknown := unknownKeys(source, allowed...); unknown != "" {
-		return errs.Value("%s: unsupported sources.%s[%d] fields: %s", path, kind, index, unknown)
+		return errs.Invalidf("%s: unsupported sources.%s[%d] fields: %s", path, kind, index, unknown)
 	}
 	if !truthy(source["id"]) {
-		return errs.Value("%s is missing id", where)
+		return errs.Invalidf("%s is missing id", where)
 	}
 	id, ok := source["id"].(string)
 	if !ok || !serviceRE.MatchString(id) {
-		return errs.Value("%s.id must be a safe single path component", where)
+		return errs.Invalidf("%s.id must be a safe single path component", where)
 	}
 	if ids[id] {
-		return errs.Value("%s: duplicate source id %s", path, id)
+		return errs.Invalidf("%s: duplicate source id %s", path, id)
 	}
 	ids[id] = true
 	if !strList(getd(source, "exclude", []any{}), 0, anyString) {
-		return errs.Value("%s.exclude must be a list of strings", where)
+		return errs.Invalidf("%s.exclude must be a list of strings", where)
 	}
 	if include, ok := source["include"]; ok && kind == "paths" && !strList(include, 1, nonEmpty) {
-		return errs.Value("%s.include must be a non-empty list of non-empty strings", where)
+		return errs.Invalidf("%s.include must be a non-empty list of non-empty strings", where)
 	}
 	if _, isBool := getd(source, "required", true).(bool); !isBool {
-		return errs.Value("%s.required must be boolean", where)
+		return errs.Invalidf("%s.required must be boolean", where)
 	}
 	return nil
 }
 
 func validatePathSource(m types.ServiceManifest, path string, index int, source map[string]any, targets *[]string) error {
 	if p, ok := source["path"].(string); !ok || p == "" {
-		return errs.Value("%s: sources.paths[%d].path must be a non-empty string", path, index)
+		return errs.Invalidf("%s: sources.paths[%d].path must be a non-empty string", path, index)
 	}
 	target, err := security.LexicalAbsolute(SourcePath(m, source))
 	if err != nil {
@@ -420,7 +420,7 @@ func validatePathSource(m types.ServiceManifest, path string, index int, source 
 			return err
 		}
 		if overlap {
-			return errs.Value("%s: duplicate or overlapping path target: %s", path, target)
+			return errs.Invalidf("%s: duplicate or overlapping path target: %s", path, target)
 		}
 	}
 	kind, control, err := PathSourceControlOverlap(m, source)
@@ -428,7 +428,7 @@ func validatePathSource(m types.ServiceManifest, path string, index int, source 
 		return err
 	}
 	if kind != "" {
-		return errs.Value("%s: path source %s must not overlap protected %s: %s", path, target, kind, control)
+		return errs.Invalidf("%s: path source %s must not overlap protected %s: %s", path, target, kind, control)
 	}
 	*targets = append(*targets, target)
 	return nil
@@ -443,12 +443,12 @@ func validateVolumeSource(path string, index int, source map[string]any, targets
 	}
 	where := fmt.Sprintf("%s: sources.volumes[%d]", path, index)
 	if len(fields) != 1 {
-		return errs.Value("%s must define exactly one of name or compose_volume", where)
+		return errs.Invalidf("%s must define exactly one of name or compose_volume", where)
 	}
 	field := fields[0]
 	value, ok := source[field].(string)
 	if !ok {
-		return errs.Value("%s.%s must be a non-empty string", where, field)
+		return errs.Invalidf("%s.%s must be a non-empty string", where, field)
 	}
 	if field == "name" {
 		if _, err := ValidateDockerVolumeName(value, where+".name"); err != nil {
@@ -457,7 +457,7 @@ func validateVolumeSource(path string, index int, source map[string]any, targets
 	}
 	target := [2]string{field, value}
 	if targets[target] {
-		return errs.Value("%s: duplicate Docker volume target declaration: %s", path, value)
+		return errs.Invalidf("%s: duplicate Docker volume target declaration: %s", path, value)
 	}
 	targets[target] = true
 	return nil
@@ -471,10 +471,10 @@ func validateSources(m types.ServiceManifest, path string) error {
 	case map[string]any:
 		sources = v
 	default:
-		return errs.Value("%s: sources must be a mapping", path)
+		return errs.Invalidf("%s: sources must be a mapping", path)
 	}
 	if unknown := unknownKeys(sources, "paths", "volumes"); unknown != "" {
-		return errs.Value("%s: unsupported sources fields: %s", path, unknown)
+		return errs.Invalidf("%s: unsupported sources fields: %s", path, unknown)
 	}
 	ids := map[string]bool{}
 	var pathTargets []string
@@ -482,15 +482,15 @@ func validateSources(m types.ServiceManifest, path string) error {
 	for _, kind := range []string{"paths", "volumes"} {
 		entries, ok := getd(sources, kind, []any{}).([]any)
 		if !ok {
-			return errs.Value("%s: sources.%s must be a list", path, kind)
+			return errs.Invalidf("%s: sources.%s must be a list", path, kind)
 		}
 		if kind == "volumes" && len(entries) > 0 && !RequiresDocker(m) {
-			return errs.Value("%s: sources.volumes is not supported with consistency.mode files", path)
+			return errs.Invalidf("%s: sources.volumes is not supported with consistency.mode files", path)
 		}
 		for index, entry := range entries {
 			source, ok := entry.(map[string]any)
 			if !ok {
-				return errs.Value("%s: sources.%s[%d] must be a mapping", path, kind, index)
+				return errs.Invalidf("%s: sources.%s[%d] must be a mapping", path, kind, index)
 			}
 			err := validateSourceCommon(path, kind, index, source, ids)
 			if err == nil && kind == "paths" {
@@ -507,7 +507,7 @@ func validateSources(m types.ServiceManifest, path string) error {
 }
 
 // ValidateManifest validates m. The first problem found is returned as an
-// errs.ValueError (or the underlying error of a path check).
+// errs.Invalid (or the underlying error of a path check).
 func ValidateManifest(m types.ServiceManifest) error {
 	path, err := validateHeader(m)
 	if err != nil {

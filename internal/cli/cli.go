@@ -94,9 +94,9 @@ var commands = map[string]commandFunc{
 	"unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
 }
 
-// HandleInterrupt turns SIGINT into a KeyboardInterrupt error: each signal
+// HandleInterrupt turns SIGINT into a UserInterrupt error: each signal
 // is recorded (errs.Interrupt) and the blocking point in flight returns a
-// KeyboardInterrupt error, which unwinds through the deferred cleanups to
+// UserInterrupt error, which unwinds through the deferred cleanups to
 // Main, which prints "ERROR: interrupted by user" and returns 130. SIGTERM
 // keeps its default action (immediate death).
 func HandleInterrupt() {
@@ -111,7 +111,7 @@ func HandleInterrupt() {
 
 // interruptOnTermination makes SIGHUP and SIGTERM interrupt the command
 // like SIGINT, for the commands that must roll back or remove plaintext
-// when those signals arrive (install, uninstall, config): the blocking point in flight returns a KeyboardInterrupt and
+// when those signals arrive (install, uninstall, config): the blocking point in flight returns a UserInterrupt and
 // the deferred cleanups run. Tests replace it.
 var interruptOnTermination = func() {
 	ch := make(chan os.Signal, 1)
@@ -309,13 +309,13 @@ func exitStatus(err error, full bool) int {
 		return 0
 	}
 	var exit *errs.ExitError
-	if errors.As(err, &exit) && errs.Is(err, errs.SystemExit) {
+	if errors.As(err, &exit) && errs.Is(err, errs.ExitRequest) {
 		if exit.Message != "" {
 			fmt.Fprintln(stdio.Err, exit.Message)
 		}
 		return exit.Code
 	}
-	if full && (errs.Is(err, docs.DocsError) || errs.Is(err, upgrade.UpgradeError)) {
+	if full && (errs.Is(err, docs.DocsFailed) || errs.Is(err, upgrade.UpgradeFailed)) {
 		fmt.Fprintf(stdio.Err, "ERROR: %s\n", err)
 		return 1
 	}
@@ -328,7 +328,7 @@ func exitStatus(err error, full bool) int {
 		}
 		return 1
 	}
-	if errs.Is(err, errs.KeyboardInterrupt) {
+	if errs.Is(err, errs.UserInterrupt) {
 		fmt.Fprintln(stdio.Err, "\nERROR: interrupted by user")
 		return 130
 	}

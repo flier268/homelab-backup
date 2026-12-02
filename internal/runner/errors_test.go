@@ -52,7 +52,7 @@ func TestAsCommandErrorLooksOnlyAtRaisedError(t *testing.T) {
 	if got, ok := AsCommandError(errs.AddNote(ce, "note")); !ok || got != ce {
 		t.Fatal("note wrapper hid the CommandError")
 	}
-	if _, ok := AsCommandError(errs.Errorf(errs.RuntimeError, "wrapped: %w", ce)); ok {
+	if _, ok := AsCommandError(errs.Errorf(errs.Failed, "wrapped: %w", ce)); ok {
 		t.Fatal("a RuntimeError caused by a CommandError is not a CommandError")
 	}
 }
@@ -60,7 +60,7 @@ func TestAsCommandErrorLooksOnlyAtRaisedError(t *testing.T) {
 func TestRunCleanupWithoutPrimaryRaises(t *testing.T) {
 	capture(t)
 	var primary error
-	cleanup := errs.Runtime("cleanup broke")
+	cleanup := errs.Failedf("cleanup broke")
 	RunCleanup(&primary, "Btrfs snapshot", func() error { return cleanup })
 	if primary != cleanup {
 		t.Fatalf("primary %v", primary)
@@ -74,10 +74,10 @@ func TestRunCleanupWithoutPrimaryRaises(t *testing.T) {
 
 func TestRunCleanupKeepsPrimaryAndNotes(t *testing.T) {
 	_, errOut := capture(t)
-	original := errs.Value("primary failure")
+	original := errs.Invalidf("primary failure")
 	primary := original
-	RunCleanup(&primary, "after hook", func() error { return errs.Runtime("hook exploded") })
-	if !errors.Is(primary, original) || primary.Error() != "primary failure" || errs.KindOf(primary) != errs.ValueError {
+	RunCleanup(&primary, "after hook", func() error { return errs.Failedf("hook exploded") })
+	if !errors.Is(primary, original) || primary.Error() != "primary failure" || errs.KindOf(primary) != errs.Invalid {
 		t.Fatalf("primary replaced: %v", primary)
 	}
 	note := "after hook cleanup also failed: hook exploded"
@@ -91,7 +91,7 @@ func TestRunCleanupKeepsPrimaryAndNotes(t *testing.T) {
 
 func TestRunCleanupCommandErrorIsReported(t *testing.T) {
 	_, errOut := capture(t)
-	primary := errs.Runtime("primary")
+	primary := errs.Failedf("primary")
 	ce := &CommandError{Cmd: []string{"docker", "start", "db"}, ReturnCode: 1}
 	RunCleanup(&primary, "service restart", func() error { return ce })
 	want := "ERROR: service restart cleanup also failed\n" +
@@ -108,9 +108,9 @@ func TestRunCleanupCommandErrorIsReported(t *testing.T) {
 
 func TestRunCleanupSystemExitReplacesPrimary(t *testing.T) {
 	capture(t)
-	primary := errs.Runtime("primary")
+	primary := errs.Failedf("primary")
 	RunCleanup(&primary, "x", func() error { return errs.Exit(75) })
-	if !errs.Is(primary, errs.SystemExit) {
+	if !errs.Is(primary, errs.ExitRequest) {
 		t.Fatalf("primary %v", primary)
 	}
 }
@@ -121,7 +121,7 @@ func TestFailureSummary(t *testing.T) {
 	if s.HasFailures() || s.RaiseIfAny("NONE") != nil {
 		t.Fatal("empty summary reported failures")
 	}
-	s.RecordException("svc-a", errs.Value("bad manifest"), RecordOptions{
+	s.RecordException("svc-a", errs.Invalidf("bad manifest"), RecordOptions{
 		Message:      "ERROR: cannot load service svc-a: {error}",
 		SummaryError: "manifest loading failed: bad manifest",
 	})
@@ -129,7 +129,7 @@ func TestFailureSummary(t *testing.T) {
 		Message:        "ERROR: backup failed for svc-b: {error}",
 		CommandContext: "Backup failed for svc-b",
 	})
-	s.RecordException("svc-c", errs.Runtime("oops"), RecordOptions{
+	s.RecordException("svc-c", errs.Failedf("oops"), RecordOptions{
 		Message:        "ERROR: backup failed for svc-c: {error}",
 		CommandContext: "Backup failed for svc-c",
 	})

@@ -132,9 +132,9 @@ func TestApplyReportsRestartFailure(t *testing.T) {
 // With --start, a data restore failure leaves the stopped services stopped
 // (no "compose up") and is the error returned.
 func TestApplyFailureDoesNotRestartServices(t *testing.T) {
-	c, m, restored, recorded := dockerExistingApply(t, nil, errs.Runtime("restore failed"))
+	c, m, restored, recorded := dockerExistingApply(t, nil, errs.Failedf("restore failed"))
 	err := ApplyOne(c, m, restored, true)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "restore failed") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "restore failed") {
 		t.Fatalf("err = %v", err)
 	}
 	stopped := false

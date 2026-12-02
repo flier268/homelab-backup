@@ -44,7 +44,7 @@ func ValidateDockerEnvironment() (string, error) {
 		}
 	}
 	if len(overrides) > 0 {
-		return "", errs.Runtime("Docker endpoint overrides are not supported: %s", strings.Join(overrides, ", "))
+		return "", errs.Failedf("Docker endpoint overrides are not supported: %s", strings.Join(overrides, ", "))
 	}
 	result, err := run([]string{"docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"},
 		runner.Options{Capture: true})
@@ -54,18 +54,18 @@ func ValidateDockerEnvironment() (string, error) {
 	raw := strings.TrimSpace(result.Stdout)
 	var decoded any
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return "", errs.Runtime("cannot determine Docker daemon endpoint")
+		return "", errs.Failedf("cannot determine Docker daemon endpoint")
 	}
 	endpoint, ok := decoded.(string)
 	if !ok || !strings.HasPrefix(endpoint, "unix://") || strings.HasPrefix(endpoint, "unix:///run/user/") {
-		return "", errs.Runtime("only a local rootful Docker Unix socket is supported: %v", decoded)
+		return "", errs.Failedf("only a local rootful Docker Unix socket is supported: %v", decoded)
 	}
 	result, err = run([]string{"docker", "info", "--format", "{{json .SecurityOptions}}"}, runner.Options{Capture: true})
 	if err != nil {
 		return "", err
 	}
 	if strings.Contains(strings.ToLower(result.Stdout), "rootless") {
-		return "", errs.Runtime("rootless Docker is not supported")
+		return "", errs.Failedf("rootless Docker is not supported")
 	}
 	return endpoint, nil
 }
@@ -106,7 +106,7 @@ func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 	}
 	dockerfile := VolumeHelperDockerfile()
 	if dockerfile == "" {
-		return "", errs.Runtime("Docker helper image is missing: %s; rebuild it with "+
+		return "", errs.Failedf("Docker helper image is missing: %s; rebuild it with "+
 			"`docker build -t %s -f Dockerfile.volume-rsync .` "+
 			"from the homelab-backup source or run `backupctl install` again", image, image)
 	}
@@ -131,10 +131,10 @@ func DockerVolumeDetails(name string) (map[string]any, error) {
 	}
 	var values []map[string]any
 	if err := json.Unmarshal([]byte(result.Stdout), &values); err != nil {
-		return nil, errs.Errorf(errs.JSONDecodeError, "invalid Docker volume inspection JSON: %v", err)
+		return nil, errs.Errorf(errs.InvalidJSON, "invalid Docker volume inspection JSON: %v", err)
 	}
 	if len(values) != 1 {
-		return nil, errs.Runtime("unexpected Docker volume inspection result: %s", name)
+		return nil, errs.Failedf("unexpected Docker volume inspection result: %s", name)
 	}
 	return values[0], nil
 }
@@ -154,7 +154,7 @@ func ValidateVolumeIdentity(name, projectName, logicalName string) (map[string]a
 	labels := labelsOf(details)
 	if logicalName != "" && (labels["com.docker.compose.project"] != projectName ||
 		labels["com.docker.compose.volume"] != logicalName) {
-		return nil, errs.Runtime("Docker volume labels do not match Compose identity: %s", name)
+		return nil, errs.Failedf("Docker volume labels do not match Compose identity: %s", name)
 	}
 	return details, nil
 }
@@ -192,12 +192,12 @@ func stringMapping(value any, field string, nullAsEmpty bool) ([]labelPair, erro
 	}
 	mapping, ok := value.(map[string]any)
 	if !ok {
-		return nil, errs.Value("%s must be a mapping", field)
+		return nil, errs.Invalidf("%s must be a mapping", field)
 	}
 	keys := make([]string, 0, len(mapping))
 	for key := range mapping {
 		if key == "" {
-			return nil, errs.Value("%s keys must be non-empty strings", field)
+			return nil, errs.Invalidf("%s keys must be non-empty strings", field)
 		}
 		keys = append(keys, key)
 	}
@@ -210,7 +210,7 @@ func stringMapping(value any, field string, nullAsEmpty bool) ([]labelPair, erro
 		}
 		s, ok := item.(string)
 		if !ok {
-			return nil, errs.Value("%s values must be strings", field)
+			return nil, errs.Invalidf("%s values must be strings", field)
 		}
 		out = append(out, labelPair{key, s})
 	}
@@ -240,7 +240,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 	if opts.Driver != nil {
 		s, ok := opts.Driver.(string)
 		if !ok || s == "" {
-			return errs.Value("Docker volume driver must be a non-empty string")
+			return errs.Invalidf("Docker volume driver must be a non-empty string")
 		}
 		driver = s
 	}
@@ -260,7 +260,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 	composeVolume := str(source["compose_volume"])
 	if truthy(source["compose_volume"]) {
 		if opts.ProjectName == "" {
-			return errs.Value("Compose-managed restore volume requires a project name")
+			return errs.Invalidf("Compose-managed restore volume requires a project name")
 		}
 		labels = update(labels, "com.docker.compose.project", opts.ProjectName)
 		labels = update(labels, "com.docker.compose.volume", composeVolume)
@@ -295,7 +295,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 				return err
 			}
 		}
-		return errs.Runtime("Docker created an unexpected volume: %s", created)
+		return errs.Failedf("Docker created an unexpected volume: %s", created)
 	}
 	if opts.OperationID == "" && opts.Driver == nil && opts.DriverOpts == nil && opts.Labels == nil &&
 		!truthy(source["compose_volume"]) {
@@ -306,10 +306,10 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 		return err
 	}
 	if n, ok := details["Name"]; ok && n != nil && n != name {
-		return errs.Runtime("Docker volume name does not match restore target: %s", name)
+		return errs.Failedf("Docker volume name does not match restore target: %s", name)
 	}
 	if opts.Driver != nil && details["Driver"] != driver {
-		return errs.Runtime("Docker volume driver does not match Compose model: %s", name)
+		return errs.Failedf("Docker volume driver does not match Compose model: %s", name)
 	}
 	if opts.DriverOpts != nil {
 		actual, _ := details["Options"].(map[string]any)
@@ -318,7 +318,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 			same = same && actual[o.key] == o.value
 		}
 		if !same {
-			return errs.Runtime("Docker volume options do not match Compose model: %s", name)
+			return errs.Failedf("Docker volume options do not match Compose model: %s", name)
 		}
 	}
 	actual := labelsOf(details)
@@ -330,7 +330,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 	}
 	if len(mismatched) > 0 {
 		slices.Sort(mismatched)
-		return errs.Runtime("Docker volume labels do not match restore specification: %s: %s",
+		return errs.Failedf("Docker volume labels do not match restore specification: %s: %s",
 			name, strings.Join(mismatched, ", "))
 	}
 	return nil
@@ -390,7 +390,7 @@ func ResolvedVolumeSources(m types.ServiceManifest, model map[string]any) ([]Res
 		}
 		id := str(source["id"])
 		if previous, ok := seen[name]; ok {
-			return nil, errs.Value("duplicate Docker volume target %s for sources %s and %s",
+			return nil, errs.Invalidf("duplicate Docker volume target %s for sources %s and %s",
 				errs.Quote(name), errs.Quote(previous), errs.Quote(id))
 		}
 		seen[name] = id
@@ -418,7 +418,7 @@ func ValidateNoDockerWriters(m types.ServiceManifest, projectName string, resolv
 			return err
 		}
 		if len(running) > 0 {
-			return errs.Runtime("Compose project still has running containers: %s", strings.Join(running, ", "))
+			return errs.Failedf("Compose project still has running containers: %s", strings.Join(running, ", "))
 		}
 	}
 	names := make([]string, len(resolved))
@@ -430,7 +430,7 @@ func ValidateNoDockerWriters(m types.ServiceManifest, projectName string, resolv
 		return err
 	}
 	if len(conflicts) > 0 {
-		return errs.Runtime("backup sources are still mounted by containers: %s", strings.Join(conflicts, ", "))
+		return errs.Failedf("backup sources are still mounted by containers: %s", strings.Join(conflicts, ", "))
 	}
 	return nil
 }

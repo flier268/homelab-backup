@@ -239,7 +239,7 @@ func ComposeModel(m types.ServiceManifest) (map[string]any, error) {
 	}
 	var model map[string]any
 	if err := json.Unmarshal([]byte(result.Stdout), &model); err != nil {
-		return nil, errs.Runtime("invalid JSON from docker compose config: %v", err)
+		return nil, errs.Failedf("invalid JSON from docker compose config: %v", err)
 	}
 	return model, nil
 }
@@ -252,7 +252,7 @@ func ActualVolumeName(m types.ServiceManifest, item map[string]any, model map[st
 	}
 	key := item["compose_volume"]
 	if !truthy(key) {
-		return "", errs.Value("volume %s needs name or compose_volume", str(item["id"]))
+		return "", errs.Invalidf("volume %s needs name or compose_volume", str(item["id"]))
 	}
 	if model == nil {
 		var err error
@@ -263,7 +263,7 @@ func ActualVolumeName(m types.ServiceManifest, item map[string]any, model map[st
 	volumes, _ := model["volumes"].(map[string]any)
 	volume, _ := volumes[str(key)].(map[string]any)
 	if len(volume) == 0 {
-		return "", errs.Value("compose volume key not found: %s", str(key))
+		return "", errs.Invalidf("compose volume key not found: %s", str(key))
 	}
 	name := volume["name"]
 	if !truthy(name) {

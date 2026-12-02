@@ -81,7 +81,7 @@ func TestRunFailureReturnsCommandError(t *testing.T) {
 	if err.Error() != "command failed with exit code 3" {
 		t.Fatalf("message %q", err.Error())
 	}
-	if !errs.Is(err, errs.RuntimeError) || errs.KindOf(err).Name() != "CommandError" {
+	if !errs.Is(err, errs.Failed) || errs.KindOf(err).Name() != "CommandError" {
 		t.Fatal("CommandError must be a RuntimeError")
 	}
 	// Captured output is not replayed after a failure.
@@ -125,7 +125,7 @@ func TestRunUniversalNewlines(t *testing.T) {
 func TestRunStartFailuresAreOSErrors(t *testing.T) {
 	out, _ := capture(t)
 	_, err := Run([]string{"homelab-backup-no-such-tool"}, Options{})
-	if errs.KindOf(err) != errs.FileNotFoundError ||
+	if errs.KindOf(err) != errs.NotFound ||
 		!strings.Contains(err.Error(), "homelab-backup-no-such-tool") {
 		t.Fatalf("got %s %q", errs.KindOf(err).Name(), err)
 	}
@@ -137,13 +137,13 @@ func TestRunStartFailuresAreOSErrors(t *testing.T) {
 	}
 
 	_, err = Run([]string{"/nonexistent/tool"}, Options{})
-	if errs.KindOf(err) != errs.FileNotFoundError || !strings.Contains(err.Error(), "/nonexistent/tool") {
+	if errs.KindOf(err) != errs.NotFound || !strings.Contains(err.Error(), "/nonexistent/tool") {
 		t.Fatalf("got %q", err)
 	}
 
 	missing := filepath.Join(t.TempDir(), "gone")
 	_, err = Run([]string{"true"}, Options{Dir: missing})
-	if errs.KindOf(err) != errs.FileNotFoundError || !strings.Contains(err.Error(), missing) {
+	if errs.KindOf(err) != errs.NotFound || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("got %q", err)
 	}
 
@@ -153,7 +153,7 @@ func TestRunStartFailuresAreOSErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = Run([]string{plain}, Options{})
-		if errs.KindOf(err) != errs.PermissionError || !strings.Contains(err.Error(), plain) {
+		if errs.KindOf(err) != errs.Permission || !strings.Contains(err.Error(), plain) {
 			t.Fatalf("got %s %q", errs.KindOf(err).Name(), err)
 		}
 	}
@@ -210,7 +210,7 @@ func TestRunTimeout(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("timeout did not kill the child")
 	}
-	if errs.KindOf(err) != errs.TimeoutExpired || !errs.Is(err, errs.SubprocessError) {
+	if errs.KindOf(err) != errs.TimedOut || errs.Is(err, errs.Failed) {
 		t.Fatalf("got %v", err)
 	}
 	if !strings.Contains(err.Error(), "timed out after 0.1 seconds") || !strings.Contains(err.Error(), "sleep 10") {
@@ -315,7 +315,7 @@ func TestResolveArgv(t *testing.T) {
 	if _, err := ResolveArgv([]string{"/proc/self/fd/12"}, []int{1}); err == nil {
 		t.Fatal("unlisted descriptor accepted")
 	}
-	if _, err := ResolveArgv([]string{"a"}, []int{-1}); !errs.Is(err, errs.ValueError) {
+	if _, err := ResolveArgv([]string{"a"}, []int{-1}); !errs.Is(err, errs.Invalid) {
 		t.Fatalf("negative fd: %v", err)
 	}
 }
@@ -338,7 +338,7 @@ func TestRunClosedDescriptorIsOSError(t *testing.T) {
 	f.Close()
 	_, err = Run([]string{"cat", fmt.Sprintf("/proc/self/fd/%d", fd)}, Options{PassFDs: []int{fd}})
 	var errno syscall.Errno
-	if !errs.Is(err, errs.OSError) || !errors.As(err, &errno) || errno != syscall.EBADF {
+	if !errs.Is(err, errs.OS) || !errors.As(err, &errno) || errno != syscall.EBADF {
 		t.Fatalf("got %v", err)
 	}
 }

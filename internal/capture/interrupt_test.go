@@ -15,13 +15,13 @@ func interrupt() error {
 }
 
 // Ctrl-C during the copy of a stop-mode backup: the deferred cleanup restarts
-// the stopped services and the KeyboardInterrupt goes on.
+// the stopped services and the UserInterrupt goes on.
 func TestInterruptedStopModeCopyRestartsTheServices(t *testing.T) {
 	root := t.TempDir()
 	stubCopy(t, nil, interrupt())
 	fake := fakeServices(t, "app")
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
-	if !errs.Is(err, errs.KeyboardInterrupt) || len(fake.Calls) != 2 || !isStart(fake.Calls[1].Argv) {
+	if !errs.Is(err, errs.UserInterrupt) || len(fake.Calls) != 2 || !isStart(fake.Calls[1].Argv) {
 		t.Fatal(err, fake.Argvs())
 	}
 }
@@ -41,7 +41,7 @@ func TestSecondInterruptDuringRestartPropagates(t *testing.T) {
 	}
 	captureStderr(t)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
-	if !errs.Is(err, errs.KeyboardInterrupt) || len(errs.Notes(err)) != 0 {
+	if !errs.Is(err, errs.UserInterrupt) || len(errs.Notes(err)) != 0 {
 		t.Fatal(err, errs.Notes(err))
 	}
 }
@@ -55,7 +55,7 @@ func TestInterruptedHooksCopyRunsTheAfterHook(t *testing.T) {
 		return nil
 	})
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
-	if !errs.Is(err, errs.KeyboardInterrupt) || len(ran) != 2 || ran[1] != "after" {
+	if !errs.Is(err, errs.UserInterrupt) || len(ran) != 2 || ran[1] != "after" {
 		t.Fatal(err, ran)
 	}
 }

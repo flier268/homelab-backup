@@ -113,7 +113,7 @@ func Restore(args []string) error {
 	currentLock := defaultLockFile
 	if regularNoSymlink(live) {
 		lock, err := configLockPath(live)
-		if errs.Is(err, errs.KeyboardInterrupt) {
+		if errs.Is(err, errs.UserInterrupt) {
 			return err
 		}
 		if err != nil {
@@ -132,7 +132,7 @@ func Restore(args []string) error {
 	}
 	if regularNoSymlink(live) {
 		confirmed, err := configLockPath(live)
-		if errs.Is(err, errs.KeyboardInterrupt) {
+		if errs.Is(err, errs.UserInterrupt) {
 			return err
 		}
 		if err != nil {

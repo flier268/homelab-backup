@@ -117,7 +117,7 @@ func expandUser(p posixPath) (posixPath, error) {
 		account, err = user.Lookup(p.parts[0][1:])
 	}
 	if err != nil {
-		return p, errs.Runtime("cannot determine home directory for %s", p.parts[0])
+		return p, errs.Failedf("cannot determine home directory for %s", p.parts[0])
 	}
 	if account != nil {
 		home = account.HomeDir
@@ -136,7 +136,7 @@ func lexicalAbsolute(path string) (posixPath, error) {
 		return p, err
 	}
 	if p.root == "" {
-		return p, errs.Value("path must be absolute: %s", p)
+		return p, errs.Invalidf("path must be absolute: %s", p)
 	}
 	return parsePath(normpath(p.String())), nil
 }

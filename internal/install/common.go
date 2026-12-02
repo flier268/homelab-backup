@@ -285,7 +285,7 @@ func capture(argv ...string) (string, error) {
 func succeeds(argv ...string) (bool, error) {
 	result, err := run(argv, runner.Options{Quiet: true, Capture: true, NoCheck: true})
 	if err != nil {
-		if errs.Is(err, errs.KeyboardInterrupt) {
+		if errs.Is(err, errs.UserInterrupt) {
 			return false, err
 		}
 		return false, nil

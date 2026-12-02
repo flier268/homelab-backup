@@ -46,7 +46,7 @@ func TestIntegrationNestedSubvolumeIsRejected(t *testing.T) {
 	}
 	defer unix.Close(fd)
 	err = ValidateSourceTree(fd, payload, "btrfs")
-	if !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), "nested Btrfs") {
+	if !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), "nested Btrfs") {
 		t.Fatalf("got %v, want a ValueError about a nested Btrfs subvolume", err)
 	}
 }

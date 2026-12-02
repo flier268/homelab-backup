@@ -48,7 +48,7 @@ Messages must be readable English and name the file, service, unit or action
 they are about. Keep the `ERROR:`, `WARNING:`, `SKIP:` and `ALERT:` prefixes,
 their count and their order: the parity harness compares those, and the
 subjects mentioned, not the wording (`parity/README.md`). Never print an error
-kind name (`ValueError`, ...) to the operator. The only places a kind name
+kind name (`errs.KindOf(err).Name()`) to the operator. The only places a kind name
 leaves the process are the `BACKUPCTL_FAILURE_TYPE` variable that `on_failure`
 actions receive (scripts may branch on it) and `BACKUPCTL_DEBUG=1` output.
 
@@ -98,11 +98,25 @@ with a test that uses it.
 
 ## Errors and exit codes
 
-`internal/errs` defines the error kinds that control flow depends on
-(`errs.Value`, `errs.Runtime`, `errs.Errorf(kind, ...)`, `errs.NewKind` for a
-package's own kind, `errs.FromOS` for OS errors, `errs.Exit` / `errs.Die` for
-a requested exit). Test a category with `errs.Is(err, errs.ValueError)`; the
-package comment explains the rules. Return errors; never panic or call
+`internal/errs` defines the error kinds that control flow depends on:
+`errs.Invalid` (bad input or configuration), `errs.Failed` (an operation that
+could not complete), `errs.OS` with `errs.NotFound`, `errs.Exists`,
+`errs.Permission` and `errs.NotDir`, and the two request kinds
+`errs.ExitRequest` and `errs.UserInterrupt`. Construct with `errs.Invalidf`,
+`errs.Failedf`, `errs.Errorf(kind, ...)`, `errs.FromOS` for OS errors and
+`errs.Exit` / `errs.Die` for a requested exit; a package that needs its own
+kind declares it with `errs.NewKind(externalName, parent)`. Test a category
+with `errs.Is(err, errs.Invalid)`. Batch loops that collect an error and go on
+match `errs.Recoverable`, which an exit request or an interrupt never is. The
+package comment explains the rules.
+
+The string given to `errs.NewKind` is the kind's external name, a
+compatibility contract: it is the `BACKUPCTL_FAILURE_TYPE` value that
+`on_failure` actions receive and the kind shown by `BACKUPCTL_DEBUG=1`, and
+the parity fixtures record it (`ValueError` for `errs.Invalid`, `RuntimeError`
+for `errs.Failed`, `CommandError`, `ActionTimeoutError`, ...). Rename Go
+identifiers freely, never those strings; `TestExternalNames` in
+`internal/errs` pins the table. Return errors; never panic or call
 `os.Exit` for expected failures, so deferred cleanup still runs.
 
 `cli.Main` turns the returned error into an exit status:

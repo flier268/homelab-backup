@@ -13,7 +13,7 @@
 // Every descriptor is opened O_CLOEXEC.
 //
 // OS errors are wrapped *os.PathError / *os.SyscallError values; errs.Is
-// classifies them by errno (FileNotFoundError, FileExistsError, ...).
+// classifies them by errno (NotFound, Exists, ...).
 //
 // The geteuid() != 0 relaxations (which let the checks run as an
 // unprivileged user in tests) go through the geteuid test seam;

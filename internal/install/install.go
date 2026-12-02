@@ -161,7 +161,7 @@ func (in *installer) run() error {
 	// this also checks the release layout it will run with.
 	out, err := capture(filepath.Join(next, "backupctl"), "--version")
 	if err != nil || out != "backupctl "+version.Version+"\n" {
-		if errs.Is(err, errs.KeyboardInterrupt) {
+		if errs.Is(err, errs.UserInterrupt) {
 			return err
 		}
 		return fail("the release binary does not run from %s", next)
@@ -508,7 +508,7 @@ func pruneRelease(release string) error {
 	}
 	if tag != "" {
 		id, err := capture("docker", "image", "ls", "--quiet", "--no-trunc", tag)
-		if errs.Is(err, errs.KeyboardInterrupt) {
+		if errs.Is(err, errs.UserInterrupt) {
 			return err
 		}
 		if err != nil {
