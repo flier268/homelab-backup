@@ -1,5 +1,32 @@
 # Testing
 
+## Go 實作（安裝與執行的實作）
+
+macOS 開發機不需安裝 Go；所有 Go 指令都經 `scripts/go-test.sh` 在固定版本的
+`golang` container 內以非 root 執行：
+
+```bash
+scripts/go-test.sh          # gofmt 檢查、go vet ./...、go test ./...
+scripts/go-test.sh build    # dist/backupctl-linux-{amd64,arm64}，靜態連結
+scripts/go-test.sh deps     # go get -u ./... && go mod tidy，更新 go.mod／go.sum
+parity/run.sh verify --binary dist/backupctl-linux-amd64
+```
+
+開發時可直接執行 `dist/backupctl-linux-amd64`（或在 Linux 上 `go run ./cmd/backupctl`）。
+只有從 `/usr/local/lib/homelab-backup/releases/release.*/backupctl`（即
+`/usr/local/sbin/backupctl` 指向的位置）執行時，binary 才會取得 release lease 並
+使用 release 的 helper image 與 `GUIDE.html`；其他位置一律視為開發執行，不讀
+`current`、不改環境變數。
+
+Release archive 與 workflow 使用同一支 `scripts/build-release-archive.sh VERSION REV
+GUIDE_HTML BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
+
+## Python 實作（移除前）
+
+Shell 腳本測試（`tests/test_shell_scripts.py`）會透過 `config-ops-runtime.sh`
+執行 Go binary 的 `config-ops`，因此跑 Python 單元測試前要先
+`scripts/go-test.sh build` 產生 `dist/`。
+
 已執行下列靜態與 smoke tests：
 
 - 先建立測試用虛擬環境：`python3 -m venv .venv`
@@ -14,9 +41,10 @@
 - `bash -n backup-configs.sh`
 - `bash -n restore-configs.sh`
 - `bash -n config-ops-runtime.sh`
-- `shellcheck install.sh uninstall.sh backup-configs.sh restore-configs.sh config-ops-runtime.sh`
-- `python3 -m unittest discover -s tests -v`
-- repository 與模擬安裝後的 `backupctl --help`、`backupctl --version`
+- `shellcheck install.sh uninstall.sh backup-configs.sh restore-configs.sh config-ops-runtime.sh scripts/build-release-archive.sh`
+- `python3 -m unittest discover -s tests -v`（在 Linux container 內，例如
+  `python:3.12-slim` 加 `rsync git acl attr` 與鎖定依賴、非 root、umask 022）
+- repository 的 `./backupctl --help`、`./backupctl --version`
 
 Python 單元測試依 package 元件拆分為 `test_schedule.py`、`test_config.py`、
 `test_storage.py`、`test_backup.py`、`test_restore.py` 與 `test_cli.py`；共用測試
@@ -100,20 +128,47 @@ git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed
 
 ### Python 與 Go 的端對端測試
 
-先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`，再執行：
+先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`，或以
+`HOMELAB_VM_RELEASE_ARCHIVE` 指定 `scripts/build-release-archive.sh` 產生的
+release archive，再執行：
 
 ```bash
 ./vm-test.sh e2e-clean                 # 全新 VM、全部 phase，最後關機
 ./vm-test.sh e2e                       # 沿用執行中的 VM
 ./vm-test.sh e2e crossrestore rebuild  # 只跑指定 phase
 ./vm-test.sh e2e gounit                # Go 單元測試：真 root 與 tester 各跑一次
+
+HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz ./vm-test.sh e2e-clean
+HOMELAB_VM_E2E_MODE=go ./vm-test.sh e2e-clean          # 只測 Go，不比對 Python
+HOMELAB_VM_OLD_TREE=/path/old-tree.tar.gz \
+  HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz \
+  ./vm-test.sh e2e-clean upgrade                       # 從 Python 版安裝升級
 ```
 
-`vm-guest-e2e.sh` 在 guest 內以 `install.sh` 安裝 Python 版（`backupctl`），
-另以 `backupctl-go` wrapper 安裝 Go binary（wrapper 補上 launcher 提供的
-release 環境變數）。接著建立 files、stop、hooks、live、Btrfs snapshot 等真實
-Docker Compose 服務與本機 restic repository，逐項比對兩個實作：唯讀指令、
-備份內容與 inventory、服務狀態、交叉還原與重建、鎖、排程、maintenance、
-`run_as` 身分、SIGINT、systemd 與 config-ops。每項斷言印出 `PASS`／`FAIL`；
-兩個實作共同、已記錄的 Python 行為印為 `KNOWN`。結果累積在 guest 的
-`/var/tmp/e2e/results.txt`，任何 `FAIL` 都會讓腳本以非零結束。
+`vm-guest-e2e.sh` 在 guest 內以 `install.sh` 安裝 Go 版：有 release archive 時
+從解開的 archive 安裝（使用其中的預建 binary），否則從複製進去的 checkout 與
+`dist/` 安裝，並檢查 release 目錄、`/usr/local/sbin/backupctl` symlink、lease 與
+helper image 標籤。安裝與之後的每個 Go 指令、config 腳本都在 PATH 最前面放一組
+`python3` tripwire：呼叫會被記錄，phase 結束時若有紀錄即判定 `FAIL`。
+
+有兩種模式：
+
+- `compare`（預設）：另以 checkout 的 Python 程式建立 venv 與
+  `/usr/local/sbin/backupctl-py`，逐項比對兩個實作；
+- `go`：只執行 Go，比對的兩邊都是已安裝的 `backupctl`。
+
+接著建立 files、stop、hooks、live、Btrfs snapshot 等真實 Docker Compose 服務與
+本機 restic repository，逐項驗證：唯讀指令、備份內容與 inventory、服務狀態、
+交叉還原與重建、鎖、排程、maintenance、`run_as` 身分、SIGINT、每個 systemd unit
+的 `systemctl start`、config 腳本（`backup-configs.sh`／`restore-configs.sh`，含被
+竄改的 archive 被拒）、launcher（重新安裝時執行中的 `backupctl` 持有 lease，其
+release 保留、helper image 被刪後自動重建），以及 `uninstall.sh`（有 lease
+holder 時拒絕、沒有時完整移除，最後重新安裝）。
+
+`upgrade` phase 不在預設清單：它先以 `HOMELAB_VM_OLD_TREE`（例如
+`git archive origin/master`）安裝舊的 Python 版並備份，在舊版 `backupctl` 執行中
+以新 archive 執行 `install.sh`，確認舊程序正常結束、timers 與 state 沿用、Go 版
+能讀取並還原舊版的 snapshot。
+
+每項斷言印出 `PASS`／`FAIL`；兩個實作共同、已記錄的 Python 行為印為 `KNOWN`。
+結果累積在 guest 的 `/var/tmp/e2e/results.txt`，任何 `FAIL` 都會讓腳本以非零結束。

@@ -56,14 +56,8 @@ sudo backupctl validate
 
 ## 全新安裝
 
-```bash
-cd ~/Apps
-git clone https://github.com/flier268/homelab-backup.git
-cd homelab-backup
-sudo ./install.sh
-```
-
-也可從 GitHub Releases 下載版本化的 `homelab-backup-X.Y.Z.tar.gz`，先用同一個
+`backupctl` 是單一靜態 Go binary（`linux/amd64` 與 `linux/arm64`），主機不需要
+Python。建議從 GitHub Releases 下載版本化的 `homelab-backup-X.Y.Z.tar.gz`，先用同一個
 Release 內的 `SHA256SUMS` 驗證，再解壓並執行安裝：
 
 ```bash
@@ -73,13 +67,49 @@ cd homelab-backup-X.Y.Z
 sudo ./install.sh
 ```
 
-維護者推送與 `homelab_backup.VERSION` 相同的 `vX.Y.Z` 標籤後，GitHub Actions
-會在 CI 全數通過時自動建立 Release、產生 release notes，並附上 archive 與
-checksum。一般 push 與 pull request 只執行 CI，不會發布。
+Release archive 已附預先建置的 `dist/backupctl-linux-amd64` 與
+`dist/backupctl-linux-arm64`，安裝器依 `uname -m` 選擇（`x86_64` → amd64、
+`aarch64` → arm64；其他架構直接拒絕）。
 
-升版時只需修改 `homelab_backup/__init__.py` 的 `VERSION`，不必全域取代測試
-內容。提交並確認 CI 通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；
-Release workflow 會拒絕 tag 與 `VERSION` 不一致的發布。
+也可以從 Git checkout 安裝：
+
+```bash
+cd ~/Apps
+git clone https://github.com/flier268/homelab-backup.git
+cd homelab-backup
+sudo ./install.sh
+```
+
+Git checkout 不含 binary；安裝器每次都會以 `scripts/go-test.sh build` 在固定版本的
+Go container 內重新建置（需要 Docker 與網路，第一次會下載 Go image），避免
+`git pull` 後誤裝舊的 `dist/`。沒有 Docker 時請改用 Release archive。
+
+安裝器會：
+
+1. 依架構選擇 binary，並確認其 `--version` 與 `internal/version/version.go` 一致；
+2. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`；
+3. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
+   `backupctl` binary、`.lease`、helper Dockerfile、`GUIDE.html`，以及建置並測試過的
+   per-release Docker helper image 標籤（`volume-helper-image`）；
+4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
+   binary 的 symlink，最後原子切換 `current`（舊 release 成為 `previous`）；
+5. 清除既不是 `current` 也不是 `previous`、且沒有程序持有 lease 的舊 release 與其
+   helper image。
+
+`backupctl` 從 release 目錄執行時會自行對該 release 的 `.lease` 取得 shared
+`flock`，並使用該 release 的 helper image 標籤與 Dockerfile；helper image 被
+`docker image prune -a` 清掉時會自動重建。因此升級途中已在執行的 `backupctl`
+（包含舊版 Python 實作）不受影響，其 release 會保留到它結束後的下一次安裝。
+
+維護者推送與 `internal/version/version.go` 的 `Version` 相同的 `vX.Y.Z` 標籤後，
+GitHub Actions 會在 CI 全數通過時建置兩種架構的 binary、以
+`scripts/build-release-archive.sh` 組出 archive，自動建立 Release、產生 release
+notes，並附上 archive 與 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
+
+升版時修改 `internal/version/version.go` 的 `Version`（Python 實作移除前，
+`homelab_backup/__init__.py` 的 `VERSION` 也要同步，測試會檢查）。提交並確認 CI
+通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；Release workflow 會拒絕 tag 與
+`Version` 或 binary `--version` 不一致的發布。
 
 安裝期間不要關機；若因斷電中止，重新執行同一個 `install.sh` 讓完整 release
 重新發布。安裝器不維護跨斷電 transaction journal。
@@ -101,8 +131,13 @@ GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨
 也可以手動升級：取得新版本（在 Git checkout 執行 `git pull`，或依上方「全新安裝」
 的步驟下載並驗證 Release archive），再於新版本目錄執行 `sudo ./install.sh`。
 
-安裝器只有在 Python runtime、鎖定依賴、Docker helper、launcher 與 systemd units
-全部準備完成後才原子切換 `current`；失敗時目前版本仍維持啟用。
+舊版（Python）安裝可用同樣的方式直接升級：`install.sh` 會把 Python launcher
+換成指向 Go binary 的 symlink，timers、`/etc/homelab-backup`、state 與 repository
+都沿用；舊的 Python release 先保留為 `previous`，下一次安裝時清除（含 venv 與其
+helper image）。
+
+安裝器只有在 binary、Docker helper、launcher 與 systemd units 全部準備完成後才
+原子切換 `current`；失敗時目前版本仍維持啟用。
 
 升級後可由桌面使用者開啟目前版本隨附的離線指南與設定檔編輯器：
 
@@ -178,6 +213,11 @@ sudo ./backup-configs.sh
 離開暫存目錄前會先用貼入的 `ssh-ed25519` 或 `ssh-rsa` 公鑰經 `age`
 加密，並先確認 `/run` 確實位於 tmpfs。Git 模式只提交密文，另一模式會產生
 timestamped 密文。
+
+`backup-configs.sh` 與 `restore-configs.sh` 不需要 Python：ZIP 封裝、成員白名單與
+大小檢查、受限複製與發布都由已安裝 release 的 `backupctl` 隱藏指令 `config-ops`
+完成，腳本執行期間持有該 release 的 lease。尚未安裝時（開發用 checkout）改用
+`scripts/go-test.sh build` 產生的 `dist/backupctl-linux-<arch>`。
 
 邊界：這是全新專案，只支援目前的加密 archive，不包含舊明文設定或舊 archive
 遷移流程。全域設定、`backup.yaml` 與 snapshot inventory 都使用目前唯一的

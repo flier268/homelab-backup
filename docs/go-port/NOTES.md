@@ -141,3 +141,69 @@ here instead.
     `TimeoutStartSec` expires; the units set no `KillSignal`.
 - **`BACKUPCTL_DEBUG=1`** prints the wrapped causes and notes of the error
   instead of a Python traceback; the exit status stays 1.
+
+## Decisions recorded during phase 6 (packaging)
+
+- **No launcher script.** `/usr/local/sbin/backupctl` is a symlink straight
+  to `releases/release.X/backupctl`, not through `current`. A process that
+  starts while `install.sh` runs resolves either the old release or the new
+  one, never a half-switched `current`, so the switch from a Python launcher
+  to the Go binary has no failure window. `install.sh` replaces the symlink
+  atomically before it switches `current`.
+- **The binary pins its own release** (`internal/launcher`). When the
+  resolved executable is `releases/release.[A-Za-z0-9]+/backupctl`, it takes
+  `LOCK_SH` on that release's `.lease` for its whole life, validates
+  `volume-helper-image` (owner root or the euid, not group/other writable,
+  `O_NOFOLLOW`, keys a subset of `tag`/`image_id`, tag
+  `homelab/volume-rsync:release.*`), and sets the
+  `HOMELAB_BACKUP_RELEASE_*` variables the Python launcher set, overwriting
+  inherited values. The helper Dockerfile variable is set only when the
+  release has the Dockerfile, so the pruned-image rebuild works as before.
+  Any other path is a development run (`dist/`, `go run`) and the
+  environment is left alone. `current` is never read, so a binary that
+  outlives an upgrade keeps its own release and lease, as the Python
+  launcher's re-exec did.
+- **Binary selection.** A release archive ships
+  `dist/backupctl-linux-{amd64,arm64}`; `install.sh` maps `uname -m`
+  (`x86_64`, `aarch64`) and refuses anything else. A Git checkout (`.git`
+  present) is always rebuilt with `scripts/go-test.sh build` into a
+  temporary directory under the library root, because a `dist/` left from
+  an earlier checkout would silently install old code. The chosen binary's
+  `--version` must match `internal/version/version.go`.
+- **Helper metadata is parsed in bash** in `install.sh` and `uninstall.sh`
+  (`helper_tag_from_metadata`). It reads every format any release wrote:
+  the Python installer's JSON with `tag` and `image_id`, and the tag-only
+  form.
+- **Config scripts call the binary only.** They pin the release once
+  (`readlink -f current`, `flock -s` on its lease) and run
+  `release/backupctl config-ops`. From a checkout without an installation
+  they use `dist/backupctl-linux-<arch>` next to the script. The inline
+  Python snippets became hidden `config-ops` commands: `copy-archive`,
+  `copy-untrusted`, `remove-archive`, `create-archive`, `validate-archive`
+  and `extract-archive`, with the same whitelist, 16 MiB member limit,
+  CRC check and regular-file checks.
+- **Extracted config files are created 0600 (directories 0700).** Python's
+  `zipfile` extraction used the umask default. The files are written into
+  a private 0700 workspace and copied into place with explicit modes, so
+  only the intermediate copies are affected.
+- **Release archive layout.** `scripts/build-release-archive.sh` writes the
+  `git archive` tree under `homelab-backup-X.Y.Z/`, plus `GUIDE.html`
+  (0644) and the two binaries in `dist/` (0755, owner 0:0), and a
+  single-record `SHA256SUMS` as `internal/upgrade` expects. The release job
+  uses no Python.
+- **Version source of truth** is `internal/version/version.go`. The workflow
+  rejects a tag that differs from it or from the binary's `--version`.
+  `homelab_backup/__init__.py` must stay equal until Python is removed; a
+  test checks this. `backupctl upgrade` installs only a strictly higher
+  version, so the first Go release must be above 1.0.11 for a Python 1.0.11
+  install to pick it up.
+- **Parity image on Python 3.14.** Python 3.13+ sets `VERIFY_X509_STRICT`,
+  which rejects the harness's stub CA without key usage, so `entry.sh` now
+  adds `keyUsage=critical,keyCertSign,cRLSign`. 3.15 was not used because
+  the locked `pydantic-core` has no cp315 wheel.
+- **Helper image on Alpine 3.24** (`rsync~3.5`, `coreutils~9.11`). The
+  `origin/master` tree pins `rsync~3.4`, which Alpine no longer has, so a
+  fresh install of that tree fails to build its helper; the VM upgrade test
+  patches that one line in the old tree.
+- **`uninstall.sh` refused because a lease is held** has already stopped
+  and disabled the timers. This is the existing behaviour and is kept.
