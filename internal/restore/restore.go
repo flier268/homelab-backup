@@ -41,6 +41,10 @@ var (
 	checkRestoreSpaceFn       = CheckRestoreSpace
 	prepareRestoredManifestFn = PrepareRestoredManifest
 	restoreOneFn              = RestoreOne
+	repositoryServicesFn      = RepositoryServices
+	validatedApplyWorkspaceFn = validatedApplyWorkspace
+	clearControlLeaf          = security.ClearControlLeaf
+	lockAcquire               = lock.Acquire
 	applyOneFn                = ApplyOne
 	validateDockerEnvironment = storage.ValidateDockerEnvironment
 	ensureVolumeHelperImage   = storage.EnsureVolumeHelperImage
@@ -603,7 +607,7 @@ func allRestoreTargets(restoreRoot string) ([][2]string, error) {
 
 // acquire takes the global lock (blocking, as GlobalLock does by default).
 func acquire(c types.GlobalConfig) (*lock.Lock, error) {
-	l, err := lock.Acquire(str(c["lock_file"]), lock.Options{})
+	l, err := lockAcquire(str(c["lock_file"]), lock.Options{})
 	if errors.Is(err, lock.ErrBusy) {
 		return nil, errs.Die("another backupctl process is running")
 	}
@@ -650,7 +654,7 @@ func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 		path := pyJoin(restoreRoot, target[0], target[1])
 		_, err := security.ValidateControlRoot(path, false)
 		if err == nil {
-			err = security.ClearControlLeaf(path)
+			err = clearControlLeaf(path)
 		}
 		if err == nil {
 			removed++
@@ -680,7 +684,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	if len(args.Services) > 0 && args.All {
 		return errs.Die("specify services or --all, but not both")
 	}
-	available, err := RepositoryServices(c)
+	available, err := repositoryServicesFn(c)
 	if err != nil {
 		return err
 	}
@@ -811,7 +815,7 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 			if err := applyOneFn(c, m, root, args.Start); err != nil {
 				return err
 			}
-			if err := security.ClearControlLeaf(root); err != nil {
+			if err := clearControlLeaf(root); err != nil {
 				if !errs.Is(err, errs.Exception) {
 					return err
 				}
@@ -879,7 +883,7 @@ func CmdApply(c types.GlobalConfig, args ApplyArgs) error {
 		return err
 	}
 	defer l.Release()
-	root, err := validatedApplyWorkspace(c, args.Service, args.RestoreDir)
+	root, err := validatedApplyWorkspaceFn(c, args.Service, args.RestoreDir)
 	if err != nil {
 		return err
 	}
