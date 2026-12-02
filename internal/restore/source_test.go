@@ -63,6 +63,7 @@ func realRun(t *testing.T) *runnertest.Fake {
 func manifestFor(dir string) map[string]any { return map[string]any{"_dir": dir} }
 
 func TestExistingDirectoryTargetRejectsNestedMountBeforeRsync(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	target := filepath.Join(base, "live")
@@ -84,6 +85,7 @@ func TestExistingDirectoryTargetRejectsNestedMountBeforeRsync(t *testing.T) {
 }
 
 func TestExistingDirectoryRestoreStaysOnOneFilesystem(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	target := filepath.Join(base, "live")
@@ -99,6 +101,7 @@ func TestExistingDirectoryRestoreStaysOnOneFilesystem(t *testing.T) {
 }
 
 func TestExistingNestedTargetMayBeInsideContainerOwnedDataTree(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	staged := filepath.Join(restored, "paths", "saved")
@@ -123,6 +126,7 @@ func TestExistingNestedTargetMayBeInsideContainerOwnedDataTree(t *testing.T) {
 }
 
 func TestRestoreKeepsWritingToPinnedTargetAfterParentSwap(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	staged := filepath.Join(restored, "paths", "saved")
@@ -160,6 +164,7 @@ func TestRestoreKeepsWritingToPinnedTargetAfterParentSwap(t *testing.T) {
 }
 
 func TestRebuildRecreatesMissingDataAncestorsWithSnapshotMode(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	staged := filepath.Join(restored, "paths", "saved")
@@ -193,6 +198,7 @@ func TestRebuildRecreatesMissingDataAncestorsWithSnapshotMode(t *testing.T) {
 }
 
 func TestRebuildOldSnapshotRefusesToGuessMissingAncestorOwner(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	mkdirs(t, filepath.Join(restored, "paths", "saved"))
@@ -208,6 +214,7 @@ func TestRebuildOldSnapshotRefusesToGuessMissingAncestorOwner(t *testing.T) {
 }
 
 func TestRebuildDirectoryIsNotPublishedUntilRsyncSucceeds(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	staged := filepath.Join(restored, "paths", "saved")
@@ -233,6 +240,7 @@ func TestRebuildDirectoryIsNotPublishedUntilRsyncSucceeds(t *testing.T) {
 }
 
 func TestMissingPresentPathIsRejected(t *testing.T) {
+	quiet(t)
 	for _, req := range []any{nil, false} {
 		dir := t.TempDir()
 		root := filepath.Join(dir, "restore")
@@ -250,6 +258,7 @@ func TestMissingPresentPathIsRejected(t *testing.T) {
 }
 
 func TestInventoryMarksAbsentOptionalPathWithoutGuessingItsType(t *testing.T) {
+	quiet(t)
 	dir := t.TempDir()
 	root := filepath.Join(dir, "restore")
 	mkdirs(t, root)
@@ -266,6 +275,7 @@ func TestInventoryMarksAbsentOptionalPathWithoutGuessingItsType(t *testing.T) {
 }
 
 func TestHardlinksAreRebuiltOnlyInsideDestinationPayload(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	restored := filepath.Join(base, "restore")
 	staged := filepath.Join(restored, "paths", "data")
@@ -296,6 +306,7 @@ func TestHardlinksAreRebuiltOnlyInsideDestinationPayload(t *testing.T) {
 }
 
 func TestPathRestoreFiltersArePassedAndPreserveOtherData(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	root := filepath.Join(base, "restore")
 	staged := filepath.Join(root, "paths", "data")
@@ -330,6 +341,7 @@ func TestPathRestoreFiltersArePassedAndPreserveOtherData(t *testing.T) {
 }
 
 func TestRebuildDoesNotReapplyPathFilters(t *testing.T) {
+	quiet(t)
 	base := t.TempDir()
 	root := filepath.Join(base, "restore")
 	staged := filepath.Join(root, "paths", "data")
@@ -352,6 +364,7 @@ func TestRebuildDoesNotReapplyPathFilters(t *testing.T) {
 }
 
 func TestFileSourceUsesSnapshotInventoryName(t *testing.T) {
+	quiet(t)
 	dir := t.TempDir()
 	root := filepath.Join(dir, "restore")
 	staged := filepath.Join(root, "paths", "env")
@@ -375,6 +388,7 @@ func TestFileSourceUsesSnapshotInventoryName(t *testing.T) {
 }
 
 func TestTypeChangesReplaceTargetWithoutFollowingSymlinks(t *testing.T) {
+	quiet(t)
 	cases := []struct {
 		name, kind, artifact string
 		setup                func(t *testing.T, target, victim string)
