@@ -134,6 +134,11 @@ var parserCommands = []command{
 			"healthchecks only notifies when the check changes state. Success pings come only from \"status --notify\".",
 		positionals: []positional{{name: "unit", nargs: "1"}}},
 	{name: "docs"},
+	{name: "inventory",
+		help: "list a directory tree as versioned JSON Lines for the config editor (names and types only; no root needed)",
+		description: "Print the directory tree under PATH (default: the current directory) as versioned JSON Lines for the offline config editor. " +
+			"Only names and types are read, never file contents. Symlinks are listed but not followed; sockets, FIFOs and devices are left out.",
+		positionals: []positional{{name: "path", nargs: "?", help: "directory to list (default: .)"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
 }
 

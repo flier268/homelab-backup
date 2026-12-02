@@ -163,7 +163,7 @@ function apply(): void {
       <div class="command-card__heading">
         <div>
           <strong>1. 在服務根目錄產生清單</strong>
-          <p>使用版本化 JSON Lines，避免 ls 輸出受語系或特殊檔名影響。</p>
+          <p>由 backupctl 輸出版本化 JSON Lines，避免 ls 輸出受語系或特殊檔名影響；主機不需要 Python，也不需要 root。</p>
         </div>
         <el-button type="primary" plain @click="copyCommand">複製命令</el-button>
       </div>
@@ -189,7 +189,7 @@ function apply(): void {
           v-model="inventoryText"
           type="textarea"
           :rows="9"
-          placeholder="貼上 homelab-backup inventory JSON Lines"
+          placeholder="貼上 backupctl inventory 的輸出"
         />
         <el-button class="top-gap" type="primary" @click="parse">解析清單</el-button>
         <el-alert

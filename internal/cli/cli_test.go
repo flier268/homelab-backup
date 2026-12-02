@@ -471,7 +471,7 @@ func TestCommandsGetTheirArguments(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		switch c.name {
-		case "docs", "upgrade", "notify-failure", "status":
+		case "docs", "inventory", "upgrade", "notify-failure", "status":
 		default:
 			if commands[c.name] == nil {
 				t.Errorf("parser entry %q has no command", c.name)

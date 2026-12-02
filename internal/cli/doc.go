@@ -6,5 +6,8 @@
 // The hidden "config-ops" subcommand forwards its arguments to
 // configops.Main, replacing "python -m homelab_backup.config_ops".
 //
-// Allowed internal imports: backup, config, configops, docs, errs, lock, maintenance, restore, runner, stdio, types, upgrade, version.
+// The "inventory" subcommand prints treelist's directory listing for the
+// config editor and, like "docs", needs neither root, config nor the lock.
+//
+// Allowed internal imports: backup, config, configops, docs, errs, lock, maintenance, restore, runner, stdio, treelist, types, upgrade, version.
 package cli
