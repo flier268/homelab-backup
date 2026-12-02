@@ -10,7 +10,6 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BTRFS_DEVICE=/dev/disk/by-id/virtio-homelab-btrfs
 BTRFS_ROOT=/mnt/homelab-backup-btrfs
 HELPER_IMAGE=homelab/volume-rsync:1
-VENV=/opt/homelab-backup-test-venv
 GO_VERSION="$(sed -n 's/^GO_IMAGE=golang:\([0-9.]*\)-.*/\1/p' "$ROOT_DIR/scripts/go-test.sh")"
 GO_ROOT=/opt/homelab-backup-test-go
 SCRIPTS=(
@@ -114,31 +113,5 @@ for name in "${ROOT_ONLY_TESTS[@]}"; do
     exit 1
   }
 done
-
-# The Python implementation, while it is still in the tree.
-if [[ -d "$ROOT_DIR/homelab_backup" ]]; then
-  command -v python3 >/dev/null 2>&1 || { printf 'ERROR: missing guest command: python3\n' >&2; exit 1; }
-  if [[ ! -x "$VENV/bin/python" ]]; then
-    python3 -m venv "$VENV"
-  fi
-  "$VENV/bin/python" -m pip install \
-    --disable-pip-version-check --require-hashes -r "$ROOT_DIR/requirements.txt"
-  sudo -u tester "$VENV/bin/python" -m py_compile \
-    "$ROOT_DIR/backupctl" "$ROOT_DIR"/homelab_backup/*.py
-  cd -- "$ROOT_DIR"
-  # The Python shell-script tests run config-ops-runtime.sh, which runs the
-  # Go binary's config-ops from dist/ when no release is installed.
-  [[ -x "$ROOT_DIR/dist/backupctl-linux-amd64" ]] || {
-    printf 'ERROR: dist/backupctl-linux-amd64 is missing; run scripts/go-test.sh build first.\n' >&2
-    exit 1
-  }
-  sudo -u tester env PATH="$VENV/bin:$PATH" \
-    "$VENV/bin/python" -m unittest discover -s tests -v
-  PATH="$VENV/bin:$PATH" \
-  HOMELAB_BACKUP_INTEGRATION=1 \
-  HOMELAB_BACKUP_BTRFS_ROOT="$BTRFS_ROOT" \
-  HOMELAB_BACKUP_VOLUME_HELPER_IMAGE="$HELPER_IMAGE" \
-    "$VENV/bin/python" -m unittest tests.test_integration -v
-fi
 
 printf '\nVM integration tests completed successfully.\n'

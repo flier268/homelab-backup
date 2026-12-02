@@ -47,10 +47,10 @@ That way the sandbox can sit at the real paths backupctl insists on:
 |---|---|
 | `parity/run.sh verify --binary PATH [NAME...]` | Verify any Linux binary. |
 | `parity/run.sh record --binary PATH [NAME...]` | Re-record goldens from a binary (see "Frozen reference data"). |
-| `parity/run.sh record [NAME...]` | Record goldens from Python (only while it is in the tree). |
-| `parity/run.sh verify [NAME...]` | Verify Python against the goldens (only while it is in the tree). |
-| `parity/run.sh fixtures` | Regenerate `fixtures/*.json` (only while Python is in the tree). |
-| `parity/run.sh check-fixtures` | Regenerate the fixtures and diff them against the checked-in files (only while Python is in the tree). |
+| `parity/run.sh record [NAME...]` | Record goldens from Python (needs the removed Python implementation; exits 2). |
+| `parity/run.sh verify [NAME...]` | Verify Python against the goldens (needs the removed Python implementation; exits 2). |
+| `parity/run.sh fixtures` | Regenerate `fixtures/*.json` (needs the removed Python implementation; exits 2). |
+| `parity/run.sh check-fixtures` | Regenerate the fixtures and diff them against the checked-in files (needs the removed Python implementation; exits 2). |
 | `parity/run.sh list` | List the scenarios. |
 | `parity/run.sh shell` | Open a container shell. |
 
@@ -292,8 +292,7 @@ Scenario keys:
 | `capture` | Extra stdout/stderr regexes to compare, as `<capture I: REGEX> (GROUPS) [subjects]`. Put the part that carries behaviour in a capture group, for example `(DUE\|skip)`. |
 | `expect_exit`, `expect_text` | Checked at record time so a scenario cannot silently test the wrong thing. |
 
-Then run `parity/run.sh record --binary dist/backupctl-linux-amd64 NAME`
-(or `record NAME` while the Python implementation is still in the tree),
+Then run `parity/run.sh record --binary dist/backupctl-linux-amd64 NAME`,
 read the golden, and commit both files.
 
 ## Golden fixtures

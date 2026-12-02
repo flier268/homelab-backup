@@ -46,8 +46,6 @@ Environment overrides:
   HOMELAB_VM_STATE_DIR     VM state directory (default: .vm-test)
   HOMELAB_VM_IMAGE_URL     Ubuntu cloud image URL
   HOMELAB_VM_CHECKSUM_URL  SHA256SUMS URL matching the image
-  HOMELAB_VM_E2E_MODE      e2e mode: compare (Go against this checkout's Python, the
-                           default) or go (Go only)
   HOMELAB_VM_RELEASE_ARCHIVE
                            Release archive (scripts/build-release-archive.sh) that e2e
                            installs instead of the copied tree (which needs dist/)
@@ -134,7 +132,6 @@ packages:
   - ca-certificates
   - curl
   - docker.io
-  - python3-venv
   - rclone
   - restic
   - rsync
@@ -248,12 +245,7 @@ copy_file_to_guest() {
 }
 
 run_e2e_in_vm() {
-  local mode="${HOMELAB_VM_E2E_MODE:-compare}" env_args phases="" phase
-  [[ "$mode" == compare || "$mode" == go ]] || {
-    printf 'ERROR: HOMELAB_VM_E2E_MODE must be compare or go\n' >&2
-    return 2
-  }
-  env_args="HOMELAB_E2E_MODE=$mode"
+  local env_args="" phases="" phase
   if [[ -z "${HOMELAB_VM_RELEASE_ARCHIVE:-}" && ! -f "$ROOT_DIR/dist/backupctl-linux-amd64" ]]; then
     printf 'ERROR: dist/backupctl-linux-amd64 not found (run scripts/go-test.sh build) and no HOMELAB_VM_RELEASE_ARCHIVE given\n' >&2
     return 1

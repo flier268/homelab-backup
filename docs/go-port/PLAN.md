@@ -1,5 +1,15 @@
 # Go port plan
 
+> **Status: complete.** The Go binary is the only implementation; the Python
+> implementation (`homelab_backup/`, the root `backupctl` launcher,
+> `requirements.in`/`requirements.txt`) and its tests (`tests/`) have been
+> removed. Their test cases were ported to Go (`internal/shelltest` for the
+> scripts, units, Dockerfile and docs contract; opt-in `TestIntegration*`
+> tests for Btrfs and Docker). The parity goldens and fixtures under
+> `parity/` remain as frozen reference data (`parity/README.md`). This plan
+> and `NOTES.md`/`CONVENTIONS.md` are kept as the record of how the port was
+> done; references in them to Python files describe the tree at that time.
+
 Port `backupctl` from Python to Go so hosts no longer need a Python runtime,
 then use the single binary to simplify installation.
 
