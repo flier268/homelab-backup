@@ -23,12 +23,15 @@ BUILD_UID=10001
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # The derived image adds the tools later tests need (rsync copies real
-# trees; acl and attr inspect ACLs and xattrs) and a fixed non-root user
+# trees; acl and attr inspect ACLs and xattrs; internal/shelltest runs the
+# config scripts with age, ssh-keygen, flock and runuser from util-linux,
+# and checks the units with systemd-analyze) and a fixed non-root user
 # that owns the cache mount point, so a fresh named volume is created with
 # that owner.
 dockerfile="FROM ${GO_IMAGE}
 RUN apt-get update \\
  && apt-get install --yes --no-install-recommends rsync git acl attr \\
+      age openssh-client util-linux systemd \\
  && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid ${BUILD_UID} --user-group --create-home --home-dir /home/builder builder \\
  && mkdir -p /cache /work \\
