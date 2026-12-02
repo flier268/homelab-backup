@@ -102,93 +102,93 @@ exit: 0
             |     - {id: gone, name: gone_volume, required: false}
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
-            |   "service": "demo",
-            |   "service_directory": "/srv/parity/services/web",
-            |   "service_relative_directory": "web",
-            |   "paths": [
-            |     {
-            |       "id": "tree",
-            |       "path": "/srv/parity/data/demo",
-            |       "type": "directory",
-            |       "present": true,
-            |       "ancestors": [
-            |         {
-            |           "path": "srv",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         }
-            |       ],
-            |       "capture_method": "quiesced-copy"
-            |     }
-            |   ],
-            |   "volumes": [
-            |     {
-            |       "id": "db",
-            |       "compose_volume": "dbdata",
-            |       "actual_name": "webproj_dbdata",
-            |       "present": true,
-            |       "capture_method": "quiesced-copy"
-            |     },
-            |     {
-            |       "id": "named",
-            |       "name": "shared_named",
-            |       "actual_name": "shared_named",
-            |       "present": true,
-            |       "capture_method": "quiesced-copy"
-            |     },
-            |     {
-            |       "id": "gone",
-            |       "name": "gone_volume",
-            |       "actual_name": "gone_volume",
-            |       "present": false,
-            |       "capture_method": "quiesced-copy"
-            |     }
-            |   ],
             |   "compose": {
-            |     "project_name": "webproj",
             |     "compose_files": [
             |       "compose.yaml"
             |     ],
+            |     "project_name": "webproj",
             |     "services": [
             |       "app",
             |       "db"
             |     ],
             |     "volumes": [
             |       {
+            |         "actual_name": "webproj_dbdata",
             |         "id": "db",
-            |         "logical_name": "dbdata",
-            |         "actual_name": "webproj_dbdata"
+            |         "logical_name": "dbdata"
             |       },
             |       {
-            |         "id": "named",
-            |         "actual_name": "shared_named"
+            |         "actual_name": "shared_named",
+            |         "id": "named"
             |       },
             |       {
-            |         "id": "gone",
-            |         "actual_name": "gone_volume"
+            |         "actual_name": "gone_volume",
+            |         "id": "gone"
             |       }
             |     ]
             |   },
             |   "consistency": {
-            |     "mode": "external",
             |     "guarantee": "quiesced-copy",
+            |     "mode": "external",
             |     "optional_action_failures": [],
             |     "writers": []
-            |   }
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "quiesced-copy",
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/demo",
+            |       "present": true,
+            |       "type": "directory"
+            |     }
+            |   ],
+            |   "service": "demo",
+            |   "service_directory": "/srv/parity/services/web",
+            |   "service_relative_directory": "web",
+            |   "version": 1,
+            |   "volumes": [
+            |     {
+            |       "actual_name": "webproj_dbdata",
+            |       "capture_method": "quiesced-copy",
+            |       "compose_volume": "dbdata",
+            |       "id": "db",
+            |       "present": true
+            |     },
+            |     {
+            |       "actual_name": "shared_named",
+            |       "capture_method": "quiesced-copy",
+            |       "id": "named",
+            |       "name": "shared_named",
+            |       "present": true
+            |     },
+            |     {
+            |       "actual_name": "gone_volume",
+            |       "capture_method": "quiesced-copy",
+            |       "id": "gone",
+            |       "name": "gone_volume",
+            |       "present": false
+            |     }
+            |   ]
             | }
         d 0700 0:0 paths
         d 0750 1500:1500 paths/tree
@@ -237,7 +237,7 @@ exit: 0
 + docker volume inspect shared_named
 + docker run --rm --network none --mount type=volume,src=shared_named,dst=/src,readonly --mount type=bind,src=/var/lib/homelab-backup/staging/demo/volumes/named,dst=/dst homelab/volume-rsync:parity rsync -aHAX --numeric-ids --delete /src/ /dst/
 + docker volume inspect gone_volume
-SKIP: optional Docker volume is unavailable: gone_volume
+SKIP: []
 + restic backup . --host parity-host --tag service:demo
 
 == stderr (selected lines) ==
@@ -270,14 +270,14 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

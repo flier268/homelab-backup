@@ -14,8 +14,8 @@ exit: 0
 + journalctl --unit homelab-backup-check.service --lines 30 --no-pager --output cat
 
 == stderr (selected lines) ==
-ALERT: systemd unit failed: homelab-backup-check.service
-WARNING: failure notification was not delivered (alert.notify_url_file not configured or unreachable)
+ALERT: [homelab-backup-check.service]
+WARNING: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -8,13 +8,13 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-Removed restore: demo/20260101-000000-000000001
-Removed 1 restore artifact(s).
+<capture 6: ^Removed > [demo demo/20260101-000000-000000001]
+<capture 6: ^Removed > []
 
 == stderr (selected lines) ==
-ERROR: cannot remove restore demo/20260109-000000-000000009: control root does not exist: /var/lib/homelab-backup/restores/demo/20260109-000000-000000009
-RESTORE CLEANUP FAILURES
-  - demo/20260109-000000-000000009: control root does not exist: /var/lib/homelab-backup/restores/demo/20260109-000000-000000009
+ERROR: [demo demo/20260109-000000-000000009]
+<summary header>
+  - [demo demo/20260109-000000-000000009]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

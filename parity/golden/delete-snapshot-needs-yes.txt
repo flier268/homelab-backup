@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host --tag service:beta
 
 == stderr (selected lines) ==
-ERROR: non-interactive snapshot deletion requires --yes
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

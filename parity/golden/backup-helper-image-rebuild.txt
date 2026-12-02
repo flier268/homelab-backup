@@ -72,41 +72,41 @@ exit: 0
             |   volumes: [{id: db, name: vol_db}]
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
-            |   "service": "demo",
-            |   "service_directory": "/srv/parity/services/web",
-            |   "service_relative_directory": "web",
-            |   "paths": [],
-            |   "volumes": [
-            |     {
-            |       "id": "db",
-            |       "name": "vol_db",
-            |       "actual_name": "vol_db",
-            |       "present": true,
-            |       "capture_method": "quiesced-copy"
-            |     }
-            |   ],
             |   "compose": {
-            |     "project_name": "web",
             |     "compose_files": [
             |       "compose.yaml"
             |     ],
+            |     "project_name": "web",
             |     "services": [
             |       "app"
             |     ],
             |     "volumes": [
             |       {
-            |         "id": "db",
-            |         "actual_name": "vol_db"
+            |         "actual_name": "vol_db",
+            |         "id": "db"
             |       }
             |     ]
             |   },
             |   "consistency": {
-            |     "mode": "external",
             |     "guarantee": "quiesced-copy",
+            |     "mode": "external",
             |     "optional_action_failures": [],
             |     "writers": []
-            |   }
+            |   },
+            |   "paths": [],
+            |   "service": "demo",
+            |   "service_directory": "/srv/parity/services/web",
+            |   "service_relative_directory": "web",
+            |   "version": 1,
+            |   "volumes": [
+            |     {
+            |       "actual_name": "vol_db",
+            |       "capture_method": "quiesced-copy",
+            |       "id": "db",
+            |       "name": "vol_db",
+            |       "present": true
+            |     }
+            |   ]
             | }
         d 0700 0:0 volumes
         d 0700 0:0 volumes/db
@@ -130,7 +130,7 @@ exit: 0
 + restic backup . --host parity-host --tag service:demo
 
 == stderr (selected lines) ==
-WARNING: Docker helper image homelab/volume-rsync:parity is missing; rebuilding it from /srv/parity/release/Dockerfile.volume-rsync
+WARNING: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -162,14 +162,14 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

@@ -10,15 +10,13 @@ exit: 0
 
 == http ==
 POST https://hc-ping.com/0b1c2d3e-aaaa-bbbb-cccc-000000000001 content-type=text/plain; charset=utf-8
-    | homelab-backup on parity-host: OK
-    | 
-    | all scheduled backups are fresh
+    body: <TEXT> [parity-host]
 
 == stdout (selected lines) ==
-{"service": "daily", "due": false, "schedule_status": "next at <TS:min+08:00>", "last_result": "success", "last_success_at": "<TS:sec.6+08:00>", "last_duration_seconds": <FLOAT>, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": <SECONDS>, "max_success_age_seconds": 176400}
-{"service": "late", "due": false, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": 63075600}
-{"service": "paused", "due": false, "schedule_status": "schedule disabled", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": null}
-{"service": "yearly", "due": false, "schedule_status": "next at <TS:min+08:00>", "last_result": "success", "last_success_at": "<TS:sec.6+08:00>", "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": <SECONDS>, "max_success_age_seconds": 63075600}
+{"due": false, "last_duration_seconds": "<FLOAT>", "last_error": null, "last_result": "success", "last_retention_error": null, "last_success_age_seconds": "<SECONDS>", "last_success_at": "<TS:sec.6+08:00>", "max_success_age_seconds": 176400, "schedule_status": "next at <TS:min+08:00>", "service": "daily", "stale": false}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": null, "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": 63075600, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "service": "late", "stale": false}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": null, "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": null, "schedule_status": "schedule disabled", "service": "paused", "stale": false}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": "success", "last_retention_error": null, "last_success_age_seconds": "<SECONDS>", "last_success_at": "<TS:sec.6+08:00>", "max_success_age_seconds": 63075600, "schedule_status": "next at <TS:min+08:00>", "service": "yearly", "stale": false}
 
 == stderr (selected lines) ==
 

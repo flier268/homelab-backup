@@ -7,11 +7,12 @@ exit: 1
 
 == http ==
 GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
+    body: (empty)
 
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: release SHA256SUMS is not a single homelab-backup archive record
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

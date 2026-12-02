@@ -153,12 +153,13 @@ scenarios:
   description: --max-age tightens the threshold for every service
   command: [status, --max-age, 30m]
   expect_exit: 2
+  # The 2h-old success sits on the yearly service: with the daily 03:00 cron
+  # the due decision flipped whenever now-2h straddled 03:00.
   state:
-    daily:
-      service: daily
+    yearly:
+      service: yearly
       last_result: success
       last_success_at: "{{now-2h}}"
-    yearly: null
 
 - name: status-max-age-invalid
   description: an invalid --max-age is an error

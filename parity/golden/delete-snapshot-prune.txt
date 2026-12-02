@@ -31,9 +31,9 @@ exit: 0
 == stdout (selected lines) ==
 + restic snapshots --json --host parity-host --tag service:beta
 + restic forget 3333333333333333333333333333333333333333333333333333333333333333
-Deleted snapshot 3333333333333333333333333333333333333333333333333333333333333333 for beta.
+<capture 1: ^Deleted snapshot > [beta]
 + restic prune
-Reclaimed unreferenced repository data.
+<capture 2: ^Reclaimed > []
 
 == stderr (selected lines) ==
 

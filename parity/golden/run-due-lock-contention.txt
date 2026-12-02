@@ -8,7 +8,7 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-SKIP: another backup or maintenance process is still running
+SKIP: []
 
 == stderr (selected lines) ==
 

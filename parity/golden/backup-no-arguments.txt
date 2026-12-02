@@ -35,46 +35,46 @@ exit: 1
             |   paths: [{id: tree, path: /srv/parity/data/single.conf}]
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
+            |   "consistency": {
+            |     "guarantee": "best-effort",
+            |     "mode": "files",
+            |     "optional_action_failures": [],
+            |     "writers": []
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "best-effort",
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/single.conf",
+            |       "present": true,
+            |       "type": "file"
+            |     }
+            |   ],
             |   "service": "alpha",
             |   "service_directory": "/srv/parity/services/alpha",
             |   "service_relative_directory": "alpha",
-            |   "paths": [
-            |     {
-            |       "id": "tree",
-            |       "path": "/srv/parity/data/single.conf",
-            |       "type": "file",
-            |       "present": true,
-            |       "ancestors": [
-            |         {
-            |           "path": "srv",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         }
-            |       ],
-            |       "capture_method": "best-effort"
-            |     }
-            |   ],
-            |   "volumes": [],
-            |   "consistency": {
-            |     "mode": "files",
-            |     "guarantee": "best-effort",
-            |     "optional_action_failures": [],
-            |     "writers": []
-            |   }
+            |   "version": 1,
+            |   "volumes": []
             | }
         d 0700 0:0 paths
         d 0700 0:0 paths/tree
@@ -104,52 +104,52 @@ exit: 1
             |   paths: [{id: tree, path: /srv/parity/data/demo/sub}]
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
+            |   "consistency": {
+            |     "guarantee": "best-effort",
+            |     "mode": "files",
+            |     "optional_action_failures": [],
+            |     "writers": []
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 1500,
+            |           "mode": 488,
+            |           "path": "srv/parity/data/demo",
+            |           "uid": 1500
+            |         }
+            |       ],
+            |       "capture_method": "best-effort",
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/demo/sub",
+            |       "present": true,
+            |       "type": "directory"
+            |     }
+            |   ],
             |   "service": "zeta",
             |   "service_directory": "/srv/parity/services/zeta",
             |   "service_relative_directory": "zeta",
-            |   "paths": [
-            |     {
-            |       "id": "tree",
-            |       "path": "/srv/parity/data/demo/sub",
-            |       "type": "directory",
-            |       "present": true,
-            |       "ancestors": [
-            |         {
-            |           "path": "srv",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data",
-            |           "uid": 0,
-            |           "gid": 0,
-            |           "mode": 493
-            |         },
-            |         {
-            |           "path": "srv/parity/data/demo",
-            |           "uid": 1500,
-            |           "gid": 1500,
-            |           "mode": 488
-            |         }
-            |       ],
-            |       "capture_method": "best-effort"
-            |     }
-            |   ],
-            |   "volumes": [],
-            |   "consistency": {
-            |     "mode": "files",
-            |     "guarantee": "best-effort",
-            |     "optional_action_failures": [],
-            |     "writers": []
-            |   }
+            |   "version": 1,
+            |   "volumes": []
             | }
         d 0700 0:0 paths
         d 0700 0:0 paths/tree
@@ -168,9 +168,9 @@ exit: 1
 + restic backup . --host parity-host --tag service:zeta
 
 == stderr (selected lines) ==
-ERROR: backup failed for broken: /srv/parity/services/broken/backup.yaml: schedule.cron must contain exactly 5 fields: minute hour day-of-month month day-of-week
-BACKUP FAILURES
-  - broken: /srv/parity/services/broken/backup.yaml: schedule.cron must contain exactly 5 fields: minute hour day-of-month month day-of-week
+ERROR: [broken]
+<summary header>
+  - [broken]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -203,25 +203,25 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/alpha.json
     | {
-    |   "service": "alpha",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "alpha"
     | }
 f 0600 0:0 /var/lib/homelab-backup/state/zeta.json
     | {
-    |   "service": "zeta",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "zeta"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

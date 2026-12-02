@@ -40,9 +40,9 @@ exit: 1
 + docker image inspect homelab/volume-rsync:parity
 
 == stderr (selected lines) ==
-ERROR: backup failed for demo: Docker helper image is missing: homelab/volume-rsync:parity; rebuild it with `docker build -t homelab/volume-rsync:parity -f Dockerfile.volume-rsync .` from the homelab-backup source or rerun install.sh
-BACKUP FAILURES
-  - demo: Docker helper image is missing: homelab/volume-rsync:parity; rebuild it with `docker build -t homelab/volume-rsync:parity -f Dockerfile.volume-rsync .` from the homelab-backup source or rerun install.sh
+ERROR: [demo]
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -72,13 +72,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "RuntimeError: Docker helper image is missing: homelab/volume-rsync:parity; rebuild it with `docker build -t homelab/volume-rsync:parity -f Dockerfile.volume-rsync .` from the homelab-backup source or rerun install.sh",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

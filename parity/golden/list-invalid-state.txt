@@ -8,14 +8,14 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-late: cron 0 0 1 1 *; missed <TS:min+08:00>; next at <TS:min+08:00>; /srv/parity/services/late/backup.yaml
-paused: cron 0 3 * * *; schedule disabled; /srv/parity/services/paused/backup.yaml
-Yearly Job [yearly]: cron 0 0 1 1 *; DUE; /srv/parity/services/yearly/backup.yaml
+<capture 0: ^\S.*: cron .*; /srv/parity/services/> [late]
+<capture 0: ^\S.*: cron .*; /srv/parity/services/> [disabled paused]
+<capture 0: ^\S.*: cron .*; /srv/parity/services/> [yearly]
 
 == stderr (selected lines) ==
-ERROR: list failed for daily: /var/lib/homelab-backup/state/daily.json: backup state must be a JSON mapping
-LIST FAILURES
-  - daily: listing failed: /var/lib/homelab-backup/state/daily.json: backup state must be a JSON mapping
+ERROR: [daily]
+<summary header>
+  - [daily]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

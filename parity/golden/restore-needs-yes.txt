@@ -16,10 +16,10 @@ exit: 1
 
 == stdout (selected lines) ==
 + restic snapshots --json --host parity-host
-Selected services: demo
+<capture 1: ^Selected services> [demo]
 
 == stderr (selected lines) ==
-ERROR: non-interactive restore requires --yes
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

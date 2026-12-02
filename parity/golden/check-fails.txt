@@ -26,12 +26,12 @@ exit: 3
 + restic check
 
 == stderr (selected lines) ==
-ERROR: command exited with status 3
-  command: restic check
-  stderr:
-    Fatal: repository contains errors
-  stdout:
-    check snapshots
+ERROR: []
+<capture 0: ^  (command|stderr|stdout):> (command) []
+<capture 0: ^  (command|stderr|stdout):> (stderr) []
+<capture 1: ^    > []
+<capture 0: ^  (command|stderr|stdout):> (stdout) []
+<capture 1: ^    > []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

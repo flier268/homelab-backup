@@ -26,6 +26,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import sys
@@ -219,7 +220,128 @@ COMMON_META = {
 }
 
 
+# --------------------------------------------------------------------------
+# Enforcement level (docs/go-port/PLAN.md, "Parity level: behaviour, not
+# text"). Every case is enforced as an outcome: accept/reject, plus the
+# returned value when accepted. Error text, error_type and the `match`
+# field are informational. A case carrying `waived` tags depends on a YAML
+# 1.1 resolution that the plan leaves to the Go library and is not enforced.
+
+ENFORCEMENT = {
+    'level': 'outcome',
+    'rule': (
+        'Enforce ok (accept/reject) and, when ok=true, the returned value. '
+        'Do not compare error text, error_prefix or error_type; `match` is '
+        'kept for information only. Skip every case that has a non-empty '
+        '`waived` list.'
+    ),
+    'waived': (
+        'A case is waived when any plain YAML scalar in its input text '
+        'resolves differently under PyYAML (YAML 1.1) than under the YAML '
+        '1.2 core schema, except booleans spelled yes/no/on/off (enforced: '
+        'they must be booleans). Duplicate keys (last wins) are enforced. '
+        'Tags: yaml11-octal-int (010 is 8), yaml11-base60 (1:30 is 90), '
+        'yaml11-underscore-number (1_000), yaml11-binary-int (0b11), '
+        'yaml11-date (bare 2026-01-01), yaml12-number-string (08, 0o10, 1e3 '
+        'are strings in PyYAML but numbers in YAML 1.2).'
+    ),
+}
+
+_Y12_INT = re.compile(r'[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+')
+_Y12_FLOAT = re.compile(
+    r'[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?'
+    r'|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)'
+)
+_Y11_BOOL_WORDS = re.compile(
+    r'yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF'
+)
+
+
+def _yaml12_kind(value):
+    if value in ('', '~', 'null', 'Null', 'NULL'):
+        return 'null', None
+    if value in ('true', 'True', 'TRUE', 'false', 'False', 'FALSE'):
+        return 'bool', value.lower() == 'true'
+    if _Y12_INT.fullmatch(value):
+        if value.startswith('0o'):
+            return 'int', int(value[2:], 8)
+        if value.startswith('0x'):
+            return 'int', int(value[2:], 16)
+        return 'int', int(value, 10)
+    if _Y12_FLOAT.fullmatch(value):
+        return 'float', None
+    return 'str', None
+
+
+_Y11_TAGS = {
+    'tag:yaml.org,2002:null': 'null', 'tag:yaml.org,2002:bool': 'bool',
+    'tag:yaml.org,2002:int': 'int', 'tag:yaml.org,2002:float': 'float',
+    'tag:yaml.org,2002:timestamp': 'timestamp',
+}
+
+
+def _scalar_waivers(value):
+    resolver = yaml.resolver.Resolver()
+    tag = resolver.resolve(yaml.ScalarNode, value, (True, False))
+    kind11 = _Y11_TAGS.get(tag, 'str')
+    kind12, value12 = _yaml12_kind(value)
+    if kind11 == 'timestamp':
+        return {'yaml11-date'}
+    if kind11 == 'bool' and kind12 == 'str' and _Y11_BOOL_WORDS.fullmatch(value):
+        return set()  # enforced by the plan
+    if kind11 in ('int', 'float') and ':' in value:
+        return {'yaml11-base60'}
+    if kind11 in ('int', 'float') and '_' in value:
+        return {'yaml11-underscore-number'}
+    if kind11 == 'int' and value.lstrip('+-').startswith('0b'):
+        return {'yaml11-binary-int'}
+    if kind11 == 'int' and kind12 == 'int':
+        loaded = yaml.safe_load(value)
+        return set() if loaded == value12 else {'yaml11-octal-int'}
+    if kind11 == 'str' and kind12 in ('int', 'float'):
+        return {'yaml12-number-string'}
+    if kind11 != kind12 and not (kind11 == 'int' and kind12 == 'float'):
+        return {f'yaml11-{kind11}-vs-yaml12-{kind12}'}
+    return set()
+
+
+def yaml_waivers(text):
+    tags = set()
+    try:
+        tokens = list(yaml.scan(text))
+    except yaml.YAMLError:
+        return tags  # unparsable text: rejected by both, enforced
+    for token in tokens:
+        if isinstance(token, yaml.ScalarToken) and token.plain:
+            tags |= _scalar_waivers(token.value)
+    return tags
+
+
+def case_yaml_texts(case):
+    data = case.get('input')
+    if not isinstance(data, dict):
+        return []
+    texts = []
+    if isinstance(data.get('text'), str):
+        texts.append(data['text'])
+    if isinstance(data.get('files'), dict):
+        texts.extend(v for v in data['files'].values() if isinstance(v, str))
+    return texts
+
+
+def tag_waivers(cases):
+    for case in cases:
+        tags = set()
+        for text in case_yaml_texts(case):
+            tags |= yaml_waivers(text)
+        if tags:
+            case['waived'] = sorted(tags)
+        else:
+            case.pop('waived', None)
+
+
 def write_area(area):
+    tag_waivers(area.cases)
     payload = {
         'meta': {
             'area': area.name,
@@ -228,6 +350,7 @@ def write_area(area):
             'generator': 'parity/fixtures/generate.py',
             'versions': versions(),
             **COMMON_META,
+            'enforcement': ENFORCEMENT,
             'case_count': len(area.cases),
         },
         'cases': area.cases,

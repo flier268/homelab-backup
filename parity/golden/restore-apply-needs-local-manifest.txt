@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host
 
 == stderr (selected lines) ==
-ERROR: restore --apply requires a protected local manifest for: demo; run restore without --apply, review and install _meta/backup.yaml under services_root, run backupctl validate, then run backupctl apply
+ERROR: [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

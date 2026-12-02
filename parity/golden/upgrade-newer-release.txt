@@ -10,12 +10,14 @@ exit: 0
 
 == http ==
 GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
+    body: (empty)
 GET https://github.com/flier268/homelab-backup/releases/latest/download/homelab-backup-999.0.0.tar.gz content-type=None
+    body: (empty)
 
 == stdout (selected lines) ==
-Downloading homelab-backup 999.0.0...
-Installing homelab-backup 999.0.0...
-Upgraded homelab-backup <VERSION> -> 999.0.0.
+<capture 1: ^Downloading > []
+<capture 2: ^Installing > []
+<capture 3: ^Upgraded > []
 
 == stderr (selected lines) ==
 

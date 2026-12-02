@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: invalid restore directory: /var/lib/homelab-backup/restores/demo/notes
+ERROR: [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

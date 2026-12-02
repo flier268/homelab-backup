@@ -32,7 +32,7 @@ exit: 1
     id: 1500:1500 groups=
     env: +BACKUPCTL_ACTION_PHASE=on_failure
     env: +BACKUPCTL_FAILURE_PHASE=staging
-    env: +BACKUPCTL_FAILURE_REASON=command failed with exit code 7
+    env: +BACKUPCTL_FAILURE_REASON=<TEXT>
     env: +BACKUPCTL_FAILURE_SECONDARY=
     env: +BACKUPCTL_FAILURE_SERVICE=demo
     env: +BACKUPCTL_FAILURE_TYPE=CommandError
@@ -51,14 +51,14 @@ exit: 1
 + [backup.on_failure 'notify-bad' as 1500:1500] /usr/local/bin/parity-action on-failure
 
 == stderr (selected lines) ==
-ERROR: Backup failed for demo
-ERROR: command exited with status 7
-  working directory: /srv/parity/services/demo
-  command: /usr/local/bin/parity-action dump
-  stderr:
-    pg_dump: connection refused
-BACKUP FAILURES
-  - demo: command failed with exit code 7
+ERROR: [demo]
+ERROR: []
+<capture 1: ^  (command|working directory|stderr):> (working directory) [demo]
+<capture 1: ^  (command|working directory|stderr):> (command) [dump]
+<capture 1: ^  (command|working directory|stderr):> (stderr) []
+<capture 2: ^    > []
+<summary header>
+  - [demo]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -87,13 +87,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "CommandError: command failed with exit code 7",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

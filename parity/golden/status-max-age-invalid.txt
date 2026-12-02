@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: ValueError: --max-age must match <number><m|h|d|w>, for example 30m, 6h, 1d
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

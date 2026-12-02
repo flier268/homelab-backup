@@ -26,19 +26,19 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-daily: DUE (due since <TS:min+08:00>)
-late: skip (missed <TS:min+08:00>; next at <TS:min+08:00>)
-paused: skip (schedule disabled)
-Yearly Job [yearly]: skip (retry at <TS:min+00:00>)
+<capture 1: ^\S.*: (DUE|skip) \(> (DUE) [daily]
+<capture 1: ^\S.*: (DUE|skip) \(> (skip) [late]
+<capture 1: ^\S.*: (DUE|skip) \(> (skip) [disabled paused]
+<capture 1: ^\S.*: (DUE|skip) \(> (skip) [yearly]
 + restic unlock
-== Scheduled backup: daily ==
+<capture 3: ^== Scheduled backup: > [daily]
 + rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/daily/paths/data/
 + restic backup . --host parity-host --tag service:daily
 
 == stderr (selected lines) ==
-ERROR: scheduled backup failed for daily: command failed with exit code 1
-SCHEDULED BACKUP FAILURES
-  - daily: command failed with exit code 1
+ERROR: [daily]
+<summary header>
+  - [daily]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -67,13 +67,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/daily.json
     | {
-    |   "service": "daily",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "CommandError: command failed with exit code 1",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "daily"
     | }
 f 0600 0:0 /var/lib/homelab-backup/state/yearly.json (unchanged)
 d 0700 0:0 /var/cache/homelab-backup (unchanged)

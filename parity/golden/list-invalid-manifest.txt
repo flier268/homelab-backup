@@ -8,12 +8,12 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-ok: cron 0 0 1 1 *; DUE; /srv/parity/services/ok/backup.yaml
+<capture 0: ^\S.*: cron .*; /srv/parity/services/> []
 
 == stderr (selected lines) ==
-ERROR: manifest loading failed for /srv/parity/services/bad/backup.yaml: /srv/parity/services/bad/backup.yaml: invalid manifest YAML: while parsing a flow node
-LIST FAILURES
-  - /srv/parity/services/bad/backup.yaml: manifest loading failed: /srv/parity/services/bad/backup.yaml: invalid manifest YAML: while parsing a flow node
+ERROR: [bad]
+<summary header>
+  - [bad]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

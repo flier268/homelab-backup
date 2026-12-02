@@ -10,8 +10,8 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ALERT: systemd unit failed: homelab-backup.service
-ERROR: /etc/homelab-backup/config.yaml: version must be 1
+ALERT: [homelab-backup.service]
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

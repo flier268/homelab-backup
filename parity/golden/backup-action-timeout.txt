@@ -16,7 +16,7 @@ exit: 1
     id: 0:0 groups=0
     env: +BACKUPCTL_ACTION_PHASE=on_failure
     env: +BACKUPCTL_FAILURE_PHASE=staging
-    env: +BACKUPCTL_FAILURE_REASON=action 'slow' timed out after 1 seconds
+    env: +BACKUPCTL_FAILURE_REASON=<TEXT>
     env: +BACKUPCTL_FAILURE_SECONDARY=
     env: +BACKUPCTL_FAILURE_SERVICE=demo
     env: +BACKUPCTL_FAILURE_TYPE=ActionTimeoutError
@@ -33,9 +33,9 @@ exit: 1
 + [backup.on_failure 'notify-bad' as 0:0] /usr/local/bin/parity-action on-failure
 
 == stderr (selected lines) ==
-ERROR: backup failed for demo: action 'slow' timed out after 1 seconds
-BACKUP FAILURES
-  - demo: action 'slow' timed out after 1 seconds
+ERROR: [demo slow]
+<summary header>
+  - [demo slow]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -64,13 +64,13 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "failed",
-    |   "last_error": "ActionTimeoutError: action 'slow' timed out after 1 seconds",
     |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "failed",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

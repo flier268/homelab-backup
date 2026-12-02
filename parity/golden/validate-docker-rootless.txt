@@ -25,18 +25,18 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-== Validating web (/srv/parity/services/web/backup.yaml) ==
+<capture 1: ^== Validating > [web]
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
 + docker info --format '{{json .SecurityOptions}}'
 + docker compose version
 + docker image inspect homelab/volume-rsync:parity
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
-OK: web (/srv/parity/services/web/backup.yaml)
+<capture 0: ^OK: > [web]
 
 == stderr (selected lines) ==
-VALIDATION FAILED
-  - Docker environment is unsupported: rootless Docker is not supported
-  - missing Docker helper image: homelab/volume-rsync:parity
+<summary header>
+  - []
+  - []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

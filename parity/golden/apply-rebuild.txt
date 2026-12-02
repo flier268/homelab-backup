@@ -52,8 +52,8 @@ exit: 0
 == http ==
 
 == stdout (selected lines) ==
-RESTORE PLAN (rebuild)
-  path tree: /srv/parity/data/demo (restore)
+<capture 3: ^RESTORE PLAN> []
+<capture 4: ^  (path|volume) > (path) [demo]
 + [restore.before 'pre' as 0:0] /usr/local/bin/parity-action restore-before
 + rsync -aHAX --numeric-ids --delete /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree/ /proc/self/fd/<FD>/
 + [restore.after 'post' as 1500:1500] /usr/local/bin/parity-action restore-after

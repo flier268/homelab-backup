@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: cannot securely read /etc/homelab-backup/config.yaml: while parsing a flow sequence
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

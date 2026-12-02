@@ -29,7 +29,8 @@ REPO = os.path.dirname(PARITY)
 sys.path.insert(0, HERE)
 
 from fake import _copy_tree as copy_tree, tree  # noqa: E402
-from normalize import normalize_text  # noqa: E402
+from normalize import (JSON_DOCUMENT_RE, canonical_json, env_item, normalize_text,
+                       render_line, subjects)  # noqa: E402
 
 SCENARIO_DIR = os.path.join(PARITY, 'scenarios')
 GOLDEN_DIR = os.path.join(PARITY, 'golden')
@@ -520,6 +521,65 @@ def _filter_lines(text, patterns):
             if any(regex.search(line) for regex in regexes)]
 
 
+def subject_vocabulary(scenario):
+    """Identifiers a free-form line can be about (see README "subject keys").
+
+    Taken from the scenario inputs only, so Python and Go are keyed alike:
+    service IDs (manifest ``service:``, service directory names, state file
+    names), action names, the host ID, and the non-flag command arguments
+    after the subcommand. Words shorter than 3 characters are ignored.
+    """
+    words = set()
+    host_id = (scenario.get('config') or {}).get('host_id', BASE_CONFIG['host_id'])
+    if isinstance(host_id, str):
+        words.add(host_id)
+    for service in scenario.get('services') or []:
+        words.add(service['dir'])
+        try:
+            manifest = yaml.safe_load(service.get('manifest') or '')
+        except yaml.YAMLError:
+            manifest = None
+        if isinstance(manifest, dict):
+            if isinstance(manifest.get('service'), str):
+                words.add(manifest['service'])
+            words.update(_action_names(manifest.get('actions')))
+    words.update(str(name) for name in (scenario.get('state') or {}))
+    words.update(arg for arg in scenario['command'][1:] if not arg.startswith('-'))
+    return sorted(word for word in words if len(word) >= 3)
+
+
+def _action_names(value):
+    if isinstance(value, dict):
+        names = set()
+        for item in value.values():
+            names |= _action_names(item)
+        return names
+    if isinstance(value, list):
+        return {item['name'] for item in value
+                if isinstance(item, dict) and isinstance(item.get('name'), str)}
+    return set()
+
+
+def _json_document(label, entry):
+    """Canonical content of a JSON document entry, or None."""
+    if entry['type'] != 'f' or not entry.get('content') \
+            or not JSON_DOCUMENT_RE.search(label):
+        return None
+    return canonical_json(entry['content'], indent=2)
+
+
+def _same_entry(label, old, new):
+    if old is None:
+        return False
+    canonical = _json_document(label, new)
+    if canonical is None:
+        return old == new
+    strip = ('content', 'size')
+    return ({k: v for k, v in old.items() if k not in strip}
+            == {k: v for k, v in new.items() if k not in strip}
+            and _json_document(label, old) == canonical)
+
+
 def render_tree(entries, indent, root_label=None, unchanged=None):
     lines = []
     for entry in entries or []:
@@ -527,7 +587,7 @@ def render_tree(entries, indent, root_label=None, unchanged=None):
         if root_label is not None:
             label = root_label if label == '.' else f'{root_label}/{label}'
         head = f"{indent}{entry['type']} {entry['mode']} {entry['owner']} {label}"
-        if unchanged is not None and unchanged.get(label) == entry:
+        if unchanged is not None and _same_entry(label, unchanged.get(label), entry):
             lines.append(head + ' (unchanged)')
             continue
         if entry.get('content') == '':
@@ -545,6 +605,11 @@ def render_tree(entries, indent, root_label=None, unchanged=None):
             else:
                 head += f" ({entry['size']} bytes)"
         lines.append(head)
+        canonical = _json_document(label, entry)
+        if canonical is not None:
+            # parsed data: key order and whitespace are not compared
+            lines.extend(f'{indent}    | {line}' for line in canonical.split('\n'))
+            continue
         if 'content' in entry:
             content = entry['content']
             for line in content.split('\n')[:-1] if content.endswith('\n') \
@@ -558,7 +623,9 @@ def render_tree(entries, indent, root_label=None, unchanged=None):
 def collect(scenario, result, before):
     stdout = result.stdout.decode('utf-8', 'replace')
     stderr = result.stderr.decode('utf-8', 'replace')
-    patterns = list(DEFAULT_CAPTURE) + list(scenario.get('capture') or [])
+    extra = list(scenario.get('capture') or [])
+    patterns = list(DEFAULT_CAPTURE) + extra
+    vocabulary = subject_vocabulary(scenario)
     out = [
         f"scenario: {scenario['name']}",
         f"description: {scenario.get('description', '')}",
@@ -575,7 +642,7 @@ def collect(scenario, result, before):
             identity += f" groups={','.join(str(g) for g in call['groups'])}"
         out.append(f'    id: {identity}')
         for item in call.get('env') or []:
-            out.append(f'    env: {item}')
+            out.append(f'    env: {env_item(item)}')
         for item in call.get('fds') or []:
             out.append(f'    fd: {item}')
         if call.get('effect_error'):
@@ -589,12 +656,13 @@ def collect(scenario, result, before):
     for request in _read_jsonl(f'{RUN}/http.jsonl'):
         out.append(f"{request['method']} https://{request['host']}{request['path']} "
                    f"content-type={request['content_type']}")
-        for line in request['body'].split('\n') if request['body'] else []:
-            out.append(f'    | {line}')
+        # the message is free text: presence plus the subjects it names
+        out.append(f"    body: <TEXT> {subjects(request['body'], vocabulary)}"
+                   if request['body'] else '    body: (empty)')
     out += ['', '== stdout (selected lines) ==']
-    out += _filter_lines(stdout, patterns)
+    out += [render_line(line, extra, vocabulary) for line in _filter_lines(stdout, patterns)]
     out += ['', '== stderr (selected lines) ==']
-    out += _filter_lines(stderr, patterns)
+    out += [render_line(line, extra, vocabulary) for line in _filter_lines(stderr, patterns)]
     out += ['', '== files ==']
     after = snapshot_files()
     for root, entries in after.items():

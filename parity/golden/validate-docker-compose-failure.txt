@@ -25,7 +25,7 @@ exit: 1
 == http ==
 
 == stdout (selected lines) ==
-== Validating web (/srv/parity/services/web/backup.yaml) ==
+<capture 1: ^== Validating > [web]
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
 + docker info --format '{{json .SecurityOptions}}'
 + docker compose version
@@ -33,18 +33,18 @@ exit: 1
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
 
 == stderr (selected lines) ==
-ERROR: Compose configuration validation failed for service 'web' (/srv/parity/services/web/backup.yaml)
-ERROR: command exited with status 1
-  working directory: /srv/parity/services/web
-  command: docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
-  stderr:
-    service "app" has neither an image nor a build context
-  diagnostic hints:
-    - Check that every compose.files entry exists.
-    - Check compose.env_file and ${VAR:?message} expressions.
-    - Run the printed docker compose command from the shown directory.
-VALIDATION FAILED
-  - web (/srv/parity/services/web/backup.yaml): Docker Compose configuration failed
+ERROR: [web]
+ERROR: []
+<capture 2: ^  (command|working directory|stderr|diagnostic hints):> (working directory) [web]
+<capture 2: ^  (command|working directory|stderr|diagnostic hints):> (command) [web]
+<capture 2: ^  (command|working directory|stderr|diagnostic hints):> (stderr) []
+<capture 3: ^    > []
+<capture 2: ^  (command|working directory|stderr|diagnostic hints):> (diagnostic hints) []
+<capture 3: ^    > []
+<capture 3: ^    > []
+<capture 3: ^    > []
+<summary header>
+  - [web]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

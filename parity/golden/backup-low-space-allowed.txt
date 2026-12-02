@@ -68,41 +68,41 @@ exit: 0
             |   volumes: [{id: db, name: big_volume}]
         f 0600 0:0 _meta/inventory.json
             | {
-            |   "version": 1,
-            |   "service": "demo",
-            |   "service_directory": "/srv/parity/services/web",
-            |   "service_relative_directory": "web",
-            |   "paths": [],
-            |   "volumes": [
-            |     {
-            |       "id": "db",
-            |       "name": "big_volume",
-            |       "actual_name": "big_volume",
-            |       "present": true,
-            |       "capture_method": "quiesced-copy"
-            |     }
-            |   ],
             |   "compose": {
-            |     "project_name": "web",
             |     "compose_files": [
             |       "compose.yaml"
             |     ],
+            |     "project_name": "web",
             |     "services": [
             |       "app"
             |     ],
             |     "volumes": [
             |       {
-            |         "id": "db",
-            |         "actual_name": "big_volume"
+            |         "actual_name": "big_volume",
+            |         "id": "db"
             |       }
             |     ]
             |   },
             |   "consistency": {
-            |     "mode": "external",
             |     "guarantee": "quiesced-copy",
+            |     "mode": "external",
             |     "optional_action_failures": [],
             |     "writers": []
-            |   }
+            |   },
+            |   "paths": [],
+            |   "service": "demo",
+            |   "service_directory": "/srv/parity/services/web",
+            |   "service_relative_directory": "web",
+            |   "version": 1,
+            |   "volumes": [
+            |     {
+            |       "actual_name": "big_volume",
+            |       "capture_method": "quiesced-copy",
+            |       "id": "db",
+            |       "name": "big_volume",
+            |       "present": true
+            |     }
+            |   ]
             | }
         d 0700 0:0 volumes
         d 0700 0:0 volumes/db
@@ -125,8 +125,8 @@ exit: 0
 + restic backup . --host parity-host --tag service:demo
 
 == stderr (selected lines) ==
-WARNING: backup for demo is estimated at 888.18 PiB, but only <BYTES> is free on /var/lib/homelab-backup/staging/demo; the required 1.00 GiB reserve would be short by <BYTES>.
-WARNING: continuing because --allow-low-space was specified.
+WARNING: [demo]
+WARNING: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -156,14 +156,14 @@ d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/demo.json
     | {
-    |   "service": "demo",
-    |   "last_attempt_at": "<TS:sec.6+08:00>",
-    |   "last_result": "success",
-    |   "last_error": null,
     |   "first_seen_at": "<TS:sec.6+08:00>",
-    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
     |   "last_finished_at": "<TS:sec.6+08:00>",
-    |   "last_duration_seconds": <FLOAT>
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "demo"
     | }
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)

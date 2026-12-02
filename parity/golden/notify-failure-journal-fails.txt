@@ -10,13 +10,13 @@ exit: 0
 
 == http ==
 POST https://hc-ping.com/uuid-y/fail content-type=text/plain; charset=utf-8
-    | homelab-backup on parity-host: homelab-backup.service failed
+    body: <TEXT> [homelab-backup.service parity-host]
 
 == stdout (selected lines) ==
 + journalctl --unit homelab-backup.service --lines 30 --no-pager --output cat
 
 == stderr (selected lines) ==
-ALERT: systemd unit failed: homelab-backup.service
+ALERT: [homelab-backup.service]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

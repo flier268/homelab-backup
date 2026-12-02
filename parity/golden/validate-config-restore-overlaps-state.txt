@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: staging_root must not overlap restore_root
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

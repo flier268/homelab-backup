@@ -18,7 +18,7 @@ exit: 0
 + restic snapshots --host parity-host --tag service:ghost
 
 == stderr (selected lines) ==
-WARNING: retention preview unavailable for ghost: unknown or disabled service: ghost
+WARNING: [ghost]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

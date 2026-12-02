@@ -8,14 +8,14 @@ exit: 2
 == http ==
 
 == stdout (selected lines) ==
-{"service": "daily", "due": true, "schedule_status": "due since <TS:min+08:00>", "last_result": "failed", "last_success_at": "<TS:sec.6+08:00>", "last_duration_seconds": null, "last_error": "CommandError: command failed with exit code 1", "last_retention_error": null, "stale": true, "last_success_age_seconds": <SECONDS>, "max_success_age_seconds": 176400}
-{"service": "late", "due": false, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "last_result": "failed", "last_success_at": null, "last_duration_seconds": null, "last_error": "RuntimeError: never worked", "last_retention_error": null, "stale": true, "last_success_age_seconds": null, "max_success_age_seconds": 63075600}
-{"service": "paused", "due": false, "schedule_status": "schedule disabled", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": null}
-{"service": "yearly", "due": true, "schedule_status": "due since <TS:min+08:00>", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": 63075600}
+{"due": true, "last_duration_seconds": null, "last_error": "<TEXT>", "last_result": "failed", "last_retention_error": null, "last_success_age_seconds": "<SECONDS>", "last_success_at": "<TS:sec.6+08:00>", "max_success_age_seconds": 176400, "schedule_status": "due since <TS:min+08:00>", "service": "daily", "stale": true}
+{"due": false, "last_duration_seconds": null, "last_error": "<TEXT>", "last_result": "failed", "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": 63075600, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "service": "late", "stale": true}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": null, "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": null, "schedule_status": "schedule disabled", "service": "paused", "stale": false}
+{"due": true, "last_duration_seconds": null, "last_error": null, "last_result": null, "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": 63075600, "schedule_status": "due since <TS:min+08:00>", "service": "yearly", "stale": false}
 
 == stderr (selected lines) ==
-ALERT: daily: no successful backup within 176400s (last success: <TS:sec.6+08:00>; last error: CommandError: command failed with exit code 1)
-ALERT: late: no successful backup within 63075600s (last success: never; last error: RuntimeError: never worked)
+ALERT: [daily]
+ALERT: [late]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

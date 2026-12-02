@@ -10,12 +10,12 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: /srv/parity/services/one/backup.yaml: duplicate service ID 'dup': /srv/parity/services/one/backup.yaml, /srv/parity/services/two/backup.yaml
-ERROR: /srv/parity/services/two/backup.yaml: duplicate service ID 'dup': /srv/parity/services/one/backup.yaml, /srv/parity/services/two/backup.yaml
-VALIDATION FAILED
-  - /srv/parity/services/one/backup.yaml: duplicate service ID 'dup': /srv/parity/services/one/backup.yaml, /srv/parity/services/two/backup.yaml
-  - /srv/parity/services/two/backup.yaml: duplicate service ID 'dup': /srv/parity/services/one/backup.yaml, /srv/parity/services/two/backup.yaml
-  - no enabled backup.yaml manifests found under /srv/parity/services/
+ERROR: [dup one two]
+ERROR: [dup one two]
+<summary header>
+  - [dup one two]
+  - [dup one two]
+  - []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

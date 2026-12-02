@@ -8,13 +8,13 @@ exit: 2
 == http ==
 
 == stdout (selected lines) ==
-{"service": "daily", "due": false, "schedule_status": "next at <TS:min+08:00>", "last_result": "success", "last_success_at": "<TS:sec.6+08:00>", "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": true, "last_success_age_seconds": <SECONDS>, "max_success_age_seconds": 1800}
-{"service": "late", "due": false, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": 1800}
-{"service": "paused", "due": false, "schedule_status": "schedule disabled", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": null}
-{"service": "yearly", "due": true, "schedule_status": "due since <TS:min+08:00>", "last_result": null, "last_success_at": null, "last_duration_seconds": null, "last_error": null, "last_retention_error": null, "stale": false, "last_success_age_seconds": null, "max_success_age_seconds": 1800}
+{"due": false, "last_duration_seconds": "<FLOAT>", "last_error": null, "last_result": "success", "last_retention_error": null, "last_success_age_seconds": "<SECONDS>", "last_success_at": "<TS:sec.6+08:00>", "max_success_age_seconds": 1800, "schedule_status": "next at <TS:min+08:00>", "service": "daily", "stale": false}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": null, "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": 1800, "schedule_status": "missed <TS:min+08:00>; next at <TS:min+08:00>", "service": "late", "stale": false}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": null, "last_retention_error": null, "last_success_age_seconds": null, "last_success_at": null, "max_success_age_seconds": null, "schedule_status": "schedule disabled", "service": "paused", "stale": false}
+{"due": false, "last_duration_seconds": null, "last_error": null, "last_result": "success", "last_retention_error": null, "last_success_age_seconds": "<SECONDS>", "last_success_at": "<TS:sec.6+08:00>", "max_success_age_seconds": 1800, "schedule_status": "next at <TS:min+08:00>", "service": "yearly", "stale": true}
 
 == stderr (selected lines) ==
-ALERT: daily: no successful backup within 1800s (last success: <TS:sec.6+08:00>; last error: -)
+ALERT: [yearly]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
@@ -42,6 +42,7 @@ d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
 d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 f 0600 0:0 /var/lib/homelab-backup/state/daily.json (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/yearly.json (unchanged)
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
 d 0700 0:0 /run/homelab-backup (unchanged)

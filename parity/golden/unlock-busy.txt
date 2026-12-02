@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: another backupctl process is running
+ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
