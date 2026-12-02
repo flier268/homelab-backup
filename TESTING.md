@@ -167,7 +167,7 @@ mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再�
 repository）。
 
 `upgrade` phase 不在預設清單：它先以 `HOMELAB_VM_OLD_TREE`（例如
-`git archive origin/master`）安裝舊的 Python 版並備份，在舊版 `backupctl` 執行中
+`git archive 10918e0^1`，即移除 Python 之前的最後一個 commit）安裝舊的 Python 版並備份，在舊版 `backupctl` 執行中
 以新 archive 執行 `install.sh`，確認舊程序正常結束、timers 與 state 沿用、Go 版
 能讀取並還原舊版的 snapshot。
 
