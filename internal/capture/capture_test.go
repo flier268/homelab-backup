@@ -19,7 +19,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// testManifest ports tests/helpers.manifest.
+// testManifest builds a manifest for a service directory under root.
 func testManifest(t *testing.T, root string, overrides map[string]any) types.ServiceManifest {
 	t.Helper()
 	dir := filepath.Join(root, "demo")
@@ -82,8 +82,7 @@ type syncCall struct {
 	opts  storage.SyncOptions
 }
 
-// stubCopy replaces the collaborators that touch Docker or the disk, like
-// the patches in tests/test_backup.py and tests/test_backup_modes.py.
+// stubCopy replaces the collaborators that touch Docker or the disk.
 // It records every SyncPaths call and returns paths from it.
 func stubCopy(t *testing.T, paths []storage.PathEntry, syncErr error) *[]syncCall {
 	calls := &[]syncCall{}
@@ -306,7 +305,7 @@ func TestFailedStopStillRestartsTargets(t *testing.T) {
 	}
 }
 
-// Python: test_inventory_uses_final_sync_metadata_before_restart. The
+// The inventory
 // entries come from the copy, not from looking at the sources again after
 // the restart changed them.
 func TestInventoryUsesFinalSyncMetadataBeforeRestart(t *testing.T) {
@@ -346,8 +345,7 @@ func TestQuiescedModesMarkEverySourceQuiesced(t *testing.T) {
 	}
 }
 
-// Python: the capture half of
-// test_live_writer_is_best_effort_and_optional_action_downgrades_inventory.
+// A live copy records a source written by a container as best-effort.
 func TestLiveWriterIsBestEffort(t *testing.T) {
 	root := t.TempDir()
 	syncs := stubCopy(t, []storage.PathEntry{}, nil)
@@ -429,7 +427,7 @@ func TestSnapshotOverrideIsStagedAndCleanupRuns(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Fatalf("%q", stderr)
 	}
-	// The workspace check also counts read-only mounts (writable_only=False).
+	// The workspace check also counts read-only mounts (IncludeReadOnly).
 	var gotOpts storage.MountConflictOptions
 	patch(t, &dockerMountConflicts, func(paths, volumes []string, o storage.MountConflictOptions) ([]string, error) {
 		gotOpts = o
@@ -483,8 +481,7 @@ func TestSnapshotPayloadFailureStartsNoTransaction(t *testing.T) {
 	}
 }
 
-// Python: the capture half of
-// test_cleanup_and_finally_failures_preserve_capture_error.
+// A failing snapshot cleanup does not hide the capture error.
 func TestSnapshotCleanupFailurePreservesCaptureError(t *testing.T) {
 	root := t.TempDir()
 	tx := &fakeTransaction{overrides: map[string]string{}, cleanupErr: errs.Runtime("cleanup failed")}
@@ -530,8 +527,7 @@ func TestUnsupportedModeIsARuntimeError(t *testing.T) {
 	wantKind(t, err, errs.RuntimeError)
 }
 
-// Python: the capture half of
-// test_files_backup_runs_actions_and_never_calls_docker.
+// Files mode copies best-effort and never calls Docker.
 func TestFilesModeIsBestEffortAndNeverCallsDocker(t *testing.T) {
 	root := t.TempDir()
 	syncs := stubCopy(t, []storage.PathEntry{}, nil)
@@ -557,7 +553,7 @@ func TestFilesModeIsBestEffortAndNeverCallsDocker(t *testing.T) {
 }
 
 // The space check runs on the estimate first, then before each source and
-// after the path and volume phases (Python: _sync_stage).
+// after the path and volume phases (syncStage).
 func TestSpaceIsCheckedBeforeAndDuringTheCopy(t *testing.T) {
 	root := t.TempDir()
 	stubCopy(t, nil, nil)

@@ -1,7 +1,6 @@
 package restore
 
-// Ports tests/test_restore.py and the restore command cases of
-// tests/test_files_mode.py.
+// Tests of the restore commands, including files mode.
 
 import (
 	"encoding/json"
@@ -286,7 +285,8 @@ func TestRestoreWithExactlyOneGiBRemainingIsAllowed(t *testing.T) {
 const advantManifest = "version: 1\nservice: advent-plus\nname: \"Advent Plus\"\nschedule:\n  cron: \"0 0 * * *\"\n" +
 	"retention:\n  keep_last: 1\nconsistency:\n  mode: external\nsources:\n  paths: []\n  volumes: []\n"
 
-// writeInventory ports tests.helpers.write_restore_inventory.
+// writeInventory writes a Docker restore inventory with the given paths and
+// service-relative directory.
 func writeInventory(t *testing.T, root, service string, relative any, paths []any) {
 	t.Helper()
 	if paths == nil {
@@ -509,7 +509,7 @@ func TestRestoreArgumentsAreRejectedBeforeDownload(t *testing.T) {
 	}
 }
 
-// Ports test_positional_services_cannot_be_combined_with_all: the
+// Positional services cannot be combined with --all: the
 // combination is refused before the repository is queried.
 func TestPositionalServicesCannotBeCombinedWithAll(t *testing.T) {
 	quiet(t)

@@ -14,7 +14,7 @@ func interrupt() error {
 	return errs.TakeInterrupt()
 }
 
-// Ctrl-C during the copy of a stop-mode backup: the finally block restarts
+// Ctrl-C during the copy of a stop-mode backup: the deferred cleanup restarts
 // the stopped services and the KeyboardInterrupt goes on.
 func TestInterruptedStopModeCopyRestartsTheServices(t *testing.T) {
 	root := t.TempDir()
@@ -26,8 +26,8 @@ func TestInterruptedStopModeCopyRestartsTheServices(t *testing.T) {
 	}
 }
 
-// A second Ctrl-C during the restart: run_cleanup does not catch it, so the
-// interrupt propagates (and the after hook of a hooks-mode run still runs
+// A second Ctrl-C during the restart: runner.RunCleanup does not catch it,
+// so the interrupt propagates (and the after hook of a hooks-mode run still runs
 // its own cleanup in the same way).
 func TestSecondInterruptDuringRestartPropagates(t *testing.T) {
 	root := t.TempDir()

@@ -1,18 +1,16 @@
 // Package runnertest provides the fake that replaces a package's run
-// variable in unit tests, the Go form of
-// mock.patch.object(module, 'run').
+// variable in unit tests.
 //
 //	fake := runnertest.Install(t, &run)
 //	fake.Push(runner.Result{Stdout: "id\n"}, nil)
 //	err := codeUnderTest()
 //	if got := fake.Calls[0].Argv; ...
 //
-// Scripted responses are consumed in order (Python's side_effect list).
-// When the script is empty, Handler is called if set (side_effect
-// function). Without a Handler, a call after the script ran out fails the
-// test and returns an error, as an exhausted side_effect list raises in
-// Python; if nothing was ever pushed, every call succeeds with an empty
-// Result (plain return_value). The fake prints nothing and runs nothing.
+// Scripted responses are consumed in order. When the script is empty,
+// Handler is called if set. Without a Handler, a call after the script ran
+// out fails the test and returns an error; if nothing was ever pushed,
+// every call succeeds with an empty Result. The fake prints nothing and
+// runs nothing.
 //
 // Allowed internal imports: errs, runner.
 package runnertest

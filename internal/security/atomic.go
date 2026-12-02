@@ -14,7 +14,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// AtomicCopyOptions are atomic_copy_file's keyword arguments.
+// AtomicCopyOptions tune AtomicCopyFile.
 type AtomicCopyOptions struct {
 	// RequireAbsent publishes with linkat, so an existing (or racing)
 	// target is never overwritten: FileExistsError instead of renameat.
@@ -37,8 +37,8 @@ type AtomicCopyOptions struct {
 // setgid or sticky bit.
 const ProtectedControlMode = 0o755
 
-// AtomicCopyFile ports security.atomic_copy_file: copy source (a regular
-// file, checked with lstat and then opened by path, as in Python) to a 0600
+// AtomicCopyFile copies source (a regular
+// file, checked with lstat and then opened by path) to a 0600
 // temporary file in target's validated control directory, fsync it,
 // publish it under target's name and fsync the directory. It returns the
 // published file's identity.
@@ -87,11 +87,11 @@ func AtomicCopyFile(source, target string, opts AtomicCopyOptions) (FileIdentity
 	return identity, err
 }
 
-// AtomicWriteJSON ports security.atomic_write_json: write data as indented
+// AtomicWriteJSON writes data as indented
 // JSON with a trailing newline (HTML characters not escaped) to a 0600
 // temporary file in path's validated control directory, fsync it, rename
 // it over path and fsync the directory. Key order and number spelling may
-// differ from Python's; Python reads the result the same way. Integers
+// differ from earlier releases. Integers
 // must reach this function as Go integers or json.Number (see ReadJSON),
 // not as float64 values of more than 2**53.
 func AtomicWriteJSON(path string, data any) error {
@@ -110,8 +110,8 @@ func AtomicWriteJSON(path string, data any) error {
 
 // ReadJSON decodes one JSON document into v. Numbers decoded into
 // interface values become json.Number, so integers keep their exact value
-// and stay integers through a load-modify-save cycle (Python validates
-// several fields with isinstance(value, int)). Trailing data is an error.
+// and stay integers through a load-modify-save cycle (callers validate
+// several fields as integers). Trailing data is an error.
 // Errors are JSONDecodeError (a ValueError).
 func ReadJSON(data []byte, v any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -125,7 +125,7 @@ func ReadJSON(data []byte, v any) error {
 	return nil
 }
 
-// publish is the shared core of atomic_copy_file and atomic_write_json:
+// publish is the shared core of AtomicCopyFile and AtomicWriteJSON:
 // validate target's parent as a control directory, write a new
 // ".NAME.<hex>.tmp" file there with O_EXCL|O_NOFOLLOW, fsync it, publish
 // it by renameat (or linkat when requireAbsent), call published, and fsync
@@ -147,8 +147,8 @@ func publish(target string, write func(fd int) error, published func(FileIdentit
 	_, _ = rand.Read(random)
 	tmpName := "." + name + "." + hex.EncodeToString(random) + ".tmp"
 	defer func() {
-		// Python's finally: only FileNotFoundError is ignored, any other
-		// unlink failure replaces the result.
+		// Only FileNotFoundError is ignored; any other unlink failure
+		// replaces the result.
 		if unlinkErr := unlinkat(parentFD, tmpName, 0); unlinkErr != nil && !errs.Is(unlinkErr, errs.FileNotFoundError) {
 			err = unlinkErr
 		}

@@ -1,8 +1,8 @@
 package shelltest
 
 // The action scripts of examples/ghost.backup.yaml, run in bash against a
-// fake docker. Ported from GhostHookExampleTests in tests/test_backup.py:
-// they test the documented example, not backupctl.
+// fake docker. They test the
+// documented example, not backupctl.
 
 import (
 	"os"

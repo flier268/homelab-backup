@@ -1,7 +1,7 @@
 package restore
 
-// Ports the file-based cases of tests/test_restore_inventory.py; the pure
-// validation cases are covered by the inventory fixtures.
+// Tests of the file-based restore inventory cases; the pure validation
+// cases are covered by the inventory fixtures.
 
 import (
 	"os"

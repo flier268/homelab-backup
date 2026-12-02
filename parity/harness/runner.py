@@ -1,13 +1,11 @@
 """Black-box CLI parity runner (runs inside the parity container as root).
 
-    runner.py record [--impl IMPL] [NAME...]   record goldens from IMPL
-    runner.py verify [--impl IMPL] [NAME...]   compare IMPL against goldens
-    runner.py list                             list scenarios
+    runner.py record --impl IMPL [NAME...]   record goldens from IMPL
+    runner.py verify --impl IMPL [NAME...]   compare IMPL against goldens
+    runner.py list                           list scenarios
 
-IMPL is ``python`` (the in-tree ./backupctl launcher, the default; only
-while the Python implementation is in the tree) or an absolute path to any
-backupctl executable. backupctl is only ever executed; nothing here imports
-homelab_backup.
+IMPL is an absolute path to a backupctl executable (also PARITY_IMPL).
+backupctl is only ever executed.
 """
 import argparse
 import copy
@@ -64,8 +62,7 @@ BASE_CONFIG = {
 BASE_ENV = {
     'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     'HOME': '/root',
-    # Set explicitly: with LANG unset CPython coerces LC_CTYPE (PEP 538)
-    # into the environment of every child, which a Go binary would not.
+    # Set explicitly so the goldens do not depend on the container's locale.
     'LANG': 'C.UTF-8',
     # Lets the fakes see when backupctl hands a child a replaced environment.
     'PARITY_MARKER': '1',
@@ -236,7 +233,7 @@ def _check_sandbox_path(path):
 
 def build_sandbox(scenario):
     config = deep_merge(BASE_CONFIG, scenario.get('config') or {})
-    # control files and directories as install.sh lays them out
+    # control files and directories as the installer lays them out
     materialize('/etc/homelab-backup', {'type': 'dir', 'mode': '0700'})
     materialize('/etc/homelab-backup/rclone', {'type': 'dir', 'mode': '0700'})
     if not scenario.get('bare'):
@@ -409,12 +406,6 @@ def write_rules(scenario, config):
 # execution
 
 def implementation_command(impl):
-    if impl == 'python':
-        launcher = os.path.join(REPO, 'backupctl')
-        if not os.path.isdir(os.path.join(REPO, 'homelab_backup')) or not os.path.isfile(launcher):
-            raise SystemExit('the Python implementation (homelab_backup/, backupctl) is not in '
-                             'this tree; pass --impl /path/to/backupctl')
-        return [launcher]
     if not os.path.isabs(impl) or not os.access(impl, os.X_OK):
         raise SystemExit(f'implementation is not an executable absolute path: {impl}')
     return [impl]
@@ -529,7 +520,7 @@ def _filter_lines(text, patterns):
 def subject_vocabulary(scenario):
     """Identifiers a free-form line can be about (see README "subject keys").
 
-    Taken from the scenario inputs only, so Python and Go are keyed alike:
+    Taken from the scenario inputs only, so output wording cannot change the keys:
     service IDs (manifest ``service:``, service directory names, state file
     names), action names, the host ID, and the non-flag command arguments
     after the subcommand. Words shorter than 3 characters are ignored.
@@ -814,7 +805,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('record', 'verify', 'list'))
     parser.add_argument('names', nargs='*')
-    parser.add_argument('--impl', default=os.environ.get('PARITY_IMPL', 'python'))
+    parser.add_argument('--impl', default=os.environ.get('PARITY_IMPL', ''))
     args = parser.parse_args()
     if args.mode == 'list':
         for name, scenario in load_scenarios().items():

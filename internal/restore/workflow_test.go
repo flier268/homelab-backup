@@ -1,8 +1,7 @@
 package restore
 
-// Ports the restore cases of tests/test_workflows.py. The Python tests
-// inject dependency objects; here the same steps are package seams and
-// the claims run against real temporary files.
+// Tests of the restore workflow: the steps are package seams and the claims
+// run against real temporary files.
 
 import (
 	"errors"

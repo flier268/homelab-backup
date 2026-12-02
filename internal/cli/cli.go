@@ -24,7 +24,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/upgrade"
 )
 
-// Seams replaced by tests, one per Python mock.patch target in test_cli.py.
+// Seams that tests replace.
 var (
 	geteuid  = os.Geteuid
 	cfg      = config.Cfg
@@ -32,7 +32,7 @@ var (
 	acquire  = lock.Acquire
 	cmdDocs  = docs.CmdDocs
 	cmdUpg   = upgrade.CmdUpgrade
-	// cmdInstall and cmdUninstall replace install.sh and uninstall.sh.
+	// cmdInstall and cmdUninstall run the install and uninstall commands.
 	cmdInstall   = install.Install
 	cmdUninstall = install.Uninstall
 	// listTree prints the editor's directory listing to stdout.
@@ -48,7 +48,7 @@ var (
 // global lock.
 type commandFunc func(types.GlobalConfig, *args) error
 
-// commands is cli.COMMANDS: the subcommands that run inside the lock loop.
+// commands maps the subcommands that run inside the lock loop.
 var commands = map[string]commandFunc{
 	"list": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdList(c) },
 	"validate": func(c types.GlobalConfig, _ *args) error {
@@ -94,11 +94,11 @@ var commands = map[string]commandFunc{
 	"unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
 }
 
-// HandleInterrupt turns SIGINT into Python's KeyboardInterrupt: each signal
+// HandleInterrupt turns SIGINT into a KeyboardInterrupt error: each signal
 // is recorded (errs.Interrupt) and the blocking point in flight returns a
 // KeyboardInterrupt error, which unwinds through the deferred cleanups to
 // Main, which prints "ERROR: interrupted by user" and returns 130. SIGTERM
-// keeps its default action (immediate death), as in Python.
+// keeps its default action (immediate death).
 func HandleInterrupt() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, os.Interrupt)
@@ -110,9 +110,8 @@ func HandleInterrupt() {
 }
 
 // interruptOnTermination makes SIGHUP and SIGTERM interrupt the command
-// like SIGINT, for the commands that replace shell scripts whose traps
-// rolled back or removed plaintext on those signals (install, uninstall,
-// config): the blocking point in flight returns a KeyboardInterrupt and
+// like SIGINT, for the commands that must roll back or remove plaintext
+// when those signals arrive (install, uninstall, config): the blocking point in flight returns a KeyboardInterrupt and
 // the deferred cleanups run. Tests replace it.
 var interruptOnTermination = func() {
 	ch := make(chan os.Signal, 1)
@@ -142,8 +141,8 @@ func ManagesReleases(argv []string) bool {
 	return len(argv) > 0 && (argv[0] == "install" || argv[0] == "uninstall")
 }
 
-// Main ports cli.main: run backupctl with args (without the program name)
-// and return the process exit status.
+// Main runs backupctl with argv (without the program name) and returns the
+// process exit status.
 func Main(argv []string) int {
 	if len(argv) > 0 && argv[0] == "config-ops" {
 		// Hidden: the steps of "config backup" that run as the output
@@ -152,8 +151,7 @@ func Main(argv []string) int {
 		return exitStatus(undelivered(configOpsMain(argv[1:])), false)
 	}
 	if len(argv) > 0 && argv[0] == "config" {
-		// "config backup|restore" parse their own options (the scripts'
-		// command lines), check root themselves and take the global
+		// "config backup|restore" parse their own options, check root themselves and take the global
 		// operation locks named by the configs they read and write.
 		interruptOnTermination()
 		return exitStatus(undelivered(configCommand(argv[1:])), true)
@@ -166,8 +164,8 @@ func Main(argv []string) int {
 }
 
 // undelivered returns a SIGINT that no blocking point took (it arrived
-// during Go-only work after the last one) in place of err: in Python the
-// KeyboardInterrupt would have been raised there and ended the run.
+// during Go-only work after the last one) in place of err, so the signal
+// still ends the run.
 func undelivered(err error) error {
 	if interrupt := errs.TakeInterrupt(); interrupt != nil {
 		return interrupt
@@ -180,9 +178,9 @@ func dispatch(a *args) error {
 		return cmdDocs()
 	}
 	if a.cmd == "inventory" {
-		// Reads only names and lstat metadata, as the python3 snippet it
-		// replaces did for whoever ran it in the service directory: no root,
-		// no config and no global lock.
+		// Reads only names and lstat metadata, so it works for whoever
+		// runs it in the service directory: no root, no config and no
+		// global lock.
 		root := a.one("path")
 		if root == "" {
 			root = "."
@@ -206,8 +204,8 @@ func dispatch(a *args) error {
 		}
 		return cmdUninstall(a.flag("purge"))
 	case "upgrade":
-		// Needs neither the config nor the backup lock; install.sh
-		// coordinates with running releases itself.
+		// Needs neither the config nor the backup lock; the release's
+		// installer coordinates with running releases itself.
 		return cmdUpg()
 	case "notify-failure":
 		// Log first so the journal shows the failure even when the config
@@ -267,7 +265,8 @@ func absPath(p string) string {
 	return filepath.Clean(p)
 }
 
-// nonblockingRequested ports _nonblocking_requested.
+// nonblockingRequested reports whether the command must not wait for the
+// global lock.
 func nonblockingRequested(a *args) bool {
 	switch a.cmd {
 	case "run-due", "unlock":
@@ -278,7 +277,7 @@ func nonblockingRequested(a *args) bool {
 	return false
 }
 
-// lockRetries ports _lock_retries: a timer-driven run-due that collides with
+// lockRetries returns how often to retry the lock: a timer-driven run-due that collides with
 // a just-finishing run would otherwise skip a whole interval.
 func lockRetries(a *args) int {
 	if a.cmd == "run-due" {
@@ -287,7 +286,8 @@ func lockRetries(a *args) int {
 	return 0
 }
 
-// reportUnavailableLock ports _report_unavailable_lock.
+// reportUnavailableLock reports that the global lock could not be taken: a
+// SKIP line for the timer-driven commands, an error for the others.
 func reportUnavailableLock(cmd string) error {
 	switch cmd {
 	case "run-due":
@@ -301,9 +301,9 @@ func reportUnavailableLock(cmd string) error {
 	return nil
 }
 
-// exitStatus is the exception handling at the bottom of cli.main. full is
-// false for parse errors and config-ops, which Python handles outside that
-// try block (argparse exits directly; config_ops has no handler).
+// exitStatus maps the error of a run to the process exit status and prints
+// it. full is false for parse errors and config-ops, which skip the
+// docs/upgrade ERROR lines, the command-failure report and the debug hint.
 func exitStatus(err error, full bool) int {
 	if err == nil {
 		return 0
@@ -332,11 +332,12 @@ func exitStatus(err error, full bool) int {
 		fmt.Fprintln(stdio.Err, "\nERROR: interrupted by user")
 		return 130
 	}
-	fmt.Fprintf(stdio.Err, "ERROR: %s\n", errs.FormatRemediable(errs.KindOf(err).Name(), err))
+	fmt.Fprintf(stdio.Err, "ERROR: %s\n", err.Error()+errs.Suggestion(err))
 	if full {
-		fmt.Fprintln(stdio.Err, "Run with BACKUPCTL_DEBUG=1 to display the error chain.")
+		fmt.Fprintln(stdio.Err, "Run with BACKUPCTL_DEBUG=1 to display the error kind, cause chain and notes.")
 	}
 	if os.Getenv("BACKUPCTL_DEBUG") == "1" {
+		fmt.Fprintf(stdio.Err, "  kind: %s\n", errs.KindOf(err).Name())
 		for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
 			fmt.Fprintf(stdio.Err, "  caused by: %v\n", e)
 		}

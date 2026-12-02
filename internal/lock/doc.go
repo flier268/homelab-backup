@@ -1,10 +1,11 @@
-// Package lock replaces GlobalLock, global_lock_holder, RUN_DUE_LOCK_RETRIES,
-// LOCK_RETRY_SECONDS and lock_retry_sleep from homelab_backup/common.py.
+// Package lock implements the global lock: Acquire, Release and Holder, with
+// the retry constants run-due uses.
 //
 // The global flock on lock_file serialises backup, restore and maintenance.
 // Acquire is re-entrant within one process. While held, the file contains
 // one line, "pid=<pid> started=<ISO-8601 time with UTC offset>\n", which
-// Holder (and the Python implementation) read back; release truncates it.
+// Holder reads back (and earlier releases wrote and read in the same
+// format); release truncates it.
 //
 // Typical use, as cli.main does it:
 //

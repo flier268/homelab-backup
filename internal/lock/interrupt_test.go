@@ -7,8 +7,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// Python's flock() and the retry sleep end with KeyboardInterrupt on
-// Ctrl-C. Go restarts flock after a signal, so Acquire must stop waiting.
+// Ctrl-C ends a blocking flock and the retry sleep with KeyboardInterrupt.
+// Go restarts flock after a signal, so Acquire must stop waiting itself.
 func TestInterruptEndsABlockingWait(t *testing.T) {
 	_ = errs.TakeInterrupt()
 	t.Cleanup(func() { _ = errs.TakeInterrupt() })

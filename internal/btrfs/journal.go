@@ -71,7 +71,7 @@ func stateRoot(c types.GlobalConfig) string {
 	return root
 }
 
-// statePath ports _state_path.
+// statePath returns the journal path of service.
 func statePath(c types.GlobalConfig, service string) (string, error) {
 	root, err := security.LexicalAbsolute(stateRoot(c))
 	if err != nil {
@@ -88,7 +88,7 @@ func statePath(c types.GlobalConfig, service string) (string, error) {
 	return path, nil
 }
 
-// loadState ports _load_state: nil when there is no journal.
+// loadState reads and validates the journal: nil when there is no journal.
 func loadState(c types.GlobalConfig, service string) (*journal, error) {
 	path, err := statePath(c, service)
 	if err != nil {
@@ -115,7 +115,7 @@ func loadState(c types.GlobalConfig, service string) (*journal, error) {
 	return state, nil
 }
 
-// parseJournal applies _load_state's validation to the decoded document,
+// parseJournal validates the decoded document,
 // after renaming the legacy "trusted_root" key to "workspace_anchor".
 func parseJournal(data any, service string) (*journal, bool) {
 	doc, ok := data.(map[string]any)
@@ -157,7 +157,7 @@ func parseJournal(data any, service string) (*journal, bool) {
 	return state, true
 }
 
-// parseEntry ports _validate_state_entry.
+// parseEntry validates one journal entry.
 func parseEntry(item any) (entry, bool) {
 	m, ok := item.(map[string]any)
 	if !ok || !exactKeys(m, entryFields) {
@@ -172,7 +172,7 @@ func parseEntry(item any) (entry, bool) {
 		text[field] = s
 	}
 	phase, _ := m["phase"].(string)
-	sourceID, ok := pyInt(m["source_subvolume_id"])
+	sourceID, ok := jsonInteger(m["source_subvolume_id"])
 	if (phase != phaseCreating && phase != phaseReady && phase != phaseDeleting) ||
 		!sourceIDRE.MatchString(text["source_id"]) ||
 		!uuidRE.MatchString(text["source_uuid"]) ||
@@ -194,7 +194,7 @@ func parseEntry(item any) (entry, bool) {
 	if phase == phaseCreating {
 		return e, m["snapshot_subvolume_id"] == nil && m["snapshot_uuid"] == nil
 	}
-	snapshotID, ok := pyInt(m["snapshot_subvolume_id"])
+	snapshotID, ok := jsonInteger(m["snapshot_subvolume_id"])
 	snapshotUUID, isString := m["snapshot_uuid"].(string)
 	if !ok || snapshotID <= 0 || !isString || !uuidRE.MatchString(snapshotUUID) {
 		return entry{}, false
@@ -215,9 +215,10 @@ func exactKeys(m map[string]any, keys []string) bool {
 	return true
 }
 
-// pyInt is isinstance(value, int) for a ReadJSON value: an integer literal
-// or a boolean (a Python int subclass). Integers beyond int64 are refused.
-func pyInt(value any) (int64, bool) {
+// jsonInteger returns the integer value of a ReadJSON value: an integer
+// literal, or a boolean as journals written by earlier releases may hold
+// one (true and false count as 1 and 0). Integers beyond int64 are refused.
+func jsonInteger(value any) (int64, bool) {
 	switch v := value.(type) {
 	case bool:
 		if v {
@@ -234,7 +235,8 @@ func pyInt(value any) (int64, bool) {
 	return 0, false
 }
 
-// equalsOne is Python's "value == 1": true, 1 and 1.0 all qualify.
+// equalsOne reports whether value is true, 1 or 1.0, the spellings of the
+// journal version that earlier releases accepted.
 func equalsOne(value any) bool {
 	switch v := value.(type) {
 	case bool:
@@ -246,8 +248,7 @@ func equalsOne(value any) bool {
 	return false
 }
 
-// pathName is pathlib's Path(p).name: the last component other than "."
-// and empty ones.
+// pathName returns the last component of p other than "." and empty ones.
 func pathName(p string) string {
 	parts := strings.Split(p, "/")
 	for i := len(parts) - 1; i >= 0; i-- {
@@ -262,7 +263,7 @@ func snapshotName(service, operationID, sourceID string) string {
 	return service + "-" + operationID + "-" + sourceID
 }
 
-// saveState ports _save_state.
+// saveState writes the journal.
 func saveState(c types.GlobalConfig, state *journal) error {
 	if _, err := security.EnsureControlDirectory(stateRoot(c)); err != nil {
 		return err
@@ -274,7 +275,7 @@ func saveState(c types.GlobalConfig, state *journal) error {
 	return security.AtomicWriteJSON(path, state)
 }
 
-// clearState ports _clear_state.
+// clearState removes the journal of service.
 func clearState(c types.GlobalConfig, service string) error {
 	path, err := statePath(c, service)
 	if err != nil {
@@ -286,8 +287,8 @@ func clearState(c types.GlobalConfig, service string) error {
 	return security.ClearControlLeaf(path)
 }
 
-// lexists is Path.exists() or Path.is_symlink(): false for a missing entry
-// or a non-directory parent, an error for anything else.
+// lexists reports whether path exists, counting a dangling symlink: false
+// for a missing entry or a non-directory parent, an error for anything else.
 func lexists(path string) (bool, error) {
 	_, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) || errs.Is(err, errs.NotADirectoryError) {
@@ -296,7 +297,7 @@ func lexists(path string) (bool, error) {
 	return err == nil, errs.FromOS(err)
 }
 
-// SnapshotStateServices ports snapshot_state_services: the services that
+// SnapshotStateServices returns the services that
 // have a journal under state_root, sorted.
 func SnapshotStateServices(c types.GlobalConfig) ([]string, error) {
 	root, err := security.LexicalAbsolute(stateRoot(c))

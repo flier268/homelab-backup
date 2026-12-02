@@ -9,11 +9,10 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
-// Restore is "backupctl config restore", which replaces
-// restore-configs.sh: decrypt an encrypted recovery archive with a pasted
-// SSH private key, validate it, and replace the live configuration as one
-// directory generation, under the global operation locks of both the live
-// and the restored config.
+// Restore is "backupctl config restore": decrypt an encrypted recovery
+// archive with a pasted SSH private key, validate it, and replace the live
+// configuration as one directory generation, under the global operation
+// locks of both the live and the restored config.
 func Restore(args []string) error {
 	assumeYes := false
 	var rest []string
@@ -151,7 +150,8 @@ func Restore(args []string) error {
 }
 
 // reportError prints what the separate config-ops process printed for a
-// failure the script tolerated.
+// failure that restore tolerates (the live config is only used to find the
+// lock).
 func reportError(err error) {
 	if exit, ok := err.(*errs.ExitError); ok {
 		if exit.Message != "" {

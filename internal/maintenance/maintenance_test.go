@@ -306,9 +306,8 @@ func TestRunDueBackupFailureDoesNotStopOthers(t *testing.T) {
 }
 
 func TestRunDueReachesBackupWithoutDocker(t *testing.T) {
-	// Port of test_run_due_reaches_files_stage_without_docker: run-due only
-	// plans and hands the manifest to BackupOne with allowLowSpace false; it
-	// never runs docker itself.
+	// Without Docker, run-due only plans and hands the manifest to BackupOne
+	// with allowLowSpace false; it never runs docker itself.
 	f := newFixture(t)
 	m := svc("demo", "consistency", map[string]any{"mode": "files"})
 	f.manifest = []types.ServiceManifest{m}

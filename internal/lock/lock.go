@@ -16,25 +16,24 @@ import (
 )
 
 const (
-	// RunDueLockRetries is RUN_DUE_LOCK_RETRIES: how often run-due retries a
-	// busy lock before skipping.
+	// RunDueLockRetries is how often run-due retries a busy lock before
+	// skipping.
 	RunDueLockRetries = 3
-	// RetryInterval is LOCK_RETRY_SECONDS.
+	// RetryInterval is the pause between those retries.
 	RetryInterval = 100 * time.Millisecond
 )
 
 // ErrBusy is returned by Acquire when a non-blocking acquisition (after its
-// retries) finds the lock held elsewhere; Python's __enter__ returned False.
+// retries) finds the lock held elsewhere.
 var ErrBusy = errors.New("global lock is held by another process")
 
-// sleep ports lock_retry_sleep; tests replace it. A SIGINT ends it with a
-// KeyboardInterrupt, as it ends Python's time.sleep.
+// sleep pauses between retries; tests replace it. A SIGINT ends it with a
+// KeyboardInterrupt.
 var sleep = errs.Sleep
 
-// flock is flock(2) that a SIGINT interrupts, as it interrupts Python's
-// fcntl.flock: Go restarts the system call after a signal, so a blocking
-// call runs in a goroutine that is abandoned on interrupt (interrupt is the
-// KeyboardInterrupt). EINTR is retried (PEP 475).
+// flock is flock(2) that a SIGINT interrupts: Go restarts the system call
+// after a signal, so a blocking call runs in a goroutine that is abandoned
+// on interrupt (interrupt is the KeyboardInterrupt). EINTR is retried.
 func flock(fd, how int) (err, interrupt error) {
 	call := func() error {
 		for {
@@ -89,7 +88,7 @@ func Held(path string) bool {
 	return held[key] != nil
 }
 
-// Acquire ports GlobalLock.__enter__. It creates the lock directory as a
+// Acquire takes the global lock. It creates the lock directory as a
 // private control directory, opens the file without following a symlink
 // (mode 0600), takes flock(LOCK_EX), and writes the holder line. A nested
 // call for the same path in this process succeeds at once.
@@ -121,8 +120,8 @@ func Acquire(path string, opts Options) (*Lock, error) {
 	for attempt := 0; ; {
 		err, interrupt := flock(fd, how)
 		if interrupt != nil {
-			// Python's KeyboardInterrupt from flock() leaves the handle
-			// open; the goroutine blocked in flock still uses fd.
+			// The handle stays open: the goroutine blocked in flock still
+			// uses fd.
 			return nil, interrupt
 		}
 		if err == nil {
@@ -181,7 +180,7 @@ func writeHolder(fd int, line string) error {
 	return err
 }
 
-// Release ports GlobalLock.__exit__. The outermost release clears the
+// Release drops the lock. The outermost release clears the
 // holder line, then unlocks and closes. Releasing twice is harmless.
 func (l *Lock) Release() {
 	if l == nil || l.released {
@@ -206,14 +205,14 @@ func (l *Lock) Release() {
 	_ = unix.Close(h.fd)
 }
 
-// HolderInfo is what global_lock_holder returns. PID is 0 and Started is ""
-// when the line has no such field (Python's None).
+// HolderInfo is what Holder returns. PID is 0 and Started is "" when the
+// line has no such field.
 type HolderInfo struct {
 	PID     int
 	Started string
 }
 
-// Holder ports global_lock_holder: it returns nil when the file is missing
+// Holder returns nil when the file is missing
 // or no other open file description holds the lock, without blocking,
 // creating or modifying anything. A symlink or other open error is returned.
 func Holder(path string) (*HolderInfo, error) {

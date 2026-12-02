@@ -25,11 +25,20 @@ import (
 // fixtureRoot is the state_root the fixtures were recorded with.
 const fixtureRoot = "/var/lib/homelab-backup-fixtures/state"
 
-// messageDeviation lists load cases whose Python message is exact but where
-// Go rejects the file earlier, while decoding: Go's JSON parser refuses the
-// NaN and Infinity literals that Python accepts and then rejects by
-// validation. Both reject; only the wording differs.
-var messageDeviation = map[string]bool{"load-nan-literal": true, "load-infinity-literal": true}
+// messageDeviation lists load cases whose recorded message is exact but
+// where Go rejects the file earlier, while decoding: Go's JSON parser
+// refuses the NaN and Infinity literals that the recording implementation
+// accepted and then rejected by validation. Both reject; only the wording
+// differs.
+//
+// The unknown-field cases also deviate: the recorded text is a Python list
+// repr, while the message now lists the field names plainly. They are checked
+// for the kind and for naming every field.
+var messageDeviation = map[string]bool{
+	"load-nan-literal": true, "load-infinity-literal": true,
+	"validate-unknown-fields": true, "validate-retired-fingerprint": true,
+	"load-retired-and-unknown": true, "save-retired-rejected-on-save": true,
+}
 
 type fixtureCase struct {
 	ID       string          `json:"id"`
@@ -65,7 +74,7 @@ func loadFixtures(t *testing.T, name string) []fixtureCase {
 }
 
 // decodeTagged resolves the fixture tags. Numbers stay json.Number; $float
-// becomes json.Number with Python's repr, or float64 for nan and inf;
+// becomes a json.Number in shortest float form, or float64 for nan and inf;
 // $tuple becomes a []any. $datetime objects stay maps (see zoneTime).
 func decodeTagged(v any) any {
 	switch x := v.(type) {
@@ -171,7 +180,7 @@ func (w fixtureExpected) result(t *testing.T) any {
 }
 
 // checkError verifies a rejection: same outcome, error class ValueError
-// where Python raised ValueError, and the message where the fixture says
+// where the fixture records ValueError, and the message where the fixture says
 // exact or prefix. subst maps the fixture state_root to the real one.
 func checkError(t *testing.T, c fixtureCase, want fixtureExpected, err error, subst func(string) string) {
 	t.Helper()
@@ -191,7 +200,7 @@ func checkError(t *testing.T, c fixtureCase, want fixtureExpected, err error, su
 	}
 }
 
-// TestFixtures runs every case of state.json and the backup_state cases of
+// TestFixtures runs every case of state.json and the backup state cases of
 // schedule.json.
 func TestFixtures(t *testing.T) {
 	passed := map[string]int{}
@@ -359,7 +368,7 @@ func runDue(t *testing.T, c fixtureCase, want fixtureExpected, in map[string]any
 func runStateFile(t *testing.T, c fixtureCase, want fixtureExpected, in map[string]any) {
 	t.Helper()
 	base := t.TempDir()
-	// Control directories must be private, as save_state requires.
+	// Control directories must be private, as SaveState requires.
 	root := filepath.Join(base, "fix", "state")
 	subst := func(s string) string {
 		s = strings.ReplaceAll(s, fixtureRoot, root)

@@ -14,10 +14,10 @@ import (
 )
 
 // extractAll unpacks a .tar.gz into destination (an existing private
-// directory). Python used tarfile's "data" filter; this is a short strict
-// equivalent. Any member that is absolute, escapes the destination, is not
-// a regular file, directory, symlink or hardlink, or whose link target is
-// absolute or leaves the destination, fails the whole extraction. Nothing
+// directory). It is a short strict extractor: any member that is absolute,
+// escapes the destination, is not a regular file, directory, symlink or
+// hardlink, or whose link target is absolute or leaves the destination,
+// fails the whole extraction. Nothing
 // is ever written through a symlink: parent directories are walked with
 // Lstat and existing entries are removed before being replaced. Modes lose
 // setuid/setgid/sticky and group/other write; ownership and times are

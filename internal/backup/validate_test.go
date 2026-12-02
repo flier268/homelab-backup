@@ -24,8 +24,7 @@ type validateFixture struct {
 	run       *runnertest.Fake
 }
 
-// newValidate replaces the collaborators of cmd_validate, as
-// tests/test_files_mode.py does: control roots and files pass, every
+// newValidate replaces the collaborators of CmdValidate: control roots and files pass, every
 // command is found and Docker is healthy.
 func newValidate(t *testing.T, ms ...types.ServiceManifest) *validateFixture {
 	root := t.TempDir()

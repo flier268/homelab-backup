@@ -12,14 +12,14 @@ import (
 )
 
 // Descriptors returned here are plain ints owned by the caller, who closes
-// them with unix.Close (Python returns raw os.open fds).
+// them with unix.Close.
 
-// missingFunc is _walk_directories' missing(parent_fd, name, relative): it
+// missingFunc is walkDirectories' hook for an absent component: it
 // creates and returns a descriptor for an absent component, or returns
 // ok false to stop the walk.
 type missingFunc func(parentFD int, name, relative string) (fd int, ok bool, err error)
 
-// walkDirectories ports security._walk_directories: open
+// walkDirectories opens
 // /parts[0]/.../parts[-1] one component at a time with
 // O_DIRECTORY|O_NOFOLLOW relative to the previous descriptor, so no
 // component may be a symlink. visit sees every opened component. ok is
@@ -57,8 +57,9 @@ func walkDirectories(parts []string, missing missingFunc, visit func(relative st
 	return result, true, nil
 }
 
-// AncestorMetadata is one recorded ancestor of a payload path: Python's
-// {'path', 'uid', 'gid', 'mode'} dict. Path is relative to "/".
+// AncestorMetadata is one recorded ancestor of a payload path (it is
+// stored in inventories under the keys path, uid, gid and mode). Path is
+// relative to "/".
 type AncestorMetadata struct {
 	Path string
 	UID  int
@@ -67,19 +68,19 @@ type AncestorMetadata struct {
 }
 
 // dataPath is the lexically absolute payload path split into its parent's
-// components (path.parts[1:-1]) and its name; "/" is refused.
+// components and its name; "/" is refused.
 func dataPath(path string) ([]string, string, error) {
 	p, err := lexicalAbsolute(path)
 	if err != nil {
 		return nil, "", err
 	}
-	if p.equal(pyPath{root: "/"}) {
+	if p.equal(posixPath{root: "/"}) {
 		return nil, "", errs.Value("data path must not be the filesystem root: /")
 	}
 	return p.parent().parts, p.name(), nil
 }
 
-// OpenDataPath ports security.open_data_path: open an absolute payload
+// OpenDataPath opens an absolute payload
 // without following a symlink in any component. Directories are opened
 // O_DIRECTORY, regular files O_RDONLY, a symlink leaf O_PATH; other types
 // are refused. It returns the descriptor and its fstat.
@@ -88,8 +89,7 @@ func OpenDataPath(path string) (int, unix.Stat_t, error) {
 	return fd, st, err
 }
 
-// OpenDataPathWithParentMetadata ports
-// security.open_data_path_with_parent_metadata: OpenDataPath plus owner and
+// OpenDataPathWithParentMetadata is OpenDataPath plus owner and
 // mode of every pinned ancestor below "/", outermost first.
 func OpenDataPathWithParentMetadata(path string) (int, unix.Stat_t, []AncestorMetadata, error) {
 	return openDataPath(path, true)
@@ -147,8 +147,8 @@ func openDataPath(path string, captureParents bool) (int, unix.Stat_t, []Ancesto
 	return fd, opened, ancestors, nil
 }
 
-// ValidateDataPath ports security.validate_data_path and returns the
-// lexically absolute path.
+// ValidateDataPath checks that path can be opened as a payload path and
+// returns the lexically absolute path.
 func ValidateDataPath(path string) (string, error) {
 	fd, _, err := OpenDataPath(path)
 	if err != nil {
@@ -158,7 +158,7 @@ func ValidateDataPath(path string) (string, error) {
 	return LexicalAbsolute(path)
 }
 
-// ObjectMetadataState is data_object_metadata_state's tuple (st_dev,
+// ObjectMetadataState is the identifying metadata of an object (st_dev,
 // st_ino, S_IFMT, st_uid, st_gid, S_IMODE, st_size, st_mtime_ns,
 // st_ctime_ns). It is comparable with ==.
 type ObjectMetadataState struct {
@@ -169,7 +169,7 @@ type ObjectMetadataState struct {
 	MtimeNs, CtimeNs int64
 }
 
-// DataObjectMetadataState ports security.data_object_metadata_state.
+// DataObjectMetadataState returns the metadata state of an open descriptor.
 func DataObjectMetadataState(fd int) (ObjectMetadataState, error) {
 	st, err := fstat(fd)
 	return ObjectMetadataState{
@@ -179,7 +179,7 @@ func DataObjectMetadataState(fd int) (ObjectMetadataState, error) {
 	}, err
 }
 
-// ObjectState is data_object_state's recursive state: the object's own
+// ObjectState is the recursive state of an object: its own
 // metadata and, for a directory, its children sorted by name. Compare
 // states with Equal.
 type ObjectState struct {
@@ -201,7 +201,8 @@ func (s ObjectState) Equal(other ObjectState) bool {
 	})
 }
 
-// DataObjectState ports security.data_object_state. A child that changes
+// DataObjectState returns the state of an open object and, for a
+// directory, of its children. A child that changes
 // between type (directory or not) and open is a RuntimeError.
 func DataObjectState(fd int) (ObjectState, error) {
 	own, err := DataObjectMetadataState(fd)
@@ -217,8 +218,8 @@ func DataObjectState(fd int) (ObjectState, error) {
 	for _, name := range names {
 		listed, err := fstatat(fd, name)
 		if errs.Is(err, errs.FileNotFoundError) {
-			// os.DirEntry.is_dir() is False for a vanished entry; the open
-			// below then fails.
+			// A vanished entry counts as a non-directory; the open below
+			// then fails.
 			listed, err = unix.Stat_t{}, nil
 		}
 		if err != nil {
@@ -252,7 +253,7 @@ func DataObjectState(fd int) (ObjectState, error) {
 
 // listDir lists the entries of an open directory (without "." and "..")
 // through a duplicate descriptor and rewinds the shared offset afterwards,
-// as Python's os.scandir(fd) does. fd stays open.
+// fd stays open.
 func listDir(fd int) ([]string, error) {
 	dup, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
@@ -274,7 +275,7 @@ func listDir(fd int) ([]string, error) {
 	}
 }
 
-// ValidateDataParent ports security.validate_data_parent: every existing
+// ValidateDataParent checks that every existing
 // ancestor of path must be reachable without following a symlink; with
 // allowMissing a missing ancestor ends the check successfully.
 func ValidateDataParent(path string, allowMissing bool) error {
@@ -291,14 +292,14 @@ func ValidateDataParent(path string, allowMissing bool) error {
 	return err
 }
 
-// FileIdentity is (st_dev, st_ino).
+// FileIdentity is the device and inode of a file.
 type FileIdentity struct{ Dev, Ino uint64 }
 
 func identityOf(st unix.Stat_t) FileIdentity {
 	return FileIdentity{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}
 }
 
-// OpenDataParentOptions are open_data_parent's keyword arguments.
+// OpenDataParentOptions tune OpenDataParent.
 type OpenDataParentOptions struct {
 	// CreateMetadata is the recorded ancestor chain used to recreate
 	// missing ancestors. A missing ancestor without a matching record is a
@@ -310,7 +311,7 @@ type OpenDataParentOptions struct {
 	OnCreate func(path string, identity FileIdentity) error
 }
 
-// OpenDataParent ports security.open_data_parent: pin the parent of a
+// OpenDataParent pins the parent of a
 // payload path, recreating missing ancestors from the recorded metadata
 // (fchown and fchmod on the new descriptor, then fsync of it and of its
 // parent). It returns the parent descriptor, owned by the caller, and the
@@ -354,7 +355,7 @@ func expectedRecord(records []AncestorMetadata, relative string) (AncestorMetada
 	for _, item := range records {
 		itemParts := parsePath(item.Path)
 		n := itemParts.depth()
-		// Python compares relative_parts[-n:]; n == 0 or n > len compares
+		// The last n components are compared; n == 0 or n > len compares
 		// the whole relative path.
 		suffix := relativeParts
 		if n > 0 && n <= len(relativeParts) {
@@ -390,7 +391,7 @@ func finishAncestor(fd, parentFD int, record AncestorMetadata, path string, onCr
 	return onCreate(path, identityOf(st))
 }
 
-// RemoveDataEntry ports security.remove_data_entry: remove one entry
+// RemoveDataEntry removes one entry
 // (recursively, refusing to descend into another device) relative to a
 // pinned parent, then fsync the parent. A missing entry is not an error.
 func RemoveDataEntry(parentFD int, name string) error {
@@ -404,7 +405,8 @@ func RemoveDataEntry(parentFD int, name string) error {
 	return syncFD(parentFD)
 }
 
-// removeEntryAt ports security._remove_entry_at.
+// removeEntryAt removes name relative to parentFD, recursing into
+// directories on the same device.
 func removeEntryAt(parentFD int, name string, device uint64) error {
 	st, err := fstatat(parentFD, name)
 	if err != nil {
@@ -433,12 +435,11 @@ func removeEntryAt(parentFD int, name string, device uint64) error {
 	return unlinkat(parentFD, name, unix.AT_REMOVEDIR)
 }
 
-// ValidateSourceTree ports security.validate_source_tree: refuse mounts
+// ValidateSourceTree refuses mounts
 // nested below displayPath and, for a directory on Btrfs when running as
 // root, nested subvolumes below the pinned fd (rsync does not cross
 // filesystems and a Btrfs snapshot is not recursive). filesystemType ""
-// is Python's None. The btrfs call is not echoed, as Python calls
-// subprocess.run directly.
+// means unknown. The btrfs call is not echoed.
 func ValidateSourceTree(fd int, displayPath, filesystemType string) error {
 	if err := ValidateDataMountBoundary(displayPath); err != nil {
 		return err

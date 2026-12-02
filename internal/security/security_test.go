@@ -1,7 +1,7 @@
 package security
 
-// Ports of tests/test_security.py, in the same order, plus the
-// security-level cases of tests/test_config.py and tests/test_restore_apply.py.
+// Control file, data path, mount boundary and atomic publication cases,
+// plus the security-level parts of the global config and restore tests.
 
 import (
 	"os"
@@ -121,8 +121,8 @@ func TestUserOwnedSharedAncestorDoesNotSuggestChown(t *testing.T) {
 }
 
 func TestWritableControlFileProvidesASafeChmodCommand(t *testing.T) {
-	// Python patches validate_control_directory; the private temporary
-	// directory passes it as is when not root.
+	// The private temporary directory passes control directory validation
+	// as is when not root.
 	skipIfRoot(t)
 	path := filepath.Join(tempDir(t), "secret with spaces")
 	writeFile(t, path, "secret", 0o666)
@@ -167,8 +167,8 @@ func TestBtrfsNestedSubvolumeIsRejected(t *testing.T) {
 	}
 	defer unix.Close(fd)
 	patchGeteuid(t, 0)
-	// Python also patches validate_data_mount_boundary; the temporary
-	// directory has no nested mounts, so the real check passes.
+	// The temporary directory has no nested mounts, so the real mount
+	// boundary check passes.
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{ReturnCode: 0, Stdout: "ID 257 path child\n"}, nil)
 	err = ValidateSourceTree(fd, payload, "btrfs")
@@ -210,9 +210,9 @@ func TestSymlinkedPathComponentIsRejected(t *testing.T) {
 	wantError(t, err, errs.ValueError, "not a real directory")
 }
 
-// RuntimeCredentialTests.test_restic_environment_requires_protected_regular_credentials
-// exercises common.restic_env (a later package); its security part is the
-// protected regular-file check below.
+// The restic environment requires protected regular credential files; the
+// restic environment itself is built in a later package, and its security
+// part is the protected regular-file check below.
 
 func TestResticCredentialsRequireProtectedRegularFiles(t *testing.T) {
 	skipIfRoot(t)
@@ -434,10 +434,9 @@ func TestReadonlyBindAndVolumeMountsAreNotWriters(t *testing.T) {
 	}
 }
 
-// tests/test_config.py: test_global_config_symlink_is_rejected and
-// test_group_writable_global_config_is_rejected go through config.cfg ->
-// load_yaml -> read_control_text; this is the read_control_text part
-// (config turns these errors into SystemExit).
+// A symlinked or group-writable global config goes through config loading
+// to ReadControlText; these cases cover the ReadControlText part (config
+// turns these errors into a command-line failure).
 
 func TestGlobalConfigSymlinkIsRejected(t *testing.T) {
 	skipIfRoot(t)
@@ -460,9 +459,9 @@ func TestGroupWritableGlobalConfigIsRejected(t *testing.T) {
 	wantError(t, err, errs.RemediableValidationErrorKind, "group/world writable")
 }
 
-// tests/test_restore_apply.py: the open_data_parent part of
-// test_rebuild_recreates_missing_data_ancestors_with_snapshot_mode and
-// test_rebuild_old_snapshot_refuses_to_guess_missing_ancestor_owner.
+// The OpenDataParent part of restoring with missing data ancestors:
+// ancestors are recreated from the snapshot's recorded mode, and an old
+// snapshot without recorded ancestors is refused rather than guessed.
 
 func TestRebuildRecreatesMissingDataAncestorsWithSnapshotMode(t *testing.T) {
 	base := tempDir(t)

@@ -1,0 +1,144 @@
+# Development conventions
+
+How the Go code in `cmd/backupctl` and `internal/` is organised and tested.
+`TESTING.md` (Traditional Chinese) covers running the test suites, the parity
+harness and the VM end-to-end tests. `docs/go-port/` is the historical record
+of the Python-to-Go port; this page is the current version of the conventions
+that remain true.
+
+## Running tests and builds
+
+```sh
+scripts/go-test.sh                                  # gofmt check, go vet ./..., go test ./...
+scripts/go-test.sh -run TestRun -v ./internal/runner # any go test arguments (no vet)
+scripts/go-test.sh fmt                              # gofmt -w in place
+scripts/go-test.sh build                            # dist/backupctl-linux-{amd64,arm64}, static
+parity/run.sh verify --binary dist/backupctl-linux-amd64
+```
+
+`scripts/go-test.sh` is the only supported way to run Go. It runs a pinned
+`golang` image plus rsync, git, acl and attr, as an unprivileged user with a
+private `TMPDIR`, and feeds the tree in over a tar pipe (no bind mounts). CI
+runs the same script. Do not add a dependency without a reason in the PR.
+
+## Package boundaries
+
+Each `internal/<pkg>` has a package comment (usually `doc.go`) that ends with
+`Allowed internal imports: a, b, c.` (or `none.`). `internal/layering` fails
+when a package's imports do not match that line or when the declared graph
+has a cycle. Change the line deliberately, in the package comment, and keep
+the line exactly parseable.
+
+The shared leaves are:
+
+- `errs` (error kinds, exit and interrupt errors)
+- `stdio` (stdout/stderr)
+- `shlex`
+- `runner` (running commands, `CommandError`, `FailureSummary`)
+- `version`
+
+## Output
+
+Print through `stdio.Out` / `stdio.Err`, never `os.Stdout` / `fmt.Println`.
+Tests capture output with `t.Cleanup(stdio.Swap(&out, &errOut))`. Use
+`shlex.Quote` / `shlex.Join` for anything the operator may copy into a shell
+and `errs.Quote` for names inside messages.
+
+Messages must be readable English and name the file, service, unit or action
+they are about. Keep the `ERROR:`, `WARNING:`, `SKIP:` and `ALERT:` prefixes,
+their count and their order: the parity harness compares those, and the
+subjects mentioned, not the wording (`parity/README.md`). Never print an error
+kind name (`ValueError`, ...) to the operator. The only places a kind name
+leaves the process are the `BACKUPCTL_FAILURE_TYPE` variable that `on_failure`
+actions receive (scripts may branch on it) and `BACKUPCTL_DEBUG=1` output.
+
+## Running commands and faking them
+
+Each package that runs commands has a `run.go`:
+
+```go
+// run is replaced by tests; see package runner.
+var run runner.Func = runner.Run
+```
+
+It calls `run(argv, runner.Options{...})`. The zero `Options` runs the
+command with a `+ cmd` echo line, captures its output and fails on a non-zero
+exit. The fields are `Dir` (working directory), `Env` (a complete
+environment; `runner.Environ()` copies the current one), `NoCheck` (a non-zero
+exit is not an error), `Capture` (return the output instead of replaying
+it), `PassFDs` (descriptors the child inherits), `Quiet` (no echo line) and
+`Timeout`.
+
+For `PassFDs`, write the argv with `fmt.Sprintf("/proc/self/fd/%d/", fd)` and
+`PassFDs: []int{fd}`. The runner renumbers each path to the child's
+descriptor and rejects a path whose descriptor is not passed.
+
+Tests use the fake from `runner/runnertest`:
+
+```go
+func TestSnapshotsFailure(t *testing.T) {
+	fake := runnertest.Install(t, &run) // restored on cleanup
+	fake.Push(runner.Result{Stdout: "[]"}, nil)
+	fake.Push(runner.Result{}, &runner.CommandError{Cmd: []string{"restic", "forget"}, ReturnCode: 1})
+	err := forget(cfg, m)
+	if _, ok := runner.AsCommandError(err); !ok { t.Fatal(err) }
+	want := [][]string{{"restic", "snapshots", "--json"}, {"restic", "forget"}}
+	if !reflect.DeepEqual(fake.Argvs(), want) { t.Fatal(fake.Argvs()) }
+	// fake.Calls[i].Opts and .ChildArgv (fd paths as the child sees them)
+}
+```
+
+The script is consumed in order. After that `fake.Handler` answers if it is
+set. Without a Handler an extra call fails the test. A fake with nothing
+pushed always succeeds with an empty `Result`. Tests that install a fake, swap
+`stdio` or replace any other package variable must not call `t.Parallel()`.
+Other seams follow the same pattern: one package variable per replaced
+dependency (for example `var geteuid = os.Geteuid`). Add a seam only together
+with a test that uses it.
+
+## Errors and exit codes
+
+`internal/errs` defines the error kinds that control flow depends on
+(`errs.Value`, `errs.Runtime`, `errs.Errorf(kind, ...)`, `errs.NewKind` for a
+package's own kind, `errs.FromOS` for OS errors, `errs.Exit` / `errs.Die` for
+a requested exit). Test a category with `errs.Is(err, errs.ValueError)`; the
+package comment explains the rules. Return errors; never panic or call
+`os.Exit` for expected failures, so deferred cleanup still runs.
+
+`cli.Main` turns the returned error into an exit status:
+
+- `docs` and `upgrade` errors print `ERROR: <message>` and exit 1.
+- An unreported `runner.CommandError` gets the full failure report and exits
+  with its return code (1 if that is 0).
+- SIGINT prints `ERROR: interrupted by user` and exits 130.
+- An `errs.Exit` / `errs.Die` error exits with its code (and prints its
+  message, if any).
+- Any other error prints `ERROR: <message>` (with a suggested fix when it
+  carries one) and a hint about `BACKUPCTL_DEBUG=1`, then exits 1. With
+  `BACKUPCTL_DEBUG=1` it also prints the kind, the cause chain and notes.
+- Other exit codes: 2 for a stale `status`, 75 when `config backup` or
+  `config restore` cannot tell whether it published.
+
+## Root and non-root
+
+Every `geteuid() != 0` relaxation goes through a package variable
+(`var geteuid = os.Geteuid`) so tests can simulate root. Tests run
+unprivileged in `scripts/go-test.sh` and in CI. A test that really needs root
+starts with:
+
+```go
+if os.Geteuid() != 0 { t.Skip("requires root") }
+```
+
+A test of a non-root relaxation skips when run as root. The VM end-to-end
+tests run the unit tests as real root and as an unprivileged user.
+
+## Files and tests
+
+- One Go file per area inside a package; unit-test fixtures go in
+  `internal/<pkg>/testdata/`.
+- Golden data under `parity/` and `parity/fixtures/` is frozen reference data.
+  Go tests may read it and must not rewrite it; change it only for a
+  deliberate behaviour change (`parity/README.md`).
+- Assert on the error kind, the outcome and the subject a message names, not
+  on its full sentence, unless the exact text is part of the behaviour.

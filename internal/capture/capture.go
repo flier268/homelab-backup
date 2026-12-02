@@ -13,7 +13,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// StageContext ports capture._StageContext. Identity is nil when the
+// StageContext is everything a capture function needs. Identity is nil when the
 // manifest does not require Docker (files mode).
 type StageContext struct {
 	Config          types.GlobalConfig
@@ -25,13 +25,13 @@ type StageContext struct {
 	AllowLowSpace   bool
 }
 
-// Result ports capture._CaptureResult: the inventory entries of the copy.
+// Result holds the inventory entries of the copy.
 type Result struct {
 	Paths   []storage.PathEntry
 	Volumes []storage.VolumeEntry
 }
 
-// CheckBackupSpace ports _check_backup_space: the staging filesystem must
+// CheckBackupSpace requires the staging filesystem to
 // keep runner.MinFreeBytes free after estimated more bytes. A shortfall is
 // a WARNING, and a RuntimeError unless allowLowSpace.
 func CheckBackupSpace(c types.GlobalConfig, m types.ServiceManifest, stage string, estimated int64, allowLowSpace bool) error {
@@ -54,14 +54,14 @@ func CheckBackupSpace(c types.GlobalConfig, m types.ServiceManifest, stage strin
 	return errs.Runtime("insufficient backup staging space; free additional space or explicitly use --allow-low-space")
 }
 
-// syncOptions are _sync_stage's keyword arguments.
+// syncOptions tune syncStage.
 type syncOptions struct {
 	overrides                  map[string]string
 	pathMethods, volumeMethods map[string]string
 	pathWriters, volumeWriters map[string][]string
 }
 
-// syncStage ports _sync_stage: estimate, check space, copy the path
+// syncStage estimates, checks space, copies the path
 // sources and (when Docker is required) the volumes, checking space before
 // each source and after each phase.
 func syncStage(ctx StageContext, o syncOptions) (Result, error) {
@@ -121,7 +121,7 @@ func volumeSourceID(r storage.ResolvedVolume) string {
 	return id
 }
 
-// quiescedMethods ports _quiesced_methods.
+// quiescedMethods records every source as a quiesced copy.
 func quiescedMethods(ctx StageContext) (paths, volumes map[string]string) {
 	paths, volumes = map[string]string{}, map[string]string{}
 	for _, id := range pathSourceIDs(ctx.Manifest) {
@@ -133,7 +133,7 @@ func quiescedMethods(ctx StageContext) (paths, volumes map[string]string) {
 	return paths, volumes
 }
 
-// warnWriters ports _warn_writers: one WARNING per written source, path
+// warnWriters logs one WARNING per written source, path
 // sources first, each kind sorted by source ID.
 func warnWriters(pathWriters, volumeWriters map[string][]string) {
 	for _, kind := range []struct {
@@ -147,12 +147,12 @@ func warnWriters(pathWriters, volumeWriters map[string][]string) {
 		slices.Sort(ids)
 		for _, id := range ids {
 			fmt.Fprintf(stdio.Err, "WARNING: %s source %s is being written by containers: %s; using best-effort copy\n",
-				kind.name, errs.PyRepr(id), strings.Join(kind.writers[id], ", "))
+				kind.name, errs.Quote(id), strings.Join(kind.writers[id], ", "))
 		}
 	}
 }
 
-// writerMethods ports _writer_methods: a snapshotted path is
+// writerMethods picks the capture methods: a snapshotted path is
 // btrfs-snapshot, a written source best-effort, the rest quiesced-copy.
 func writerMethods(ctx StageContext, pathWriters, volumeWriters map[string][]string, overrides map[string]string) (paths, volumes map[string]string) {
 	paths, volumes = map[string]string{}, map[string]string{}
@@ -186,7 +186,8 @@ func projectName(ctx StageContext) string {
 	return ctx.Identity.ProjectName
 }
 
-// captureQuiesced ports _capture_quiesced.
+// captureQuiesced refuses while a container writes a source (and, when
+// projectMustBeStopped, while the project runs), then copies.
 func captureQuiesced(ctx StageContext, projectMustBeStopped bool) (Result, error) {
 	if err := validateNoDockerWriters(ctx.Manifest, projectName(ctx), ctx.ResolvedVolumes, projectMustBeStopped); err != nil {
 		return Result{}, err
@@ -198,7 +199,7 @@ func captureQuiesced(ctx StageContext, projectMustBeStopped bool) (Result, error
 	return syncStage(ctx, syncOptions{pathMethods: paths, volumeMethods: volumes})
 }
 
-// captureFiles ports _capture_files.
+// captureFiles copies the path sources best-effort, without Docker.
 func captureFiles(ctx StageContext) (Result, error) {
 	if err := validatePathPayloads(ctx.Config, ctx.Manifest, false); err != nil {
 		return Result{}, err
@@ -210,7 +211,8 @@ func captureFiles(ctx StageContext) (Result, error) {
 	return syncStage(ctx, syncOptions{pathMethods: methods})
 }
 
-// captureHooks ports _capture_hooks: the after hook runs even when the
+// captureHooks runs the before hook, the external capture and the after
+// hook. The after hook runs even when the
 // before hook or the copy failed.
 func captureHooks(ctx StageContext) (result Result, err error) {
 	m := ctx.Manifest
@@ -221,15 +223,15 @@ func captureHooks(ctx StageContext) (result Result, err error) {
 	return captureQuiesced(ctx, false)
 }
 
-// captureStop ports _capture_stop: exactly the services that were running
-// are started again, also after a failed stop or copy.
+// captureStop stops the running services and copies. Exactly the services
+// that were running are started again, also after a failed stop or copy.
 func captureStop(ctx StageContext) (result Result, err error) {
 	m := ctx.Manifest
 	var targets []string
 	defer func() {
 		if len(targets) > 0 {
 			runner.RunCleanup(&err, "service restart", func() error {
-				_, err := composeRun(m, append([]string{"start"}, targets...), runner.Options{}, run)
+				_, err := manifest.ComposeRun(m, append([]string{"start"}, targets...), runner.Options{}, run)
 				return err
 			})
 		}
@@ -244,19 +246,20 @@ func captureStop(ctx StageContext) (result Result, err error) {
 			timeout = 120
 		}
 		args := append([]string{"stop", "-t", fmt.Sprint(timeout)}, targets...)
-		if _, err := composeRun(m, args, runner.Options{}, run); err != nil {
+		if _, err := manifest.ComposeRun(m, args, runner.Options{}, run); err != nil {
 			return Result{}, err
 		}
 	}
 	return captureQuiesced(ctx, true)
 }
 
-// captureExternal ports _capture_external.
+// captureExternal refuses while a container writes a source, then copies.
 func captureExternal(ctx StageContext) (Result, error) {
 	return captureQuiesced(ctx, false)
 }
 
-// captureLive ports _capture_live.
+// captureLive copies while the services run, recording written sources as
+// best-effort.
 func captureLive(ctx StageContext) (Result, error) {
 	m := ctx.Manifest
 	if err := validatePathPayloads(ctx.Config, m, false); err != nil {
@@ -273,7 +276,7 @@ func captureLive(ctx StageContext) (Result, error) {
 	})
 }
 
-// captureSnapshot ports _capture_snapshot: Btrfs subvolume sources are
+// captureSnapshot handles snapshot mode: Btrfs subvolume sources are
 // copied from read-only snapshots, which are cleaned up afterwards.
 func captureSnapshot(ctx StageContext) (result Result, err error) {
 	c, m := ctx.Config, ctx.Manifest
@@ -306,7 +309,7 @@ func captureSnapshot(ctx StageContext) (result Result, err error) {
 	})
 }
 
-// CaptureStage ports _capture_stage: run the handler of ctx.Mode.
+// CaptureStage runs the capture function of ctx.Mode.
 func CaptureStage(ctx StageContext) (Result, error) {
 	handler, ok := modeHandlers[ctx.Mode]
 	if !ok {

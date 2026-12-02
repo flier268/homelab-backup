@@ -51,7 +51,7 @@ func syncPaths(t *testing.T, m types.ServiceManifest, stage string, opts SyncOpt
 	return SyncPaths(noConfig, m, stage, opts)
 }
 
-// PathSyncTests (tests/test_storage.py), on real trees with real rsync.
+// Path source sync cases, on real trees with real rsync.
 
 func TestPathSourceNeedsNoGlobalAllowlist(t *testing.T) {
 	root := t.TempDir()

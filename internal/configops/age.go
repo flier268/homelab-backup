@@ -16,22 +16,22 @@ import (
 
 // decryptedLimit caps what age may write when decrypting: config archives
 // are small, and a corrupt or hostile ciphertext must not fill the tmpfs
-// before ZIP member validation runs. The scripts used `ulimit -f 131072`,
-// which bash counts in 1024-byte blocks. Tests lower it.
+// before ZIP member validation runs. It is enforced while copying
+// age's output. Tests lower it.
 var decryptedLimit int64 = 128 * mib
 
 const (
 	// archiveLimit caps an encrypted archive copied in from a user path.
 	archiveLimit = 128 * mib
-	// statusFileTooLarge is what bash reported for age killed by SIGXFSZ
-	// at the ulimit (128 + 25).
+	// statusFileTooLarge is the status reported when the plaintext exceeds
+	// decryptedLimit (128 + 25, the status of a process killed by SIGXFSZ).
 	statusFileTooLarge = 153
 )
 
 // ageBinary is the age command; tests may point it at a fake.
 var ageBinary = "age"
 
-// requireAge fails like the scripts when age is not installed.
+// requireAge fails when age is not installed.
 func requireAge() error {
 	if _, err := exec.LookPath(ageBinary); err != nil {
 		return die("age is required; run backupctl install first.")

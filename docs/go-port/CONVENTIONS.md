@@ -1,5 +1,10 @@
 # Go port conventions
 
+> **Historical.** The port is complete. This page records the rules the port
+> followed, including its Python-to-Go mapping tables. The conventions that
+> remain true for day-to-day work are in `DEVELOPMENT.md` at the repository
+> root; read that instead.
+
 > **Parity level changed after phase 1.** Read "Parity level: behaviour, not
 > text" in `PLAN.md` first. Where this page asks for Python's exact message
 > text, class names in output, or byte-identical JSON, that no longer

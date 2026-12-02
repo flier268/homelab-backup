@@ -12,9 +12,9 @@ import (
 // purgedPaths are removed by "uninstall --purge" only.
 var purgedPaths = []string{"/etc/homelab-backup", "/var/lib/homelab-backup", "/var/cache/homelab-backup"}
 
-// Uninstall ports uninstall.sh: stop and disable the units, refuse while a
-// process uses any release, then remove the units, the launcher, the
-// releases and their helper images. purge also removes the configuration,
+// Uninstall stops and disables the units, refuses while a process uses
+// any release, then removes the units, the launcher, the releases and
+// their helper images. purge also removes the configuration,
 // state and cache. Restic repositories, data below /srv and the APT
 // packages are never touched.
 func Uninstall(purge bool) error {

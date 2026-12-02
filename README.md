@@ -240,11 +240,11 @@ configs/homelab-backup-configs.zip.age
 加密，並先確認 `/run` 確實位於 tmpfs。Git 模式只提交密文，另一模式會產生
 timestamped 密文。
 
-`backupctl config backup` 與 `backupctl config restore` 取代先前的 `backup-configs.sh`
-與 `restore-configs.sh`，選項、提示、tmpfs 檢查、成員白名單與大小上限、rollback 與
-exit code（含發布狀態不確定時的 75）都相同；ZIP 封裝與驗證在同一程序內完成，需以
-輸出使用者身分執行的步驟（讀取、發布、移除 archive）則以 `runuser` 執行同一個
-binary。指令執行期間持有該 release 的 lease，不需要 Python。
+`backupctl config backup` 與 `backupctl config restore` 是 binary 內建的子指令（1.1.0
+之前的 release 以 `backup-configs.sh` 與 `restore-configs.sh` 提供，選項、提示與 exit
+code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使用者身分執行的步驟（讀取、
+發布、移除 archive）則以 `runuser` 執行同一個 binary；發布狀態不確定時 exit code 為
+75。指令執行期間持有該 release 的 lease，主機不需要 Python。
 
 邊界：這是全新專案，只支援目前的加密 archive，不包含舊明文設定或舊 archive
 遷移流程。全域設定、`backup.yaml` 與 snapshot inventory 都使用目前唯一的

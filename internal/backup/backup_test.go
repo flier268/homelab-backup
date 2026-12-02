@@ -23,7 +23,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// testManifest ports tests/helpers.manifest.
+// testManifest writes a minimal manifest and Compose file under root and
+// returns the manifest with overrides applied.
 func testManifest(t *testing.T, root string, overrides map[string]any) types.ServiceManifest {
 	t.Helper()
 	dir := filepath.Join(root, "demo")
@@ -76,8 +77,7 @@ type failureCall struct {
 	phase string
 }
 
-// workflowFixture replaces every BackupDependencies collaborator, like
-// tests/test_workflows.py does with an explicit BackupDependencies.
+// workflowFixture replaces every collaborator of BackupOne.
 type workflowFixture struct {
 	root     string
 	config   types.GlobalConfig
@@ -282,8 +282,8 @@ func TestFinalStateSaveFailureDoesNotPreserveCommittedStage(t *testing.T) {
 	}
 }
 
-// Python: test_source_race_records_failed_state_instead_of_running. The
-// stage fails in the real storage.SyncPaths because a required source is
+// A source that vanishes during the backup records a failed state instead
+// of running. The stage fails in the real storage.SyncPaths because a required source is
 // gone.
 func TestSourceRaceRecordsFailedStateInsteadOfRunning(t *testing.T) {
 	f := newWorkflow(t)
@@ -552,7 +552,7 @@ func TestCmdInitRunsResticInit(t *testing.T) {
 	}
 }
 
-// commandFixture replaces the collaborators of cmd_backup.
+// commandFixture replaces the collaborators of CmdBackup.
 type commandFixture struct {
 	config   types.GlobalConfig
 	manifest map[string]error
@@ -639,8 +639,7 @@ func TestNonExceptionStopsTheCommand(t *testing.T) {
 	}
 }
 
-// Python: test_stale_lock.CallersUnlockAfterFlockTests
-// .test_manual_backup_unlocks_before_first_service.
+// A manual backup unlocks stale restic locks before the first service.
 func TestManualBackupUnlocksBeforeFirstService(t *testing.T) {
 	f := newCommand(t)
 	patch(t, &loadManifests, func(_ types.GlobalConfig, includeDisabled bool, _ func(string, error)) ([]types.ServiceManifest, error) {

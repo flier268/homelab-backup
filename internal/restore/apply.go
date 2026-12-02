@@ -1,7 +1,5 @@
 package restore
 
-// Ports homelab_backup/restore_apply.py.
-
 import (
 	"errors"
 	"fmt"
@@ -21,8 +19,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// Workflow steps, replaced by tests as Python's RestoreApplyDependencies
-// and the mock.patch targets of restore_apply are.
+// Workflow steps, replaced by tests.
 var (
 	prepareRestorePlanFn      = PrepareRestorePlan
 	stopRunningServicesFn     = stopRunningServices
@@ -41,15 +38,15 @@ var (
 // state nil means "read it from the target".
 type publishFunc func(identity security.FileIdentity, state *security.ObjectState) error
 
-// pathRestoreOptions are restore_path_source's keyword arguments. Direct
-// is Python's c=None (a library call that tolerates a missing target).
+// pathRestoreOptions tune restorePathSource. Direct is for calling it
+// outside the apply workflow: a missing target is tolerated.
 type pathRestoreOptions struct {
 	Direct    bool
 	Rebuild   bool
 	OnPublish publishFunc
 }
 
-// normalizeRestoreTarget ports normalize_restore_target: remove a target
+// normalizeRestoreTarget removes a target
 // of another type so the restored type can take its place.
 func normalizeRestoreTarget(parentFD int, name, kind string) error {
 	st, err := fstatat(parentFD, name)
@@ -108,8 +105,8 @@ func removeTemporary(parentFD int, name string, identity security.FileIdentity, 
 	}
 }
 
-// restoreNonDirectory ports _restore_non_directory: rsync the file or
-// symlink into a private sibling directory, then rename it over the target.
+// restoreNonDirectory rsyncs the file or
+// symlink into a private sibling directory, then renames it over the target.
 func restoreNonDirectory(restored string, parentFD int, name string, onPublish publishFunc) (err error) {
 	temporary, fd, temporaryID, err := reserveTemporary(parentFD)
 	if err != nil {
@@ -152,8 +149,8 @@ func restoreNonDirectory(restored string, parentFD int, name string, onPublish p
 	return fsync(parentFD)
 }
 
-// restoreRebuildDirectory ports _restore_rebuild_directory: rsync into a
-// private sibling directory and rename it over the (empty, claimed) target
+// restoreRebuildDirectory rsyncs into a
+// private sibling directory and renames it over the (empty, claimed) target
 // only once the copy is complete.
 func restoreRebuildDirectory(restored string, parentFD int, name string, onPublish publishFunc) error {
 	temporary, fd, temporaryID, err := reserveTemporary(parentFD)
@@ -203,7 +200,7 @@ func ancestorMetadata(entry *inventory.InventoryPathModel) []security.AncestorMe
 	return out
 }
 
-// restorePathSource ports restore_path_source: restore one path source of
+// restorePathSource restores one path source of
 // the downloaded restore in root onto its live target.
 func restorePathSource(m types.ServiceManifest, root string, source map[string]any, inv *Inventory, opts pathRestoreOptions) error {
 	kind, restored, target, err := RestoredPathDetails(m, root, source, inv)
@@ -238,7 +235,7 @@ func restorePathSource(m types.ServiceManifest, root string, source map[string]a
 	}
 	entry := pathEntry(inv, str(source["id"]))
 	if entry == nil {
-		return errs.New(errs.KeyError, errs.PyRepr(str(source["id"])))
+		return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 	}
 	var metadata []security.AncestorMetadata
 	if opts.Rebuild {
@@ -295,7 +292,7 @@ func compose(m types.ServiceManifest, args ...string) error {
 	return err
 }
 
-// stopRunningServices ports _stop_running_services.
+// stopRunningServices stops the services the plan found running.
 func stopRunningServices(plan *RestorePlan) error {
 	if len(plan.RunningServices) == 0 {
 		return nil
@@ -304,7 +301,7 @@ func stopRunningServices(plan *RestorePlan) error {
 	return compose(plan.Manifest, append([]string{"stop", "-t", str(timeout)}, plan.RunningServices...)...)
 }
 
-// dynamicPreflight ports _dynamic_preflight: repeat the plan's checks after
+// dynamicPreflight repeats the plan's checks after
 // the services were stopped, immediately before the first write.
 func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 	m := plan.Manifest
@@ -346,7 +343,7 @@ func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 		}
 		entry := pathEntry(plan.Inventory, str(source["id"]))
 		if entry == nil {
-			return errs.New(errs.KeyError, errs.PyRepr(str(source["id"])))
+			return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		exists := lexists(target)
 		if rebuild && exists {
@@ -423,7 +420,7 @@ func warn(format string, args ...any) {
 	fmt.Fprintf(stdio.Err, "WARNING: "+format+"\n", args...)
 }
 
-// volumeClaim ports VolumeClaim: a Docker volume this operation creates.
+// volumeClaim is a Docker volume this operation creates.
 type volumeClaim struct {
 	name, operationID string
 	owned             bool
@@ -447,7 +444,7 @@ func (c *volumeClaim) rollback() error {
 	return err
 }
 
-// dataAncestorClaim ports DataAncestorClaim: a missing data ancestor this
+// dataAncestorClaim is a missing data ancestor this
 // operation recreated.
 type dataAncestorClaim struct {
 	path     string
@@ -486,7 +483,7 @@ func (c *dataAncestorClaim) rollback() error {
 	return fsync(parentFD)
 }
 
-// dataPathClaim ports DataPathClaim: a path target this operation created
+// dataPathClaim is a path target this operation created
 // (owned) and, once published, the identity and state it left there.
 type dataPathClaim struct {
 	path     string
@@ -536,7 +533,7 @@ func (c *dataPathClaim) rollback() error {
 	return security.RemoveDataEntry(parentFD, name)
 }
 
-// controlPathClaim ports ControlPathClaim: a Compose file, env file or
+// controlPathClaim is a Compose file, env file or
 // manifest this operation published.
 type controlPathClaim struct {
 	path     string
@@ -565,7 +562,7 @@ func (c *controlPathClaim) rollback() error {
 	return security.ClearControlLeaf(c.path)
 }
 
-// rollbackLedger ports RollbackLedger: the claims of one operation in the
+// rollbackLedger holds the claims of one operation in the
 // order they were made.
 type rollbackLedger struct {
 	claims []claim
@@ -574,7 +571,7 @@ type rollbackLedger struct {
 func (l *rollbackLedger) add(c claim) { l.claims = append(l.claims, c) }
 
 // rollback runs every claim's rollback in reverse order. Each failure is
-// reported against the in-flight error *primary, as run_cleanup does, and
+// reported against the in-flight error *primary and
 // the next claim still runs; with nothing in flight the first failure
 // ends the rollback and becomes *primary.
 func (l *rollbackLedger) rollback(primary *error) {
@@ -588,15 +585,15 @@ func (l *rollbackLedger) rollback(primary *error) {
 	}
 }
 
-// restoreChanges ports RestoreChanges: what this operation created (for
+// restoreChanges records what this operation created (for
 // rollback) and which live objects it may have modified (for the report).
 type restoreChanges struct {
 	ledger        rollbackLedger
 	liveMutations []string
 }
 
-// claimRebuildPath ports _claim_rebuild_path: recreate missing ancestors
-// from the inventory metadata and create the (empty) target exclusively,
+// claimRebuildPath recreates missing ancestors
+// from the inventory metadata and creates the (empty) target exclusively,
 // recording every object in the ledger.
 func claimRebuildPath(target, kind string, ancestors []security.AncestorMetadata, c *dataPathClaim, ledger *rollbackLedger) error {
 	parentFD, name, err := security.OpenDataParent(target, security.OpenDataParentOptions{
@@ -635,12 +632,12 @@ func claimRebuildPath(target, kind string, ancestors []security.AncestorMetadata
 	return fsync(parentFD)
 }
 
-// resolvedRebuildVolumes ports _resolved_rebuild_volumes: the snapshot's
-// volume targets must be what the restored Compose model resolves to.
+// resolvedRebuildVolumes checks that the snapshot's volume targets are what
+// the restored Compose model resolves to and returns them.
 func resolvedRebuildVolumes(plan *RestorePlan, model map[string]any) ([]storage.ResolvedVolume, error) {
 	if model["name"] != plan.ProjectName {
 		return nil, errs.Runtime("Compose project identity changed: expected %s, got %s",
-			errs.PyRepr(plan.ProjectName), reprAny(model["name"]))
+			errs.Quote(plan.ProjectName), reprAny(model["name"]))
 	}
 	all, err := storage.ResolvedVolumeSources(plan.Manifest, model)
 	if err != nil {
@@ -657,20 +654,20 @@ func resolvedRebuildVolumes(plan *RestorePlan, model map[string]any) ([]storage.
 		id := str(v.Source["id"])
 		r, ok := byID[id]
 		if !ok {
-			return nil, errs.New(errs.KeyError, errs.PyRepr(id))
+			return nil, errs.Errorf(errs.KeyError, "restore inventory has no entry for volume %s", errs.Quote(id))
 		}
 		if r.Name != v.Name {
 			return nil, errs.Runtime("restored volume target differs from the reviewed Compose model for %s: snapshot=%s, compose=%s",
-				errs.PyRepr(id), errs.PyRepr(v.Name), errs.PyRepr(r.Name))
+				errs.Quote(id), errs.Quote(v.Name), errs.Quote(r.Name))
 		}
 		logical := str(v.Source["compose_volume"])
 		if logical != "" && truthy(section(composeVolumes, logical)["external"]) {
 			return nil, errs.Runtime("rebuild cannot restore external Compose volume %s; exclude it from rebuild "+
-				"and restore it separately after reviewing its rollback requirements", errs.PyRepr(logical))
+				"and restore it separately after reviewing its rollback requirements", errs.Quote(logical))
 		}
 		if previous, ok := seen[r.Name]; ok {
 			return nil, errs.Runtime("duplicate rebuild volume target %s for %s and %s",
-				errs.PyRepr(r.Name), errs.PyRepr(previous), errs.PyRepr(id))
+				errs.Quote(r.Name), errs.Quote(previous), errs.Quote(id))
 		}
 		seen[r.Name] = id
 		resolved = append(resolved, storage.ResolvedVolume{Source: v.Source, Name: r.Name})
@@ -688,7 +685,8 @@ func createRebuildVolume(plan *RestorePlan, r storage.ResolvedVolume, changes *r
 	return createRestoreVolume(r.Name, str(plan.Manifest["service"]), r.Source, opts)
 }
 
-// createRebuildComposeVolumes ports _create_rebuild_compose_volumes.
+// createRebuildComposeVolumes creates the Compose-managed volumes of a
+// rebuild and records them in changes.
 func createRebuildComposeVolumes(plan *RestorePlan, model map[string]any, resolved []storage.ResolvedVolume, changes *restoreChanges, operationID string) error {
 	composeVolumes := section(model, "volumes")
 	for _, r := range resolved {
@@ -717,7 +715,7 @@ func createRebuildComposeVolumes(plan *RestorePlan, model map[string]any, resolv
 	return nil
 }
 
-// restoreData ports _restore_data: create rebuild volumes, restore every
+// restoreData creates rebuild volumes, restores every
 // path source that is not a deferred Compose control, then the volumes.
 func restoreData(c types.GlobalConfig, plan *RestorePlan, changes *restoreChanges, operationID string) error {
 	m := plan.Manifest
@@ -761,7 +759,7 @@ func restoreData(c types.GlobalConfig, plan *RestorePlan, changes *restoreChange
 				pathClaim = &dataPathClaim{path: target}
 				entry := pathEntry(plan.Inventory, str(source["id"]))
 				if entry == nil {
-					return errs.New(errs.KeyError, errs.PyRepr(str(source["id"])))
+					return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 				}
 				if err := claimRebuildPath(target, kind, ancestorMetadata(entry), pathClaim, &changes.ledger); err != nil {
 					return err
@@ -818,7 +816,7 @@ func publishControl(plan *RestorePlan, changes *restoreChanges, source, target s
 		_, err := atomicCopyFile(source, target, security.AtomicCopyOptions{ProtectedSourceMode: keepMetadata})
 		return err
 	}
-	if _, err := security.EnsureControlParent(pyParent(target)); err != nil {
+	if _, err := security.EnsureControlParent(parentDir(target)); err != nil {
 		return err
 	}
 	c := &controlPathClaim{path: target}
@@ -835,7 +833,7 @@ func publishControl(plan *RestorePlan, changes *restoreChanges, source, target s
 	return err
 }
 
-// publishControls ports _publish_controls: the deferred Compose sources,
+// publishControls publishes the deferred Compose sources,
 // then the snapshot manifest when the operator asked for it.
 func publishControls(_ types.GlobalConfig, requested types.ServiceManifest, plan *RestorePlan, changes *restoreChanges) error {
 	for _, source := range sources(plan.Manifest, "paths") {
@@ -859,7 +857,9 @@ func publishControls(_ types.GlobalConfig, requested types.ServiceManifest, plan
 	return nil
 }
 
-// restartServices ports _restart_services.
+// restartServices brings the plan's services back after the restore: with
+// start it runs compose up; otherwise it only restarts the target services
+// and stops any others that are running.
 func restartServices(plan *RestorePlan, targets []string, start bool) error {
 	m := plan.Manifest
 	if !manifest.RequiresDocker(m) {
@@ -912,7 +912,7 @@ func hasRestoreActions(m types.ServiceManifest) bool {
 	})
 }
 
-// runRestoreActions ports _run_restore_actions. failure is the error that
+// runRestoreActions runs the restore actions of phase. failure is the error that
 // triggers on_failure actions; failurePhase "" means phase.
 func runRestoreActions(plan *RestorePlan, root, phase string, failure error, failurePhase string) ([]actions.Failure, error) {
 	if len(actions.ActionEntries(plan.Manifest, "restore", phase)) == 0 {
@@ -936,11 +936,11 @@ func warnOptionalRestoreFailures(failures []actions.Failure) {
 	}
 	warn("%d optional restore action(s) did not succeed:", len(failures))
 	for _, f := range failures {
-		fmt.Fprintf(stdio.Err, "  - restore.%s %s: %s\n", f.Phase, errs.PyRepr(f.Name), f.Result)
+		fmt.Fprintf(stdio.Err, "  - restore.%s %s: %s\n", f.Phase, errs.Quote(f.Name), f.Result)
 	}
 }
 
-// stopHookStartedServices ports _stop_hook_started_services: stop what
+// stopHookStartedServices stops what
 // restore actions may have started.
 func stopHookStartedServices(plan *RestorePlan) error {
 	m := plan.Manifest
@@ -968,7 +968,7 @@ func printPlan(plan *RestorePlan) error {
 	for _, source := range sources(plan.Manifest, "paths") {
 		entry := pathEntry(plan.Inventory, str(source["id"]))
 		if entry == nil {
-			return errs.New(errs.KeyError, errs.PyRepr(str(source["id"])))
+			return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		fmt.Fprintf(stdio.Out, "  path %s: %s (%s)\n", str(source["id"]), manifest.SourcePath(plan.Manifest, source), status(entry.Present))
 	}
@@ -998,7 +998,7 @@ func onFailure(plan *RestorePlan, root string, err error, phase string) func() e
 	}
 }
 
-// ApplyOne ports apply_one: apply the downloaded restore in root for
+// ApplyOne applies the downloaded restore in root for
 // manifest m. Phases run in the order stop, preflight, restore.before,
 // data and control publication, restore.after, restore.finally, service
 // restart, restore.on_success; restore.on_failure runs after finally (or
@@ -1085,7 +1085,7 @@ func applyStopped(c types.GlobalConfig, m types.ServiceManifest, root string, pl
 		if primary == nil {
 			primary, primaryPhase = err, "finally"
 		} else {
-			primary = errs.AddNote(primary, fmt.Sprintf("restore.finally also failed: %s: %s", errs.KindOf(err).Name(), err))
+			primary = errs.AddNote(primary, fmt.Sprintf("restore.finally also failed: %s", err))
 		}
 	}
 	if primary != nil {

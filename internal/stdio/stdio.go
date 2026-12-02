@@ -1,12 +1,12 @@
-// Package stdio holds the writers that stand in for Python's sys.stdout and
-// sys.stderr. Every line the Go port prints on behalf of backupctl (the
-// "+ cmd" echo, ALERT:/SKIP:/WARNING:/ERROR: lines, failure reports) goes to
-// Out or Err, never directly to os.Stdout or os.Stderr, so tests can capture
-// it the way Python tests use contextlib.redirect_stdout/redirect_stderr.
+// Package stdio holds the writers behind backupctl's standard output and
+// standard error. Every line backupctl prints (the "+ cmd" echo,
+// ALERT:/SKIP:/WARNING:/ERROR: lines, failure reports) goes to Out or Err,
+// never directly to os.Stdout or os.Stderr, so tests can capture it by
+// swapping the writers.
 //
 // Child processes that inherit the streams (runner.Run without capture) get
-// the real os.Stdout/os.Stderr file descriptors, exactly like Python, where
-// redirect_stdout does not affect subprocesses either.
+// the real os.Stdout/os.Stderr file descriptors; swapping Out or Err does
+// not affect them.
 //
 // Tests that call Swap change process-wide state and must not use
 // t.Parallel.
@@ -20,9 +20,9 @@ import (
 )
 
 var (
-	// Out replaces sys.stdout.
+	// Out is standard output.
 	Out io.Writer = os.Stdout
-	// Err replaces sys.stderr.
+	// Err is standard error.
 	Err io.Writer = os.Stderr
 )
 

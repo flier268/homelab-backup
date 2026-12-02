@@ -76,7 +76,7 @@ func identityOf(st unix.Stat_t) security.FileIdentity {
 
 func isType(st unix.Stat_t, kind uint32) bool { return st.Mode&unix.S_IFMT == kind }
 
-// tokenHex is secrets.token_hex(n).
+// tokenHex returns n random bytes as 2n hex characters.
 func tokenHex(n int) string {
 	buf := make([]byte, n)
 	_, _ = rand.Read(buf)

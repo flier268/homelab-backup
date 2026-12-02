@@ -18,7 +18,7 @@ func interrupt() error {
 	return errs.TakeInterrupt()
 }
 
-// The run-due loop catches Exception: Ctrl-C ends it.
+// The run-due loop records only errs.Exception errors: Ctrl-C ends it.
 func TestInterruptStopsRunDue(t *testing.T) {
 	f := newFixture(t)
 	f.manifest = []types.ServiceManifest{svc("one"), svc("two")}
@@ -36,7 +36,8 @@ func TestInterruptStopsRunDue(t *testing.T) {
 	}
 }
 
-// The retention loop of maintenance catches Exception: Ctrl-C ends it.
+// The retention loop of maintenance records only errs.Exception errors:
+// Ctrl-C ends it.
 func TestInterruptStopsMaintenance(t *testing.T) {
 	f := newFixture(t)
 	f.manifest = []types.ServiceManifest{svc("first"), svc("second")}
@@ -51,7 +52,7 @@ func TestInterruptStopsMaintenance(t *testing.T) {
 	}
 }
 
-// cmd_notify_failure's journal lookup catches Exception, not Ctrl-C.
+// CmdNotifyFailure's journal lookup catches errs.Exception errors, not Ctrl-C.
 func TestInterruptedJournalLookupEndsNotifyFailure(t *testing.T) {
 	f := newFixture(t)
 	f.fake.Handler = func([]string, runner.Options) (runner.Result, error) { return runner.Result{}, interrupt() }

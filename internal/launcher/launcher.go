@@ -116,7 +116,7 @@ func openProtected(path string) (*os.File, error) {
 }
 
 // helperTag reads the release's helper image metadata: a JSON object with
-// "tag" and optionally "image_id". image_id is still written by install.sh
+// "tag" and optionally "image_id". image_id is still written by install
 // so an older release can be rolled back to, but it is ignored: the helper
 // is referenced by tag and rebuilt from the bundled Dockerfile when pruned.
 func helperTag(path string) (string, error) {

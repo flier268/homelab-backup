@@ -105,8 +105,9 @@ func TestUnprotectedJournalCannotBeLoaded(t *testing.T) {
 	wantKind(t, err, errs.RuntimeError, "cannot load Btrfs snapshot state")
 }
 
-// TestSavedJournalKeepsIntegersAndNulls checks what Python's validation
-// requires of a file written by Go: integer ids and explicit nulls.
+// TestSavedJournalKeepsIntegersAndNulls checks what the journal
+// validation requires of a file written by Go: integer ids and explicit
+// nulls.
 func TestSavedJournalKeepsIntegersAndNulls(t *testing.T) {
 	root, c := sandbox(t)
 	creating, ready := testEntry(root, phaseCreating), testEntry(root, phaseReady)

@@ -108,8 +108,7 @@ func TestDockerExistingApplyStepOrder(t *testing.T) {
 	}
 }
 
-// Ports tests/test_restore_apply.py test_apply_reports_restart_failure: a
-// failing "compose up" of the previously running services (no --start),
+// A failing "compose up" of the previously running services (no --start),
 // after the data was restored, is the error ApplyOne returns, as the
 // CommandError it is.
 func TestApplyReportsRestartFailure(t *testing.T) {
@@ -130,8 +129,7 @@ func TestApplyReportsRestartFailure(t *testing.T) {
 	}
 }
 
-// Ports tests/test_restore_apply.py test_apply_failure_does_not_restart_services:
-// with --start, a data restore failure leaves the stopped services stopped
+// With --start, a data restore failure leaves the stopped services stopped
 // (no "compose up") and is the error returned.
 func TestApplyFailureDoesNotRestartServices(t *testing.T) {
 	c, m, restored, recorded := dockerExistingApply(t, nil, errs.Runtime("restore failed"))

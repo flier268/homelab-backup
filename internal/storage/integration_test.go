@@ -1,7 +1,6 @@
 package storage
 
-// Rootful Docker with the helper image. Ported from DockerIntegrationTests
-// in tests/test_integration.py, gated by the same variables:
+// Rootful Docker with the helper image, gated by these variables:
 //
 //	sudo HOMELAB_BACKUP_INTEGRATION=1 HOMELAB_BACKUP_VOLUME_HELPER_IMAGE=homelab/volume-rsync:TAG go test ./internal/storage
 //
@@ -19,8 +18,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// dockerIntegration skips unless the Python skipUnless condition holds and
-// returns the helper image.
+// dockerIntegration skips unless the integration variables are set, the
+// tests run as root and Docker is available, and returns the helper image.
 func dockerIntegration(t *testing.T) string {
 	t.Helper()
 	_, err := exec.LookPath("docker")

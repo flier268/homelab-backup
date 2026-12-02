@@ -1,5 +1,5 @@
-// Package restic replaces restic_env and clear_stale_restic_locks from
-// homelab_backup/common.py.
+// Package restic prepares the environment for restic and clears stale
+// restic locks.
 //
 // Env builds the environment handed to restic and rclone after validating
 // the credential files as protected control files. ClearStaleLocks runs

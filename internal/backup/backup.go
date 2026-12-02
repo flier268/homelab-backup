@@ -21,7 +21,7 @@ func str(v any) string {
 	return s
 }
 
-// RetentionCmd ports retention_cmd: the restic forget command for m.
+// RetentionCmd returns the restic forget command for m.
 func RetentionCmd(c types.GlobalConfig, m types.ServiceManifest, prune, dryRun bool) []string {
 	cmd := []string{"restic", "forget", "--host", str(c["host_id"]), "--tag", "service:" + str(m["service"]),
 		"--group-by", "host,tags"}
@@ -40,7 +40,7 @@ func RetentionCmd(c types.GlobalConfig, m types.ServiceManifest, prune, dryRun b
 	return cmd
 }
 
-// workflow ports BackupWorkflow.
+// workflow is the state of one BackupOne run.
 type workflow struct {
 	c             types.GlobalConfig
 	m             types.ServiceManifest
@@ -51,7 +51,7 @@ type workflow struct {
 	state         types.BackupState
 }
 
-// BackupOne ports backup_one: back up one service. The caller holds the
+// BackupOne backs up one service. The caller holds the
 // global lock.
 func BackupOne(c types.GlobalConfig, m types.ServiceManifest, allowLowSpace bool) error {
 	w := &workflow{c: c, m: m, allowLowSpace: allowLowSpace, service: str(m["service"]), label: manifest.ServiceLabel(m)}
@@ -94,8 +94,7 @@ func (w *workflow) execute() error {
 	}
 	primary := postcommit[0]
 	for _, secondary := range postcommit[1:] {
-		primary = errs.AddNote(primary, fmt.Sprintf("Additional post-commit failure: %s: %s",
-			errs.KindOf(secondary).Name(), secondary))
+		primary = errs.AddNote(primary, fmt.Sprintf("Additional post-commit failure: %s", secondary))
 	}
 	return primary
 }
@@ -157,9 +156,8 @@ func (w *workflow) duration(finished time.Time) any {
 	return backupstate.DurationNumber(finished.Sub(w.started))
 }
 
-// recordPrecommitFailure ports _record_precommit_failure: on_failure
-// actions, removal of the partial stage and the failed state, none of which
-// replaces err.
+// recordPrecommitFailure runs the on_failure actions, removes the partial
+// stage and records the failed state; none of their failures replaces err.
 func (w *workflow) recordPrecommitFailure(err error, phase string) error {
 	if !errs.Is(err, errs.Exception) {
 		return err
@@ -200,7 +198,7 @@ func (w *workflow) postcommitStep(step func() error, what, phase string) error {
 	return err
 }
 
-// markSuccess ports _mark_success. Retention runs only in weekly
+// markSuccess records the success state. Retention runs only in weekly
 // maintenance, so last_retention_error is left as maintenance recorded it.
 // Completion is the schedule watermark: cron occurrences reached while this
 // backup ran are skipped rather than queued.
@@ -223,9 +221,9 @@ type BackupArgs struct {
 	AllowLowSpace bool
 }
 
-// CmdBackup ports cmd_backup: back up the named services (or every enabled
-// one) under the global lock. One service failing does not stop the
-// others; the failures are summarised at the end (SystemExit 1).
+// CmdBackup backs up the named services (or every enabled one) under the
+// global lock. One service failing does not stop the others; the failures
+// are summarised at the end and the command exits with status 1.
 func CmdBackup(c types.GlobalConfig, args BackupArgs) error {
 	var failures runner.FailureSummary
 	var ms []types.ServiceManifest
@@ -294,7 +292,7 @@ func backupLocked(c types.GlobalConfig, ms []types.ServiceManifest, allowLowSpac
 	return nil
 }
 
-// CmdInit ports cmd_init: restic init.
+// CmdInit initialises the restic repository.
 func CmdInit(c types.GlobalConfig) error {
 	env, err := resticEnv(c)
 	if err != nil {

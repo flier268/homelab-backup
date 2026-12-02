@@ -1,7 +1,7 @@
 package restore
 
-// Ports tests/test_restore_plan.py (the projection cases are also covered
-// by the restore_plan fixtures).
+// Tests of the restore plan (the projection cases are also covered by the
+// restore_plan fixtures).
 
 import (
 	"os"
@@ -27,7 +27,8 @@ func wantRuntime(t *testing.T, err error, pattern string) {
 	}
 }
 
-// testManifest ports tests.helpers.manifest.
+// testManifest writes a minimal external-mode manifest and Compose file
+// under base and returns the manifest.
 func testManifest(t *testing.T, base string) map[string]any {
 	dir := filepath.Join(base, "demo")
 	writeFile(t, filepath.Join(dir, "backup.yaml"), "version: 1\nservice: demo\n")
@@ -98,7 +99,8 @@ func TestExistingRestoreRejectsSnapshotFilterMismatchWhenManifestIsKept(t *testi
 	wantRuntime(t, err, "filters differ")
 }
 
-// rebuildFixture ports RestorePlanningTests._rebuild_fixture.
+// rebuildFixture returns a manifest and a restored directory set up for a
+// rebuild-mode plan.
 func rebuildFixture(t *testing.T, base string) (map[string]any, string) {
 	serviceDir := filepath.Join(base, "services", "demo")
 	m := map[string]any{"_path": filepath.Join(serviceDir, "backup.yaml"), "_dir": serviceDir, "version": 1, "service": "demo",

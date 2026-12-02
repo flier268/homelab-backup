@@ -11,9 +11,9 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// _apply_stopped handles failures under "except Exception" only: Python's
-// KeyboardInterrupt mid-restore skips the finally and on_failure actions,
-// the rebuild rollback and the restart. The services stay stopped.
+// ApplyOne handles only errors in errs.Exception: an interrupt
+// mid-restore skips the finally and on_failure actions, the rebuild
+// rollback and the restart. The services stay stopped.
 func TestInterruptedApplyRunsNoRollbackOrRestart(t *testing.T) {
 	_, errOut := quiet(t)
 	var events []string
@@ -46,7 +46,7 @@ func TestInterruptedApplyRunsNoRollbackOrRestart(t *testing.T) {
 	}
 }
 
-// cmd_restore's loop catches Exception: Ctrl-C ends the batch, without the
+// CmdRestore's loop records only errs.Exception errors: Ctrl-C ends the batch, without the
 // next service and without a RESTORE FAILURES summary.
 func TestInterruptStopsTheRestoreBatch(t *testing.T) {
 	_, errOut := quiet(t)

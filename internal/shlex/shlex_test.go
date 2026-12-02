@@ -2,7 +2,8 @@ package shlex
 
 import "testing"
 
-// Expected values were produced by CPython 3 shlex.quote / shlex.join.
+// Expected values are the quoting a POSIX shell expects, matching the
+// output of earlier releases.
 func TestQuote(t *testing.T) {
 	cases := map[string]string{
 		"":                      "''",

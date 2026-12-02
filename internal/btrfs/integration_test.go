@@ -1,7 +1,6 @@
 package btrfs
 
-// Real Btrfs, as root. Ported from BtrfsIntegrationTests in
-// tests/test_integration.py and gated by the same variables:
+// Real Btrfs, as root, gated by these variables:
 //
 //	sudo HOMELAB_BACKUP_INTEGRATION=1 HOMELAB_BACKUP_BTRFS_ROOT=/path/on/btrfs go test ./internal/btrfs
 //
@@ -19,7 +18,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// btrfsIntegrationRoot skips unless the Python skipUnless condition holds.
+// btrfsIntegrationRoot skips unless the integration variables are set and
+// the tests run as root with btrfs-progs.
 func btrfsIntegrationRoot(t *testing.T) string {
 	t.Helper()
 	root := os.Getenv("HOMELAB_BACKUP_BTRFS_ROOT")

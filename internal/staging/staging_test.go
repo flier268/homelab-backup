@@ -19,7 +19,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// testManifest ports tests/helpers.manifest.
+// testManifest builds a manifest for a service directory under root.
 func testManifest(t *testing.T, root string, overrides map[string]any) types.ServiceManifest {
 	t.Helper()
 	dir := filepath.Join(root, "demo")
@@ -80,9 +80,8 @@ type fixture struct {
 	capErr   error
 }
 
-// setup ports the setUp / common_patches of tests/test_backup.py and
-// tests/test_backup_modes.py: Docker preflight, the snapshot journal and
-// capture are replaced; the staging directories are real.
+// setup replaces Docker preflight, the snapshot journal and capture; the
+// staging directories are real.
 func setup(t *testing.T) *fixture {
 	f := &fixture{root: t.TempDir()}
 	f.config = types.GlobalConfig{"staging_root": filepath.Join(f.root, "staging")}
@@ -215,8 +214,8 @@ func TestStagingServiceSymlinkIsRejectedWithoutTouchingTarget(t *testing.T) {
 	}
 }
 
-// Python: test_path_sources_can_be_staged, run in files mode with the real
-// capture, storage and rsync (external mode would need Docker).
+// Path sources can be staged: files mode with the real capture, storage
+// and rsync (external mode would need Docker).
 func TestPathSourcesCanBeStaged(t *testing.T) {
 	f := setup(t)
 	patch(t, &captureStage, capture.CaptureStage)
@@ -252,9 +251,9 @@ func TestPathSourcesCanBeStaged(t *testing.T) {
 	}
 }
 
-// Python: the staging half of
-// test_inventory_uses_final_sync_metadata_before_restart and of the
-// Compose identity in parity/golden/backup-stop-mode.txt.
+// The inventory records the entries of the copy (the final sync metadata,
+// as seen before the restart) and the Compose identity, as in
+// parity/golden/backup-stop-mode.txt.
 func TestInventoryRecordsCaptureEntriesAndComposeIdentity(t *testing.T) {
 	f := setup(t)
 	name, logical := "dbdata", "dbdata"
@@ -287,8 +286,8 @@ func TestInventoryRecordsCaptureEntriesAndComposeIdentity(t *testing.T) {
 	}
 }
 
-// Python: the staging half of
-// test_live_writer_is_best_effort_and_optional_action_downgrades_inventory.
+// A live writer makes the source best-effort, and a failed optional action
+// downgrades the inventory.
 func TestLiveWriterAndOptionalActionDowngradeInventory(t *testing.T) {
 	f := setup(t)
 	f.result.Paths = []storage.PathEntry{{ID: "data", Path: "data", Type: "directory", Present: true,
@@ -330,9 +329,8 @@ func TestGuarantee(t *testing.T) {
 	}
 }
 
-// Python: test_snapshot_override_is_staged_and_cleanup_runs_in_finally
-// (staging half) and test_mode_cleanup_precedes_finally_for_hooks_and_stop:
-// capture, including its own cleanup, completes before the finally actions.
+// A snapshot override is staged and the snapshot guarantee recorded; capture,
+// including its own cleanup, completes before the finally actions.
 func TestSnapshotGuaranteeAndCaptureCleanupPrecedesFinally(t *testing.T) {
 	f := setup(t)
 	f.result.Paths = []storage.PathEntry{{ID: "data", Path: "data", Type: "directory", Present: true, CaptureMethod: "btrfs-snapshot"}}
@@ -368,8 +366,8 @@ func TestSnapshotRecoveryFailureRunsNoActions(t *testing.T) {
 	}
 }
 
-// Python: test_capture_failure_runs_finally_exactly_once and
-// test_missing_mode_handler_still_runs_finally_once.
+// A capture failure, or a mode without a capture function, runs the
+// finally actions exactly once.
 func TestCaptureFailureRunsFinallyExactlyOnce(t *testing.T) {
 	f := setup(t)
 	f.capErr = errs.Runtime("capture failed")
@@ -461,8 +459,8 @@ func TestOptionalFinallyFailureDowngradesInventory(t *testing.T) {
 	}
 }
 
-// Python: test_files_backup_runs_actions_and_never_calls_docker (staging
-// half) and test_run_due_reaches_files_stage_without_docker.
+// A files-mode backup runs its actions and never calls Docker, also when
+// reached through a scheduled run.
 func TestFilesBackupRunsActionsAndNeverCallsDocker(t *testing.T) {
 	f := setup(t)
 	f.result.Paths = []storage.PathEntry{{ID: "data", Path: "data", Type: "directory", Present: true, CaptureMethod: "best-effort"}}
@@ -500,8 +498,8 @@ func TestFilesBackupRunsActionsAndNeverCallsDocker(t *testing.T) {
 	}
 }
 
-// Python: test_helper_image.BindProbeRemovedTests, the two _stage_context
-// cases.
+// The helper image is ensured only when the manifest has volumes (the two
+// buildStageContext cases).
 func TestDockerStageEnsuresHelperImageOnlyWithVolumes(t *testing.T) {
 	f := setup(t)
 	m := testManifest(t, f.root, map[string]any{"consistency": mode("stop")})

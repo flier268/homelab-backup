@@ -23,8 +23,7 @@ type entry struct {
 	mtime time.Time
 }
 
-// file is a regular member with mode 0755, like release_archive() in
-// tests/test_upgrade.py.
+// file is a regular member with mode 0755.
 func file(name, data string) entry {
 	return entry{name: name, typ: tar.TypeReg, data: data, mode: 0o755}
 }

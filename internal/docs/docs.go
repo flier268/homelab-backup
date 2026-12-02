@@ -9,16 +9,16 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// DocsError is docs.DocsError (a RuntimeError).
+// DocsError is the error kind for documentation failures (a RuntimeError).
 var DocsError = errs.NewKind("DocsError", errs.RuntimeError)
 
-// installRoot is INSTALL_ROOT; tests replace it.
+// installRoot is the installation root; tests replace it.
 var installRoot = "/usr/local/lib/homelab-backup"
 
-// geteuid is os.geteuid, replaceable like mock.patch of os.geteuid.
+// geteuid is os.Geteuid; tests replace it.
 var geteuid = os.Geteuid
 
-// openURL starts the browser (webbrowser.open in Python); tests replace it.
+// openURL starts the browser; tests replace it.
 // A non-nil error means no browser could be started.
 var openURL = startXdgOpen
 
@@ -28,8 +28,8 @@ func docsError(format string, args ...any) error {
 	return errs.Errorf(DocsError, format, args...)
 }
 
-// resolveStrict is Path(p).resolve(strict=True): absolute, symlinks
-// resolved, every component must exist.
+// resolveStrict returns the absolute path with symlinks resolved; every
+// component must exist.
 func resolveStrict(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -42,7 +42,8 @@ func resolveStrict(path string) (string, error) {
 	return resolved, nil
 }
 
-// installedGuide ports _installed_guide.
+// installedGuide validates the installed release layout and returns the
+// path of its GUIDE.html.
 func installedGuide() (string, error) {
 	rawRelease := os.Getenv("HOMELAB_BACKUP_RELEASE_ROOT")
 	if rawRelease == "" {
@@ -69,7 +70,7 @@ func installedGuide() (string, error) {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		uid = st.Uid
 	}
-	// allowed_owners = {0, os.geteuid()}; st_mode & 0o022 is the group and
+	// The owner must be root or the effective user; 0o022 is the group and
 	// other write bits.
 	allowedOwner := uid == 0 || int(uid) == geteuid()
 	if !info.Mode().IsRegular() || !allowedOwner || info.Mode().Perm()&0o022 != 0 {
@@ -78,8 +79,8 @@ func installedGuide() (string, error) {
 	return guide, nil
 }
 
-// fileURI is Path.as_uri() for an absolute path: urllib.parse.quote of the
-// UTF-8 bytes with "/" kept, so everything but ASCII letters, digits and
+// fileURI returns the file:// URI of an absolute path: the UTF-8 bytes
+// percent-encoded with "/" kept, so everything but ASCII letters, digits and
 // "_.-~/" is percent-encoded.
 func fileURI(path string) string {
 	const hex = "0123456789ABCDEF"
@@ -96,7 +97,7 @@ func fileURI(path string) string {
 	return string(out)
 }
 
-// OpenDocs ports docs.open_docs.
+// OpenDocs opens the installed guide in a browser.
 func OpenDocs() error {
 	guide, err := installedGuide()
 	if err != nil {
@@ -108,5 +109,5 @@ func OpenDocs() error {
 	return nil
 }
 
-// CmdDocs ports cmd_docs.
+// CmdDocs runs the docs subcommand.
 func CmdDocs() error { return OpenDocs() }

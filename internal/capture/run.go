@@ -7,7 +7,6 @@ import (
 
 	"github.com/flier268/homelab-backup/internal/btrfs"
 	"github.com/flier268/homelab-backup/internal/errs"
-	"github.com/flier268/homelab-backup/internal/manifest"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/storage"
 	"github.com/flier268/homelab-backup/internal/types"
@@ -19,11 +18,10 @@ type snapshotTransaction interface {
 	Cleanup() error
 }
 
-// Test seams, one per Python mock.patch target. Tests that replace them
-// must not call t.Parallel().
+// Test seams for the collaborators that run commands or touch Docker and
+// the disk. Tests that replace them must not call t.Parallel().
 var (
 	run                     runner.Func = runner.Run
-	composeRun                          = manifest.ComposeRun
 	hooks                               = storage.Hooks
 	runningServices                     = storage.RunningServices
 	syncPaths                           = storage.SyncPaths
@@ -40,7 +38,7 @@ var (
 	}
 )
 
-// modeHandlers ports _MODE_HANDLERS.
+// modeHandlers maps each consistency mode to its capture function.
 var modeHandlers = map[string]func(StageContext) (Result, error){
 	"files":    captureFiles,
 	"hooks":    captureHooks,
@@ -50,7 +48,8 @@ var modeHandlers = map[string]func(StageContext) (Result, error){
 	"snapshot": captureSnapshot,
 }
 
-// freeBytes is shutil.disk_usage(path).free: f_bavail * f_frsize.
+// freeBytes returns the space available to unprivileged users on path's
+// filesystem: f_bavail * f_frsize.
 func freeBytes(path string) (int64, error) {
 	var st unix.Statfs_t
 	if err := unix.Statfs(path, &st); err != nil {

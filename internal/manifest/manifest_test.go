@@ -15,7 +15,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// ports tests/test_manifest.py: ComposeControlTests.
+// Tests of the Compose control paths.
 
 func TestComposeRunUsesOnlyExplicitProtectedControls(t *testing.T) {
 	m := testManifest(t, obj{"compose": obj{"files": list{"compose.yaml"}, "env_file": "compose.env"}})
@@ -141,7 +141,7 @@ func TestComposeModelReportsCommandFailureAndBadJSON(t *testing.T) {
 	}
 }
 
-// ports tests/test_manifest.py: ManifestSelectionTests.
+// Tests of manifest selection.
 
 func service(t *testing.T, root, rel, text string) {
 	t.Helper()

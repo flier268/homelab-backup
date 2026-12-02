@@ -21,19 +21,19 @@ var (
 	containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 )
 
-// ValidDisplayName ports valid_display_name.
+// ValidDisplayName reports whether v is a valid display name.
 func ValidDisplayName(v any) bool {
 	s, ok := v.(string)
 	return ok && displayNameRE.MatchString(s)
 }
 
-// ValidServiceName ports valid_service_name.
+// ValidServiceName reports whether v is a valid service ID.
 func ValidServiceName(v any) bool {
 	s, ok := v.(string)
 	return ok && serviceRE.MatchString(s)
 }
 
-// ValidateDockerVolumeName ports validate_docker_volume_name: only
+// ValidateDockerVolumeName accepts only
 // Docker-managed named volumes; host paths, mount syntax and driver options
 // are refused. field names the value in the error ("" is the default).
 func ValidateDockerVolumeName(v any, field string) (string, error) {
@@ -47,7 +47,7 @@ func ValidateDockerVolumeName(v any, field string) (string, error) {
 	return s, nil
 }
 
-// ServiceLabel ports service_label: "name [service]" when the display name
+// ServiceLabel returns "name [service]" when the display name
 // differs from the service ID.
 func ServiceLabel(m types.ServiceManifest) string {
 	service, ok := m["service"]
@@ -64,8 +64,8 @@ func ServiceLabel(m types.ServiceManifest) string {
 	return str(name) + " [" + str(service) + "]"
 }
 
-// ValidateServiceRelativeDirectory ports validate_service_relative_directory.
-// field "" is the default "service directory".
+// ValidateServiceRelativeDirectory checks the directory of a service
+// relative to services_root. field "" is the default "service directory".
 func ValidateServiceRelativeDirectory(v any, field string) (string, error) {
 	if field == "" {
 		field = "service directory"
@@ -74,7 +74,7 @@ func ValidateServiceRelativeDirectory(v any, field string) (string, error) {
 	if !ok || value == "" {
 		return "", errs.Value("%s must be a non-empty relative path", field)
 	}
-	var parts []string // pathlib: drop empty and "." components
+	var parts []string // drop empty and "." components
 	for _, p := range strings.Split(value, "/") {
 		if p != "" && p != "." {
 			parts = append(parts, p)
@@ -91,8 +91,8 @@ func ValidateServiceRelativeDirectory(v any, field string) (string, error) {
 	return value, nil
 }
 
-// discovered finds every entry named backup.yaml under root, sorted like
-// Python's sorted(Path.rglob(...)). Symlinked directories are not entered;
+// discovered finds every entry named backup.yaml under root, sorted
+// component by component. Symlinked directories are not entered;
 // unreadable directories are skipped.
 func discovered(root string) []string {
 	var found []string
@@ -108,7 +108,7 @@ func discovered(root string) []string {
 		}
 		return nil
 	})
-	// Compare component-wise, as pathlib does: "/" sorts before any name byte.
+	// Compare component-wise: "/" sorts before any name byte.
 	key := func(p string) string { return strings.ReplaceAll(p, "/", "\x00") }
 	sort.Slice(found, func(i, j int) bool { return key(found[i]) < key(found[j]) })
 	return found
@@ -184,10 +184,10 @@ func duplicateError(service string, values []types.ServiceManifest) error {
 	for i, v := range values {
 		paths[i] = str(v["_path"])
 	}
-	return errs.Value("duplicate service ID %s: %s", errs.PyRepr(service), strings.Join(paths, ", "))
+	return errs.Value("duplicate service ID %s: %s", errs.Quote(service), strings.Join(paths, ", "))
 }
 
-// Manifests ports manifest.manifests: every manifest under services_root.
+// Manifests returns every manifest under services_root.
 // Invalid and duplicate-ID manifests are reported through onError and left
 // out; with onError nil the first problem is returned as an error.
 func Manifests(c types.GlobalConfig, includeDisabled bool, onError func(path string, err error)) ([]types.ServiceManifest, error) {
@@ -234,7 +234,7 @@ func Manifests(c types.GlobalConfig, includeDisabled bool, onError func(path str
 	return out, nil
 }
 
-// FindManifest ports manifest.find_manifest. It returns nil when the name
+// FindManifest returns the manifest of service name. It returns nil when the name
 // is unknown or the service is disabled and includeDisabled is false.
 func FindManifest(c types.GlobalConfig, name string, includeDisabled bool) (types.ServiceManifest, error) {
 	if !ValidServiceName(name) {
@@ -254,8 +254,8 @@ func FindManifest(c types.GlobalConfig, name string, includeDisabled bool) (type
 	return matches[0], nil
 }
 
-// Manifest ports manifest.manifest: the one enabled manifest for a service
-// ID, or a ValueError.
+// Manifest returns the one enabled manifest for a service ID, or an
+// errs.ValueError.
 func Manifest(c types.GlobalConfig, name string) (types.ServiceManifest, error) {
 	m, err := FindManifest(c, name, false)
 	if err != nil {
@@ -267,8 +267,8 @@ func Manifest(c types.GlobalConfig, name string) (types.ServiceManifest, error) 
 	return m, nil
 }
 
-// RequiresDocker ports requires_docker: every consistency mode except
-// "files" needs Docker.
+// RequiresDocker reports whether m needs Docker: every consistency mode
+// except "files" does.
 func RequiresDocker(m types.ServiceManifest) bool {
 	consistency, ok := m["consistency"].(map[string]any)
 	if !ok {

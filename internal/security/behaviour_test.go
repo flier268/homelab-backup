@@ -1,7 +1,7 @@
 package security
 
-// Cases Python's suite lacks, each pinning behaviour read from
-// homelab_backup/security.py.
+// Edge cases beyond the fixture and ported cases, each pinning behaviour of
+// the package.
 
 import (
 	"fmt"
@@ -125,7 +125,7 @@ func TestReadControlTextModes(t *testing.T) {
 	_, err = ReadControlText(sub, ControlFileOptions{AllowUnprotected: true})
 	wantError(t, err, errs.ValueError, "regular file")
 
-	// require_protected=False skips owner and mode, not the type check.
+	// AllowUnprotected skips owner and mode, not the type check.
 	writeFile(t, path, "x", 0o666)
 	if text, err := ReadControlText(path, ControlFileOptions{AllowUnprotected: true}); err != nil || text != "x" {
 		t.Fatalf("unprotected: %q, %v", text, err)
@@ -373,7 +373,7 @@ func TestEnsureDirectories(t *testing.T) {
 	file := filepath.Join(root, "file-work")
 	writeFile(t, file, "", 0o600)
 	_, err = EnsurePrivateDirectory(file, false)
-	// validate_control_root rejects the file before mkdir is attempted.
+	// Control root validation rejects the file before mkdir is attempted.
 	wantError(t, err, errs.ValueError, "not a real directory")
 
 	_, err = ValidateControlRoot(filepath.Join(root, "absent"), false)
@@ -515,12 +515,12 @@ func TestDockerMountUsersEdgeCases(t *testing.T) {
 	fake.Push(runner.Result{ReturnCode: 1}, nil)
 	_, err = DockerMountUsers([]string{"/srv"}, nil, DockerMountUsersOptions{})
 	wantError(t, err, errs.RuntimeError, "cannot inspect Docker")
-	// Targets are checked only after the docker calls, as in Python.
+	// Targets are checked only after the docker calls.
 	fake.Push(runner.Result{Stdout: "a\n"}, nil)
 	fake.Push(runner.Result{Stdout: "[]"}, nil)
 	_, err = DockerMountUsers([]string{"relative"}, nil, DockerMountUsersOptions{})
 	wantError(t, err, errs.ValueError, "must be absolute")
-	// Read-only mounts count with writable_only=False; Name is the
+	// Read-only mounts count with IncludeReadOnly; Name is the
 	// fallback for a missing Id.
 	fake.Push(runner.Result{Stdout: "a\n"}, nil)
 	fake.Push(runner.Result{Stdout: `[{"Name": "/web", "Mounts": [{"Type": "volume", "Name": "v", "RW": false}]},

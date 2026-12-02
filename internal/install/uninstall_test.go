@@ -1,7 +1,6 @@
 package install
 
-// Tests of Uninstall, ported from the uninstall.sh cases of
-// internal/shelltest.
+// Tests of Uninstall.
 
 import (
 	"os"
@@ -36,7 +35,7 @@ func installedHost(t *testing.T) (*host, []string) {
 	return h, []string{first, second}
 }
 
-// Replaces TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault.
+// Uninstall removes the installed assets and preserves data by default.
 func TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault(t *testing.T) {
 	h, releases := installedHost(t)
 	if err := Uninstall(false); err != nil {
@@ -119,7 +118,7 @@ func TestUninstallPurgeRemovesLocalConfigurationButNotSrv(t *testing.T) {
 	}
 }
 
-// Replaces TestUninstallerRefusesToRemoveAnActiveRelease: a process
+// Uninstall refuses to remove an active release: a process
 // holding a release lease blocks removal of everything.
 func TestUninstallerRefusesToRemoveAnActiveRelease(t *testing.T) {
 	h, releases := installedHost(t)
@@ -139,8 +138,8 @@ func TestUninstallerRefusesToRemoveAnActiveRelease(t *testing.T) {
 	if !h.images[tagOf(releases[0])] {
 		t.Error("a helper image was removed")
 	}
-	// The timers were already stopped and disabled (uninstall.sh did the
-	// same; NOTES.md).
+	// The timers were already stopped and disabled, as the shell
+	// uninstaller of 1.1.0 did.
 	if h.enabled["homelab-backup.timer"] {
 		t.Error("timers were not disabled before the lease check")
 	}

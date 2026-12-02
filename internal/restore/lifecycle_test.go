@@ -1,7 +1,6 @@
 package restore
 
-// Ports RestoreApplyPreflightTests and RestoreApplyLifecycleTests of
-// tests/test_restore_apply.py.
+// Tests of the apply preflight and the apply lifecycle.
 
 import (
 	"encoding/json"
@@ -148,7 +147,7 @@ func TestFinallyFailureIsNotedOnThePrimaryError(t *testing.T) {
 	if !errs.Is(err, errs.RuntimeError) {
 		t.Fatalf("err = %v", err)
 	}
-	if !slices.Contains(errs.Notes(err), "restore.finally also failed: ValueError: cleanup failed") {
+	if !slices.Contains(errs.Notes(err), "restore.finally also failed: cleanup failed") {
 		t.Fatalf("notes = %v", errs.Notes(err))
 	}
 	if !slices.Contains(l.events, "on_failure:after") {
@@ -371,8 +370,7 @@ func TestPartialStopFailureAttemptsToRestoreOriginalServices(t *testing.T) {
 	}
 }
 
-// writeRestoreInventory ports tests.helpers.write_restore_inventory for a
-// Docker inventory without sources.
+// writeRestoreInventory writes payload as the restore inventory of root.
 func writeRestoreInventory(t *testing.T, root string, payload map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(payload)

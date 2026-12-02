@@ -15,12 +15,12 @@ import (
 )
 
 // skipFixtures lists fixture cases that depend on a YAML 1.1 number form the
-// Go library resolves differently from PyYAML (the plan leaves those to the
-// library). Nothing else is skipped.
+// Go library resolves differently from the YAML 1.1 loader that recorded the
+// fixtures (those are left to the library). Nothing else is skipped.
 var skipFixtures = map[string]string{
-	"yaml-version-0o1":    "0o1 is a YAML 1.2 octal integer in the Go library, a string in PyYAML",
-	"yaml-keep-last-0o10": "0o10 is a YAML 1.2 octal integer in the Go library, a string in PyYAML",
-	"yaml-keep-last-1:30": "1:30 is a base-60 integer in PyYAML, a string in the Go library",
+	"yaml-version-0o1":    "0o1 is a YAML 1.2 octal integer in the Go library, a string in the recording loader",
+	"yaml-keep-last-0o10": "0o10 is a YAML 1.2 octal integer in the Go library, a string in the recording loader",
+	"yaml-keep-last-1:30": "1:30 is a base-60 integer in the recording loader, a string in the Go library",
 }
 
 const fixtureRoot = "/srv/parity-fixtures/services"
@@ -232,7 +232,7 @@ func TestManifestFixtures(t *testing.T) {
 	})
 }
 
-// lookupTree is the tree behind the manifest()/find_manifest() lookup cases:
+// lookupTree is the tree behind the Manifest and FindManifest lookup cases:
 // an enabled service, a disabled one and two manifests sharing an ID.
 func lookupTree() map[string]string {
 	raw, err := os.ReadFile("../../parity/fixtures/manifest.json")

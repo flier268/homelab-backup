@@ -9,8 +9,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/schedule"
 )
 
-// Ports tests/test_systemd_units.py test_backup_timeout_stays_below_default_max_lock_age:
-// every unit that holds the global lock must time out before the default
+// Every unit that holds the global lock must time out before the default
 // alert.max_lock_age reports the lock as stalled.
 func TestBackupTimeoutStaysBelowDefaultMaxLockAge(t *testing.T) {
 	maxLockAge, err := schedule.ParseDuration(defaultMaxLockAge, "alert.max_lock_age")

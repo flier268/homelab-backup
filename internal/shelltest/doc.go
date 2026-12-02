@@ -2,9 +2,7 @@
 // not Go code: the shell that remains (the install.sh shim that 1.1.0's
 // upgrader runs, and scripts/*.sh), the systemd units, the helper
 // Dockerfile, the CI workflow, .gitignore/.gitattributes and the
-// documentation app's repository contract. They replace
-// tests/test_shell_scripts.py, tests/test_systemd_units.py, the Dockerfile
-// part of tests/test_helper_image.py and tests/test_docs_contract.py.
+// documentation app's repository contract.
 //
 // Most cases are text and structure assertions on the files themselves; the
 // shim cases run install.sh in bash against a fake binary, and

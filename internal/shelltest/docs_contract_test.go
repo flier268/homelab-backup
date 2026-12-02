@@ -1,7 +1,6 @@
 package shelltest
 
-// The documentation app's repository contract, ported from
-// tests/test_docs_contract.py. The two cases that validate the editor's
+// The documentation app's repository contract. The two cases that validate the editor's
 // fixtures and the documented examples with the runtime validators are in
 // internal/manifest (TestDocumentedServiceExamplesAreRuntimeValid) and
 // internal/config (TestDocumentedGlobalConfigIsAccepted).

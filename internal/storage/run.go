@@ -13,8 +13,8 @@ import (
 // run is replaced by tests; see package runner.
 var run runner.Func = runner.Run
 
-// Test seams, one per Python mock.patch target. Tests that replace them
-// must not call t.Parallel().
+// Test seams for the system calls and helpers below. Tests that replace
+// them must not call t.Parallel().
 var (
 	geteuid                   = os.Geteuid
 	openDataPath              = security.OpenDataPath
@@ -25,7 +25,7 @@ var (
 	flistxattr                = unix.Flistxattr
 )
 
-// frsize is os.statvfs(path).f_frsize (glibc falls back to f_bsize).
+// frsize is the f_frsize of path's filesystem (f_bsize when f_frsize is 0).
 func frsize(path string) (int64, error) {
 	var st unix.Statfs_t
 	if err := unix.Statfs(path, &st); err != nil {
@@ -37,8 +37,8 @@ func frsize(path string) (int64, error) {
 	return st.Bsize, nil
 }
 
-// str is str(value) for manifest and config values that are strings after
-// validation.
+// str returns v as a string ("" for nil), for manifest and config values
+// that are strings after validation.
 func str(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -49,7 +49,8 @@ func str(v any) string {
 	return fmt.Sprint(v)
 }
 
-// truthy is Python truthiness for decoded YAML/JSON values.
+// truthy reports whether a decoded YAML/JSON value is set: not nil, false,
+// zero or empty.
 func truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -72,7 +73,7 @@ func truthy(v any) bool {
 	return true
 }
 
-// stringList returns source[key] as a string list (Python: source.get(key, [])).
+// stringList returns source[key] as a string list (empty when absent).
 func stringList(source map[string]any, key string) []string {
 	items, _ := source[key].([]any)
 	out := make([]string, 0, len(items))
@@ -82,13 +83,14 @@ func stringList(source map[string]any, key string) []string {
 	return out
 }
 
-// required is source.get('required', True).
+// required reports whether the source is required (the default).
 func required(source map[string]any) bool {
 	v, ok := source["required"]
 	return !ok || truthy(v)
 }
 
-// optString is source.get(key) for an optional string: nil is None.
+// optString returns source[key] for an optional string; nil when absent or
+// not a string.
 func optString(source map[string]any, key string) *string {
 	v, ok := source[key].(string)
 	if !ok {
@@ -97,7 +99,8 @@ func optString(source map[string]any, key string) *string {
 	return &v
 }
 
-// sources is (m.get('sources') or {}).get(kind, []).
+// sources returns the map entries of m's sources.<kind> list (empty when
+// absent).
 func sources(m map[string]any, kind string) []map[string]any {
 	section, _ := m["sources"].(map[string]any)
 	items, _ := section[kind].([]any)

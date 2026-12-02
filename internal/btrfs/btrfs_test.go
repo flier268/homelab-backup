@@ -17,7 +17,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// Ports of tests/test_btrfs_snapshot.py (BtrfsIdentityTests), in order.
+// Snapshot identity cases.
 
 func TestSubvolumeShowParserIncludesParentUUID(t *testing.T) {
 	parsed, err := parseSubvolumeShow("/data/world",

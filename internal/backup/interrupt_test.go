@@ -14,7 +14,7 @@ func interrupt() error {
 	return errs.TakeInterrupt()
 }
 
-// cmd_backup's loop catches Exception; KeyboardInterrupt ends the batch
+// CmdBackup's loop records only errs.Exception errors; an interrupt ends the batch
 // (no later service, no BACKUP FAILURES summary) and the lock is released.
 func TestInterruptStopsTheBatch(t *testing.T) {
 	f := newCommand(t)
@@ -29,9 +29,9 @@ func TestInterruptStopsTheBatch(t *testing.T) {
 	}
 }
 
-// _record_precommit_failure is reached only through "except Exception", so
-// an interrupted backup keeps last_result "running" and runs no on_failure
-// actions, as in Python.
+// recordPrecommitFailure handles only errs.Exception errors, so an
+// interrupted backup keeps last_result "running" and runs no on_failure
+// actions.
 func TestInterruptedStagingIsNotRecordedAsFailure(t *testing.T) {
 	f := newWorkflow(t)
 	patch(t, &stageService, func(types.GlobalConfig, types.ServiceManifest, bool) (string, error) { return "", interrupt() })

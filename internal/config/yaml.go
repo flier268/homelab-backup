@@ -23,11 +23,11 @@ var YAMLError = errs.NewKind("YAMLError", errs.Exception)
 // self-referencing anchor cannot overflow the stack.
 const maxYAMLDepth = 512
 
-// LoadYAML ports common.load_yaml. With protected set the file is read
+// LoadYAML reads a YAML file. With protected set the file is read
 // through security.ReadControlText (root-owned, not writable by others);
 // otherwise it is read as plain UTF-8 text. An empty document, or one whose
 // top-level value is falsy (null, false, 0, "", [] or {}), yields an empty
-// map, as Python's "yaml.safe_load(f) or {}" does.
+// map.
 func LoadYAML(path string, protected bool) (any, error) {
 	var text string
 	if protected {
@@ -48,8 +48,8 @@ func LoadYAML(path string, protected bool) (any, error) {
 	return ParseYAML(text)
 }
 
-// ParseYAML decodes one YAML document with PyYAML safe_load semantics where
-// they matter for backupctl documents:
+// ParseYAML decodes one YAML document with the semantics earlier releases
+// had (PyYAML safe_load) where they matter for backupctl documents:
 //
 //   - plain yes/no/on/off/true/false in lower, Capitalised or UPPER case are
 //     booleans, as values and as keys (YAML 1.1);
@@ -63,7 +63,7 @@ func LoadYAML(path string, protected bool) (any, error) {
 //     integer that does not fit an int stays uint64 or becomes float64.
 //   - a non-string scalar key (1, on, null) becomes its source text as the
 //     key, so no validation can mistake it for a field name; a sequence or
-//     mapping used as a key is an error, as in PyYAML.
+//     mapping used as a key is an error.
 //
 // Everything else (octal 010, 0o17, 1e3, base-60) follows the library.
 func ParseYAML(text string) (any, error) {
@@ -114,14 +114,15 @@ func falsy(v any) bool {
 	return false
 }
 
-// yaml11Bool lists the spellings PyYAML resolves to booleans.
+// yaml11Bool lists the YAML 1.1 boolean spellings that earlier releases
+// accepted.
 var yaml11Bool = map[string]bool{
 	"yes": true, "Yes": true, "YES": true, "true": true, "True": true, "TRUE": true, "on": true, "On": true, "ON": true,
 	"no": false, "No": false, "NO": false, "false": false, "False": false, "FALSE": false, "off": false, "Off": false, "OFF": false,
 }
 
-// safeTags are the explicit tags safe_load knows that ParseYAML supports;
-// any other (!!python/..., !!set, local tags) is an error as in PyYAML.
+// safeTags are the explicit tags ParseYAML supports; any other
+// (!!python/..., !!set, local tags) is an error.
 var safeTags = map[string]bool{
 	"!!str": true, "!!int": true, "!!float": true, "!!bool": true, "!!null": true,
 	"!!seq": true, "!!map": true, "!!timestamp": true, "!!binary": true, "!!merge": true,
@@ -162,7 +163,7 @@ func convert(n *yaml.Node, depth int) (any, error) {
 
 func convertMapping(n *yaml.Node, depth int) (any, error) {
 	out := map[string]any{}
-	// PyYAML puts merged entries before the node's own pairs; a later "<<"
+	// Merged entries come before the node's own pairs; a later "<<"
 	// key overrides an earlier one, and within a list of merged mappings
 	// the earlier mapping wins. Explicit pairs come last.
 	var merges []*yaml.Node
@@ -236,7 +237,7 @@ func convertKey(k *yaml.Node) (string, error) {
 		return s, nil
 	}
 	if k.Style&yaml.TaggedStyle != 0 {
-		// "!!null version: 1" is the key None in PyYAML, never "version".
+		// "!!null version: 1" has a null key, never "version".
 		return "", fmt.Errorf("line %d: a tagged non-string key is not supported", k.Line)
 	}
 	return k.Value, nil

@@ -10,17 +10,17 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// pyPath is a pathlib.PurePosixPath: an anchor ("", "/" or "//"; POSIX
+// posixPath is a lexical POSIX path: an anchor ("", "/" or "//"; POSIX
 // keeps exactly two leading slashes) and the parts after it, with empty and
-// "." parts dropped and ".." kept. Path equality and containment follow
-// pathlib, so "//a" is not "/a".
-type pyPath struct {
+// "." parts dropped and ".." kept. Equality and containment compare the
+// anchor too, so "//a" is not "/a".
+type posixPath struct {
 	root  string
 	parts []string
 }
 
-func parsePath(s string) pyPath {
-	var p pyPath
+func parsePath(s string) posixPath {
+	var p posixPath
 	if strings.HasPrefix(s, "/") {
 		p.root = "/"
 		if strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "///") {
@@ -35,43 +35,45 @@ func parsePath(s string) pyPath {
 	return p
 }
 
-func (p pyPath) String() string {
+func (p posixPath) String() string {
 	if p.root == "" && len(p.parts) == 0 {
 		return "."
 	}
 	return p.root + strings.Join(p.parts, "/")
 }
 
-func (p pyPath) parent() pyPath {
+func (p posixPath) parent() posixPath {
 	if len(p.parts) == 0 {
 		return p
 	}
-	return pyPath{root: p.root, parts: p.parts[: len(p.parts)-1 : len(p.parts)-1]}
+	return posixPath{root: p.root, parts: p.parts[: len(p.parts)-1 : len(p.parts)-1]}
 }
 
-func (p pyPath) name() string {
+func (p posixPath) name() string {
 	if len(p.parts) == 0 {
 		return ""
 	}
 	return p.parts[len(p.parts)-1]
 }
 
-func (p pyPath) equal(q pyPath) bool { return p.root == q.root && slices.Equal(p.parts, q.parts) }
+func (p posixPath) equal(q posixPath) bool { return p.root == q.root && slices.Equal(p.parts, q.parts) }
 
 // contains is "q == p or p in q.parents".
-func (p pyPath) contains(q pyPath) bool {
+func (p posixPath) contains(q posixPath) bool {
 	return p.root == q.root && len(p.parts) <= len(q.parts) && slices.Equal(p.parts, q.parts[:len(p.parts)])
 }
 
 // depth is len(path.parts) (the anchor counts as a part).
-func (p pyPath) depth() int {
+func (p posixPath) depth() int {
 	if p.root == "" {
 		return len(p.parts)
 	}
 	return len(p.parts) + 1
 }
 
-// normpath is posixpath.normpath.
+// normpath cleans path lexically: it drops empty and "." parts and
+// resolves ".." without touching the filesystem, keeping exactly two
+// leading slashes. The empty result is ".".
 func normpath(path string) string {
 	initial := ""
 	if strings.HasPrefix(path, "/") {
@@ -96,10 +98,10 @@ func normpath(path string) string {
 	return "."
 }
 
-// expandUser is pathlib's expanduser: a leading "~" or "~name" part
-// becomes that home directory (HOME for "~"). Names resolve through
+// expandUser expands a leading "~" or "~name" part
+// to that home directory (HOME for "~"). Names resolve through
 // os/user, which without cgo reads /etc/passwd only.
-func expandUser(p pyPath) (pyPath, error) {
+func expandUser(p posixPath) (posixPath, error) {
 	if p.root != "" || len(p.parts) == 0 || !strings.HasPrefix(p.parts[0], "~") {
 		return p, nil
 	}
@@ -128,7 +130,7 @@ func expandUser(p pyPath) (pyPath, error) {
 	return expanded, nil
 }
 
-func lexicalAbsolute(path string) (pyPath, error) {
+func lexicalAbsolute(path string) (posixPath, error) {
 	p, err := expandUser(parsePath(path))
 	if err != nil {
 		return p, err
@@ -139,8 +141,8 @@ func lexicalAbsolute(path string) (pyPath, error) {
 	return parsePath(normpath(p.String())), nil
 }
 
-// LexicalAbsolute ports security.lexical_absolute: expand "~", require an
-// absolute path and normalise it lexically (posixpath.normpath). It never
+// LexicalAbsolute expands "~", requires an absolute path and normalises it
+// lexically (like path.Clean, but keeping a double leading slash). It never
 // touches the filesystem.
 func LexicalAbsolute(path string) (string, error) {
 	p, err := lexicalAbsolute(path)
@@ -150,8 +152,8 @@ func LexicalAbsolute(path string) (string, error) {
 	return p.String(), nil
 }
 
-// PathContains ports security.path_contains: path is root or lies below it,
-// compared lexically.
+// PathContains reports whether path is root or lies below it, compared
+// lexically.
 func PathContains(root, path string) (bool, error) {
 	r, err := lexicalAbsolute(root)
 	if err != nil {
@@ -164,7 +166,7 @@ func PathContains(root, path string) (bool, error) {
 	return r.contains(p), nil
 }
 
-// PathsOverlap ports security.paths_overlap.
+// PathsOverlap reports whether either path contains the other.
 func PathsOverlap(left, right string) (bool, error) {
 	contains, err := PathContains(left, right)
 	if err != nil || contains {

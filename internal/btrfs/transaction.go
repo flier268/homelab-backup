@@ -17,11 +17,11 @@ import (
 )
 
 // ConflictChecker lists the containers that mount a snapshot workspace
-// (capture passes docker_mount_conflicts).
+// (capture passes storage.DockerMountConflicts).
 type ConflictChecker func(workspace string) ([]string, error)
 
-// SnapshotTransaction ports btrfs_snapshot.SnapshotTransaction. Python has
-// no context manager here; the caller pairs Create with Cleanup:
+// SnapshotTransaction creates the read-only snapshots of a service's
+// subvolume sources. The caller pairs Create with Cleanup:
 //
 //	tx := btrfs.NewSnapshotTransaction(c, m, checker)
 //	defer runner.RunCleanup(&err, "Btrfs snapshot", tx.Cleanup)
@@ -37,7 +37,7 @@ type SnapshotTransaction struct {
 	overrides map[string]string
 }
 
-// NewSnapshotTransaction ports SnapshotTransaction(c, m, conflict_checker).
+// NewSnapshotTransaction starts a transaction for service manifest m.
 func NewSnapshotTransaction(c types.GlobalConfig, m types.ServiceManifest, conflicts ConflictChecker) *SnapshotTransaction {
 	return &SnapshotTransaction{c: c, m: m, conflicts: conflicts, overrides: map[string]string{}}
 }
@@ -65,12 +65,12 @@ func (t *SnapshotTransaction) Create() (map[string]string, error) {
 	return maps.Clone(t.overrides), nil
 }
 
-// Cleanup ports SnapshotTransaction.cleanup.
+// Cleanup finishes or refuses every journalled snapshot of the service.
 func (t *SnapshotTransaction) Cleanup() error {
 	return CleanupSnapshotState(t.c, t.service())
 }
 
-// snapshotSource is one iteration of Python's create loop. The journal
+// snapshotSource snapshots one source. The journal
 // gets the "creating" intent before "btrfs subvolume snapshot" runs and the
 // verified identity ("ready") after it.
 func (t *SnapshotTransaction) snapshotSource(state *journal, source map[string]any) error {

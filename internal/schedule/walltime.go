@@ -2,11 +2,12 @@ package schedule
 
 import "time"
 
-// pdt models a Python datetime as cronsim sees it: a wall clock (held in a
-// time.Time located in UTC, used only for its fields), an optional zone
-// (nil means naive) and the PEP 495 fold. Arithmetic on the wall clock is
-// plain (Python "naive" arithmetic); instants come from utcoffset.
-type pdt struct {
+// wallClock is a wall-clock time with an optional zone (nil means naive) and
+// a fold flag: the wall clock is held in a time.Time located in UTC, used
+// only for its fields, and fold selects the second occurrence of a wall time
+// repeated by a DST fall-back. Arithmetic on the wall clock is plain
+// calendar arithmetic; instants come from the zone's offset.
+type wallClock struct {
 	wall time.Time
 	loc  *time.Location
 	fold int
@@ -16,7 +17,7 @@ func naiveWall(y int, mo time.Month, d, h, mi, s int) time.Time {
 	return time.Date(y, mo, d, h, mi, s, 0, time.UTC)
 }
 
-// offsetFor is zoneinfo's utcoffset for a wall time and fold: in a gap fold 0
+// offsetFor is the zone offset for a wall time and fold: in a gap fold 0
 // uses the offset before the transition and fold 1 the one after; in an
 // overlap fold 0 selects the first occurrence.
 func offsetFor(loc *time.Location, wall time.Time, fold int) int {
@@ -50,43 +51,45 @@ func offsetFor(loc *time.Location, wall time.Time, fold int) int {
 	}
 }
 
-// instant is the UTC instant (Unix seconds) of an aware pdt; naive values
-// are returned as their wall clock, like schedule._absolute.
-func (p pdt) instant() int64 {
+// instant is the UTC instant (Unix seconds) of an aware wallClock; naive
+// values are returned as their wall clock.
+func (p wallClock) instant() int64 {
 	if p.loc == nil {
 		return p.wall.Unix()
 	}
 	return p.wall.Unix() - int64(offsetFor(p.loc, p.wall, p.fold))
 }
 
-// fromInstant is datetime.fromtimestamp(inst, loc) / astimezone(loc).
-func fromInstant(inst int64, loc *time.Location) pdt {
+// fromInstant is the wall clock in loc at the Unix instant inst.
+func fromInstant(inst int64, loc *time.Location) wallClock {
 	_, off := time.Unix(inst, 0).In(loc).Zone()
 	wall := time.Unix(inst+int64(off), 0).UTC()
 	fold := 0
 	if offsetFor(loc, wall, 0) != off {
 		fold = 1
 	}
-	return pdt{wall: wall, loc: loc, fold: fold}
+	return wallClock{wall: wall, loc: loc, fold: fold}
 }
 
 // fromTime converts an aware time.Time, which fixes the fold.
-func fromTime(t time.Time) pdt {
+func fromTime(t time.Time) wallClock {
 	return fromInstant(t.Unix(), t.Location())
 }
 
-func (p pdt) toTime() time.Time {
+func (p wallClock) toTime() time.Time {
 	return time.Unix(p.instant(), 0).In(p.loc)
 }
 
-// isImaginary is cronsim.is_imaginary: the wall time does not exist in loc.
+// isImaginary reports that the wall time does not exist in loc (it falls in
+// a DST gap).
 func isImaginary(wall time.Time, loc *time.Location) bool {
-	p := pdt{wall: wall, loc: loc}
+	p := wallClock{wall: wall, loc: loc}
 	return !fromInstant(p.instant(), loc).wall.Equal(wall)
 }
 
-// elapsedAdd is schedule._elapsed_add for aware values.
-func elapsedAdd(p pdt, seconds int64) pdt {
+// elapsedAdd adds seconds of elapsed time. Aware values move through
+// instants, so a DST fold is preserved; naive values add to the wall clock.
+func elapsedAdd(p wallClock, seconds int64) wallClock {
 	if p.loc == nil {
 		p.wall = p.wall.Add(time.Duration(seconds) * time.Second)
 		p.fold = 0

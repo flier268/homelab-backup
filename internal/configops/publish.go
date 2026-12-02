@@ -29,7 +29,7 @@ func osErr(op, path string, err error) error {
 	return errs.FromOS(&os.PathError{Op: op, Path: path, Err: err})
 }
 
-// PublishArchive ports publish_archive: install the ciphertext at source as
+// PublishArchive installs the ciphertext at source as
 // archive, mode "create" (must not exist) or "replace" (must be a regular
 // file of the effective user). The new file is written beside the archive,
 // fsynced and linked or renamed into place; a hard link keeps the old
@@ -200,7 +200,7 @@ func fsyncPath(path string, directory bool) error {
 	return fsyncErr(fd)
 }
 
-// PublishBundle ports publish_bundle: install the three config members of
+// PublishBundle installs the three config members of
 // sourceRoot/configs as a complete new generation of targetRoot. The new
 // directory is built beside the target, then swapped in with an atomic
 // rename (RENAME_EXCHANGE when a target exists, so the old generation is the

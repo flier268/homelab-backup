@@ -6,15 +6,14 @@ import (
 	"time"
 )
 
-// Python turns SIGINT into one KeyboardInterrupt, raised in whatever the
-// main thread is doing. The Go port records the signal here (Interrupt) and
-// the blocking point in flight delivers it (TakeInterrupt): runner.Run,
-// action waits, lock waits, prompts and HTTP requests return a
-// KeyboardInterrupt error, which unwinds through the normal error path so
-// deferred cleanups run. A pending interrupt is delivered once; cleanup
-// code that runs afterwards (docker start, btrfs subvolume delete) runs
-// normally unless another SIGINT arrives, as in Python, where a second
-// Ctrl-C raises a new KeyboardInterrupt inside the cleanup.
+// SIGINT is turned into one KeyboardInterrupt error. The signal handler
+// records it here (Interrupt) and the blocking point in flight delivers it
+// (TakeInterrupt): runner.Run, action waits, lock waits, prompts and HTTP
+// requests return a KeyboardInterrupt error, which unwinds through the
+// normal error path so deferred cleanups run. A pending interrupt is
+// delivered once; cleanup code that runs afterwards (docker start, btrfs
+// subvolume delete) runs normally unless another SIGINT arrives, in which
+// case that second Ctrl-C interrupts the cleanup as well.
 
 var (
 	interruptMu      sync.Mutex
@@ -29,7 +28,7 @@ func (interruptError) Error() string { return "interrupted by user" }
 func (interruptError) Kind() *Kind   { return KeyboardInterrupt }
 
 // Interrupt records a SIGINT. It is called by the signal handler and never
-// blocks; several signals before a delivery count as one, as in Python.
+// blocks; several signals before a delivery count as one.
 func Interrupt() {
 	interruptMu.Lock()
 	defer interruptMu.Unlock()
@@ -67,8 +66,8 @@ func TakeInterrupt() error {
 	return interruptError{}
 }
 
-// KeepPending is for helpers that return no error where Python lets the
-// KeyboardInterrupt escape (a best-effort ping or probe): when err is a
+// KeepPending is for best-effort helpers (a ping or probe) that return no
+// error but must not swallow an interrupt: when err is a
 // KeyboardInterrupt it is recorded again, so the next blocking point (or
 // cli.Main) delivers it, and KeepPending reports true; the helper then
 // returns its neutral result without warnings.
@@ -122,9 +121,9 @@ func InterruptContext() (ctx context.Context, cancel context.CancelFunc) {
 }
 
 // containsInterrupt reports whether a KeyboardInterrupt is anywhere in err's
-// chain. Python never wraps one (no "except" clause in the code base
-// catches it), so a Go wrapper around it is a site that Python would not
-// have reached; KindOf therefore reports the interrupt.
+// chain. Nothing in the code base is meant to catch and re-wrap an
+// interrupt, so a wrapper around one is still reported as the interrupt by
+// KindOf and cannot hide it from the exit handling.
 func containsInterrupt(err error) bool {
 	for err != nil {
 		if k, ok := err.(Kinded); ok && k.Kind() == KeyboardInterrupt {

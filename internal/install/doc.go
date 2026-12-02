@@ -1,6 +1,6 @@
-// Package install replaces install.sh and uninstall.sh: "backupctl install"
-// turns the running binary into the active release and "backupctl
-// uninstall [--purge]" removes every installed release again.
+// Package install implements "backupctl install", which turns the running
+// binary into the active release, and "backupctl uninstall [--purge]", which
+// removes every installed release again.
 //
 // The installed layout is the one internal/launcher documents. Install
 // copies the running executable (/proc/self/exe) and the files embedded in
@@ -16,7 +16,7 @@
 // also removes the configuration, state and cache. Both serialise on the
 // same install.lock (flock) as the shell scripts of 1.1.0 and earlier, and
 // test leases with the same flock(LOCK_EX|LOCK_NB), so they interoperate
-// with them.
+// with those releases.
 //
 // The module root package (github.com/flier268/homelab-backup) holds the
 // embedded files; it is outside internal/ and imports nothing.

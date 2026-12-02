@@ -51,8 +51,8 @@ def _env_diff():
     diff = []
     for key in sorted(set(base) | set(current)):
         if key == 'PWD':
-            # Go's exec.Cmd adds PWD=Dir when Dir is set; Python does not.
-            # The working directory itself is logged as "cwd".
+            # Go's exec.Cmd adds PWD=Dir when Dir is set. The working
+            # directory itself is logged as "cwd".
             continue
         if key not in current:
             diff.append(f'-{key}')

@@ -80,7 +80,7 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// Ports test_repository_launcher_supports_help_and_version (--help part).
+// --help and -h print the help and exit 0.
 func TestHelpExitsZero(t *testing.T) {
 	for _, argv := range [][]string{{"--help"}, {"-h"}, {"backup", "--help"}, {"restore", "-h"}, {"notify-failure", "--help"}} {
 		out, _ := capture(t)
@@ -90,7 +90,7 @@ func TestHelpExitsZero(t *testing.T) {
 	}
 }
 
-// Ports test_help_mentions_journal_lines.
+// The notify-failure help mentions the journal lines option.
 func TestNotifyFailureHelpMentionsJournalLines(t *testing.T) {
 	out, _ := capture(t)
 	Main([]string{"notify-failure", "--help"})
@@ -119,8 +119,8 @@ func TestUsageErrorsExitTwoWithoutAnErrorLine(t *testing.T) {
 	}
 }
 
-// argparse matches each run of positionals between options against the
-// positionals still open (checked against the container's Python 3.12).
+// Each run of positionals between options is matched against the
+// positionals still open.
 func TestPositionalsAcrossOptions(t *testing.T) {
 	a := mustParse(t, "delete-snapshot", "demo", "--yes", "01234567")
 	if a.one("service") != "demo" || a.one("snapshot") != "01234567" || !a.flag("yes") {
@@ -138,14 +138,14 @@ func TestPositionalsAcrossOptions(t *testing.T) {
 	}
 }
 
-// Ports test_docs_parser_accepts_no_options.
+// The docs subcommand takes no options.
 func TestDocsParserAcceptsNoOptions(t *testing.T) {
 	if a := mustParse(t, "docs"); a.cmd != "docs" {
 		t.Fatal(a.cmd)
 	}
 }
 
-// Ports test_docs_runs_without_root_config_or_backup_lock.
+// docs runs without root, the config or the backup lock.
 func TestDocsRunsWithoutRootConfigOrBackupLock(t *testing.T) {
 	patch(t, &geteuid, func() int { return 1000 })
 	patch(t, &lockFile, mustNotCall[string](t, "config_lock_file"))
@@ -170,7 +170,7 @@ func TestDocsAndUpgradeErrorsAreErrorLines(t *testing.T) {
 	}
 }
 
-// Ports test_upgrade_requires_root_and_bypasses_config_and_backup_lock.
+// upgrade requires root but bypasses the config and the backup lock.
 func TestUpgradeRequiresRootAndBypassesConfigAndBackupLock(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &lockFile, mustNotCall[string](t, "config_lock_file"))
@@ -189,7 +189,7 @@ func TestUpgradeRequiresRootAndBypassesConfigAndBackupLock(t *testing.T) {
 	}
 }
 
-// Ports test_backup_parser_accepts_explicit_low_space_override.
+// backup accepts an explicit low-space override.
 func TestBackupParserAcceptsExplicitLowSpaceOverride(t *testing.T) {
 	a := mustParse(t, "backup", "demo", "--allow-low-space")
 	if !a.flag("allow-low-space") || !reflect.DeepEqual(a.list("services"), []string{"demo"}) {
@@ -200,7 +200,7 @@ func TestBackupParserAcceptsExplicitLowSpaceOverride(t *testing.T) {
 	}
 }
 
-// Ports test_restore_parser_accepts_explicit_low_space_override.
+// restore accepts an explicit low-space override.
 func TestRestoreParserAcceptsExplicitLowSpaceOverride(t *testing.T) {
 	a := mustParse(t, "restore", "demo", "--allow-low-space", "--yes")
 	if !a.flag("allow-low-space") || !a.flag("yes") || a.value("snapshot", "latest") != "latest" {
@@ -212,7 +212,7 @@ func TestRestoreParserAcceptsExplicitLowSpaceOverride(t *testing.T) {
 	}
 }
 
-// Ports test_cleanup_restores_parser_supports_selected_and_batch_modes.
+// cleanup-restores supports selected and batch modes.
 func TestCleanupRestoresParserSupportsSelectedAndBatchModes(t *testing.T) {
 	selected := mustParse(t, "cleanup-restores", "demo/20260717-120000-000000001", "--yes")
 	batch := mustParse(t, "cleanup-restores", "--all", "--yes")
@@ -224,7 +224,7 @@ func TestCleanupRestoresParserSupportsSelectedAndBatchModes(t *testing.T) {
 	}
 }
 
-// Ports test_delete_snapshot_parser_accepts_confirmation_and_prune.
+// delete-snapshot accepts confirmation and prune.
 func TestDeleteSnapshotParserAcceptsConfirmationAndPrune(t *testing.T) {
 	a := mustParse(t, "delete-snapshot", "demo", "01234567", "--prune", "--yes")
 	if a.one("service") != "demo" || a.one("snapshot") != "01234567" || !a.flag("prune") || !a.flag("yes") {
@@ -232,7 +232,7 @@ func TestDeleteSnapshotParserAcceptsConfirmationAndPrune(t *testing.T) {
 	}
 }
 
-// Ports test_status_parser_accepts_new_flags (test_alerting.py).
+// status accepts --notify and --max-age.
 func TestStatusParserAcceptsNewFlags(t *testing.T) {
 	a := mustParse(t, "status", "--notify", "--max-age", "36h")
 	if !a.flag("notify") || a.value("max-age", "") != "36h" {
@@ -240,7 +240,7 @@ func TestStatusParserAcceptsNewFlags(t *testing.T) {
 	}
 }
 
-// Ports test_non_root_subcommand_is_rejected_before_loading_config.
+// A non-root subcommand is rejected before the config is loaded.
 func TestNonRootSubcommandIsRejectedBeforeLoadingConfig(t *testing.T) {
 	patch(t, &geteuid, func() int { return 1000 })
 	patch(t, &cfg, mustNotCall[types.GlobalConfig](t, "cfg"))
@@ -268,7 +268,7 @@ func (l *trackingLock) install(t *testing.T) {
 	})
 }
 
-// Ports test_main_reloads_config_if_lock_file_changes_before_acquisition.
+// Main reloads the config if the lock file changes before acquisition.
 func TestMainReloadsConfigIfLockFileChangesBeforeAcquisition(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	lockFiles := []string{"/run/old.lock", "/run/current.lock"}
@@ -295,7 +295,7 @@ func TestMainReloadsConfigIfLockFileChangesBeforeAcquisition(t *testing.T) {
 	}
 }
 
-// Ports test_no_wait_does_not_block_while_loading_consistent_config.
+// --no-wait does not block while loading a consistent config.
 func TestNoWaitDoesNotBlockWhileLoadingConsistentConfig(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &lockFile, func() (string, error) { return "/run/current.lock", nil })
@@ -312,10 +312,9 @@ func TestNoWaitDoesNotBlockWhileLoadingConsistentConfig(t *testing.T) {
 	}
 }
 
-// Ports test_cli_run_due_retries_before_skip and
-// test_other_nonblocking_commands_do_not_retry (test_stalled_lock.py). The
-// retry loop itself (three sleeps of LOCK_RETRY_SECONDS) is tested in
-// package lock; here the CLI must ask for it only for run-due.
+// run-due retries the lock before skipping; the other non-blocking
+// commands do not retry. The retry loop itself (three sleeps of
+// LOCK_RETRY_SECONDS) is tested in package lock; here the CLI must ask for it only for run-due.
 func TestLockOptionsAndBusyReports(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &lockFile, func() (string, error) { return "/run/current.lock", nil })
@@ -350,7 +349,7 @@ func TestLockOptionsAndBusyReports(t *testing.T) {
 	}
 }
 
-// Ports test_notify_failure_bypasses_global_lock (test_alerting.py).
+// notify-failure bypasses the global lock.
 func TestNotifyFailureBypassesGlobalLock(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &cfg, func() (types.GlobalConfig, error) { return types.GlobalConfig{"host_id": "h"}, nil })
@@ -370,7 +369,7 @@ func TestNotifyFailureBypassesGlobalLock(t *testing.T) {
 	}
 }
 
-// Ports test_alert_is_logged_before_config_loading_fails (test_alerting.py).
+// The alert is logged before a config loading failure.
 func TestAlertIsLoggedBeforeConfigLoadingFails(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &cfg, func() (types.GlobalConfig, error) { return nil, errs.Exit(1) })
@@ -387,8 +386,8 @@ func TestAlertIsLoggedBeforeConfigLoadingFails(t *testing.T) {
 	}
 }
 
-// Ports test_alert_is_printed_once_through_the_cli (test_alerting.py) at
-// the CLI seam: the real command is told the alert was printed.
+// The alert is printed once through the CLI, at the CLI seam: the real
+// command is told the alert was printed.
 func TestAlertIsPrintedOnceThroughTheCLI(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &cfg, func() (types.GlobalConfig, error) { return types.GlobalConfig{"host_id": "h"}, nil })
@@ -405,8 +404,8 @@ func TestAlertIsPrintedOnceThroughTheCLI(t *testing.T) {
 	}
 }
 
-// Ports test_status_never_enters_global_lock (test_stalled_lock.py) at the
-// CLI seam; maintenance tests the command itself.
+// status never enters the global lock, checked at the CLI seam; maintenance
+// tests the command itself.
 func TestStatusNeverEntersGlobalLock(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
 	patch(t, &cfg, func() (types.GlobalConfig, error) { return types.GlobalConfig{"host_id": "h"}, nil })

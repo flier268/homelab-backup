@@ -8,7 +8,7 @@ import (
 )
 
 // TestCommonFixtures enforces the cases of parity/fixtures/common.json whose
-// function lives in maintenance.py: outcome and returned value.
+// function belongs to this package: outcome and returned value.
 func TestCommonFixtures(t *testing.T) {
 	raw, err := os.ReadFile("../../parity/fixtures/common.json")
 	if err != nil {

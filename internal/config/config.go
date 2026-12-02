@@ -13,14 +13,14 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// CFG is config.CFG. It is a variable so tests can point it elsewhere.
+// CFG is the global configuration path. It is a variable so tests can point it elsewhere.
 var CFG = "/etc/homelab-backup/config.yaml"
 
-// loadYAML is replaced by tests (Python: mock.patch.object(config, 'load_yaml')).
+// loadYAML is replaced by tests.
 var loadYAML = LoadYAML
 
-// trustedRootsWarningShown is _TRUSTED_ROOTS_WARNING_SHOWN: the retired
-// trusted_data_roots warning is printed once per process.
+// trustedRootsWarningShown records that the retired trusted_data_roots
+// warning was printed; it is printed once per process.
 var trustedRootsWarningShown bool
 
 var (
@@ -46,9 +46,9 @@ var (
 	}
 )
 
-// Cfg ports config.cfg: load, validate and return the global configuration.
-// A missing or invalid configuration is reported as errs.Die (ERROR line on
-// stderr, exit status 1), as Python's die() does.
+// Cfg loads, validates and returns the global configuration. A missing or
+// invalid configuration is reported as errs.Die (ERROR line on stderr, exit
+// status 1).
 func Cfg() (types.GlobalConfig, error) {
 	c, err := load()
 	if err != nil {
@@ -67,7 +67,7 @@ func Cfg() (types.GlobalConfig, error) {
 	return c, nil
 }
 
-// LockFile ports config.config_lock_file: read just enough of the config to
+// LockFile reads just enough of the config to
 // select the lock guarding a full reload.
 func LockFile() (string, error) {
 	c, err := load()

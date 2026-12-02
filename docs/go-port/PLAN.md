@@ -9,6 +9,12 @@
 > `parity/` remain as frozen reference data (`parity/README.md`). This plan
 > and `NOTES.md`/`CONVENTIONS.md` are kept as the record of how the port was
 > done; references in them to Python files describe the tree at that time.
+>
+> **Current developer documentation:** `DEVELOPMENT.md` (conventions: tests,
+> package boundaries, output, errors, fakes), `TESTING.md` (test suites, the
+> parity harness, VM end-to-end tests) and `parity/README.md`. The part of
+> `CONVENTIONS.md` that remains true was moved into `DEVELOPMENT.md`; the
+> rest of it describes the porting process.
 
 Port `backupctl` from Python to Go so hosts no longer need a Python runtime,
 then use the single binary to simplify installation.

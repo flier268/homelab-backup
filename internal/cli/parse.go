@@ -12,12 +12,12 @@ import (
 )
 
 // The command line is parsed by a small table-driven parser instead of the
-// flag package, because argparse (cli.build_parser) accepts options after
+// flag package, because the command line accepts options after
 // positional arguments ("backup demo --allow-low-space") and unambiguous
 // prefixes of long options ("--allow" for "--allow-low-space").
 
 // option is one "--name" flag. Value options take one argument
-// ("--snapshot ID" or "--snapshot=ID"); the others are store_true.
+// ("--snapshot ID" or "--snapshot=ID"); the others are boolean flags.
 type option struct {
 	name    string
 	value   bool
@@ -39,18 +39,18 @@ type command struct {
 	options     []option
 	positionals []positional
 	// exclusive lists groups of options that may not be combined
-	// (argparse add_mutually_exclusive_group).
+	// (reported as "not allowed with argument").
 	exclusive [][]string
 }
 
-// args is a parsed command line: Python's argparse Namespace.
+// args is a parsed command line.
 type args struct {
 	cmd     string
-	options map[string]string // option name (without "--") -> value; "" for store_true
+	options map[string]string // option name (without "--") -> value; "" for boolean flags
 	values  map[string][]string
 }
 
-// flag reports whether the store_true option name was given.
+// flag reports whether the boolean option name was given.
 func (a *args) flag(name string) bool {
 	_, ok := a.options[name]
 	return ok
@@ -76,7 +76,7 @@ func (a *args) one(name string) string {
 	return ""
 }
 
-// parserCommands is build_parser(): the subcommands in argparse order.
+// parserCommands lists the subcommands in the order the help shows them.
 var parserCommands = []command{
 	{name: "list"},
 	{name: "status", options: []option{
@@ -183,7 +183,7 @@ func commandNames() []string {
 // caller exits 0.
 var errHelp = errs.Exit(0)
 
-// usageError prints argparse's usage error and returns SystemExit(2).
+// usageError prints a usage error and returns SystemExit(2).
 func usageError(usage, prog, format string, a ...any) error {
 	fmt.Fprintf(stdio.Err, "%s%s: error: %s\n", usage, prog, fmt.Sprintf(format, a...))
 	return errs.Exit(2)
@@ -272,9 +272,9 @@ func (c *command) printHelp(w io.Writer) {
 	}
 }
 
-// parse ports build_parser().parse_args(argv). Usage errors print argparse's
-// message and return SystemExit(2); --help and --version print to stdout
-// and return errHelp.
+// parse parses the command line. Usage errors print their message and
+// return SystemExit(2); --help and --version print to stdout and return
+// errHelp.
 func parse(argv []string) (*args, error) {
 	usage := mainUsage()
 	// Options before the subcommand: only -h/--help and --version.
@@ -308,13 +308,13 @@ func parse(argv []string) (*args, error) {
 	c := findCommand(argv[i])
 	if c == nil {
 		return nil, usageError(usage, "backupctl", "argument cmd: invalid choice: %s (choose from %s)",
-			errs.PyRepr(argv[i]), strings.Join(commandNames(), ", "))
+			errs.Quote(argv[i]), strings.Join(commandNames(), ", "))
 	}
 	return c.parse(argv[i+1:])
 }
 
 // isPrefixOf reports whether arg is a prefix of name at least min bytes
-// long (argparse's allow_abbrev).
+// long (unambiguous abbreviations of long options are accepted).
 func isPrefixOf(arg, name string, min int) bool {
 	return len(arg) >= min && strings.HasPrefix(name, arg)
 }
@@ -323,8 +323,8 @@ func (c *command) parse(argv []string) (*args, error) {
 	usage := c.usage()
 	prog := "backupctl " + c.name
 	a := &args{cmd: c.name, options: map[string]string{}, values: map[string][]string{}}
-	// chunks are the runs of positional arguments between options. Like
-	// argparse, each run is matched against the positionals still open, so
+	// chunks are the runs of positional arguments between options. Each
+	// run is matched against the positionals still open, so
 	// "restore a --yes b" is an error (services took "a" and is done) while
 	// "delete-snapshot demo --yes 01234567" is fine.
 	var chunks [][]string
@@ -373,7 +373,7 @@ func (c *command) parse(argv []string) (*args, error) {
 		}
 		if !o.value {
 			if hasValue {
-				return nil, usageError(usage, prog, "argument --%s: ignored explicit argument %s", o.name, errs.PyRepr(value))
+				return nil, usageError(usage, prog, "argument --%s: ignored explicit argument %s", o.name, errs.Quote(value))
 			}
 			a.options[o.name] = ""
 			continue
@@ -428,7 +428,7 @@ func (c *command) parse(argv []string) (*args, error) {
 }
 
 // lookup resolves a long option name, exact or an unambiguous prefix. It
-// returns nil (and no error) for an unknown option, which argparse reports
+// returns nil (and no error) for an unknown option, which the caller reports
 // with the other unrecognized arguments.
 func (c *command) lookup(name, usage, prog string) (*option, error) {
 	all := append([]option{{name: "help"}}, c.options...)

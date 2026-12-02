@@ -1,7 +1,7 @@
 package security
 
-// Real Btrfs, as root. Ported from BtrfsIntegrationTests.test_nested_subvolume_is_rejected
-// in tests/test_integration.py, gated by the same variables:
+// Real Btrfs, as root: a nested subvolume is rejected. Gated by these
+// variables:
 //
 //	sudo HOMELAB_BACKUP_INTEGRATION=1 HOMELAB_BACKUP_BTRFS_ROOT=/path/on/btrfs go test ./internal/security
 

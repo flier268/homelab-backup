@@ -20,7 +20,7 @@ const NotifyTimeout = 10 * time.Second
 // client is replaced by tests (httptest).
 var client = &http.Client{Timeout: NotifyTimeout}
 
-// IsHealthchecksURL ports is_healthchecks_url.
+// IsHealthchecksURL reports whether raw looks like a healthchecks ping URL.
 func IsHealthchecksURL(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -35,9 +35,9 @@ func warn(format string, args ...any) {
 	fmt.Fprintf(stdio.Err, "WARNING: "+format+"\n", args...)
 }
 
-// NotificationURL ports notification_url. It returns "" when nothing is
-// configured or the file is unusable (after a WARNING); the URL itself is
-// never printed.
+// NotificationURL returns the ping URL read from alert.notify_url_file. It
+// returns "" when nothing is configured or the file is unusable (after a
+// WARNING); the URL itself is never printed.
 func NotificationURL(c types.GlobalConfig) string {
 	alert, _ := c["alert"].(map[string]any)
 	path, _ := alert["notify_url_file"].(string)
@@ -76,7 +76,7 @@ func NotificationURL(c types.GlobalConfig) string {
 
 // post sends one request. Its errors never contain the URL.
 func post(target string, body []byte) error {
-	// A SIGINT cancels the request, as it interrupts urlopen.
+	// A SIGINT cancels the request.
 	ctx, cancel := errs.InterruptContext()
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(string(body)))
@@ -102,7 +102,7 @@ func post(target string, body []byte) error {
 // send is replaced by tests that only look at the target and body.
 var send = post
 
-// Notify ports notify: one healthchecks ping, true when delivered. ok sends
+// Notify sends one healthchecks ping and returns true when delivered. ok sends
 // a success ping; otherwise text goes to <url>/fail. Delivery problems are
 // warnings, never errors.
 func Notify(c types.GlobalConfig, text string, ok bool) bool {
@@ -115,8 +115,8 @@ func Notify(c types.GlobalConfig, text string, ok bool) bool {
 		target += "/fail"
 	}
 	if err := send(target, []byte(strings.ToValidUTF8(text, "�"))); err != nil {
-		// Python's "except Exception" lets KeyboardInterrupt escape notify;
-		// Notify returns no error, so the interrupt stays pending.
+		// An interrupt is not a delivery problem; Notify returns no error,
+		// so the interrupt stays pending.
 		if errs.KeepPending(err) {
 			return false
 		}

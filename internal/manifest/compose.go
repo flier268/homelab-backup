@@ -22,15 +22,15 @@ func str(v any) string {
 	return fmt.Sprint(v)
 }
 
-// section returns m[key] as a mapping, or an empty one (Python: m.get(key) or {}).
+// section returns m[key] as a mapping, or nil when it is absent or not one.
 func section(m map[string]any, key string) map[string]any {
 	s, _ := m[key].(map[string]any)
 	return s
 }
 
-// pyJoin ports Path(value) and Path(dir) / value: pathlib drops empty and
-// "." components and keeps "..". A relative value is joined to dir.
-func pyJoin(dir, value string) string {
+// joinPath joins value onto dir lexically: empty and "." components are
+// dropped and ".." is kept. A relative value is joined to dir.
+func joinPath(dir, value string) string {
 	abs := strings.HasPrefix(value, "/")
 	if !abs {
 		value = dir + "/" + value
@@ -57,25 +57,26 @@ func pyJoin(dir, value string) string {
 	return strings.Join(parts, "/")
 }
 
-// SourcePath ports source_path: a path source's directory, joined to the
+// SourcePath returns a path source's directory, joined to the
 // manifest directory when relative.
 func SourcePath(m types.ServiceManifest, source map[string]any) string {
-	return pyJoin(str(m["_dir"]), str(source["path"]))
+	return joinPath(str(m["_dir"]), str(source["path"]))
 }
 
 func serviceControlPath(m types.ServiceManifest, value string) (string, error) {
-	return security.LexicalAbsolute(pyJoin(str(m["_dir"]), value))
+	return security.LexicalAbsolute(joinPath(str(m["_dir"]), value))
 }
 
-// ManifestTarget ports manifest_target: the manifest file itself.
+// ManifestTarget returns the manifest file itself.
 func ManifestTarget(m types.ServiceManifest) (string, error) {
 	if p, ok := m["_path"]; ok {
 		return security.LexicalAbsolute(str(p))
 	}
-	return security.LexicalAbsolute(pyJoin(str(m["_dir"]), "backup.yaml"))
+	return security.LexicalAbsolute(joinPath(str(m["_dir"]), "backup.yaml"))
 }
 
-// ComposeFilePaths ports compose_file_paths.
+// ComposeFilePaths returns the absolute paths of the Compose files of m
+// (compose.yaml by default).
 func ComposeFilePaths(m types.ServiceManifest) ([]string, error) {
 	files := []string{"compose.yaml"}
 	if v, ok := section(m, "compose")["files"].([]any); ok {
@@ -95,7 +96,8 @@ func ComposeFilePaths(m types.ServiceManifest) ([]string, error) {
 	return out, nil
 }
 
-// ComposeEnvPath ports compose_env_path; "" means no env_file.
+// ComposeEnvPath returns the absolute path of the Compose env file; "" means
+// no env_file.
 func ComposeEnvPath(m types.ServiceManifest) (string, error) {
 	value, _ := section(m, "compose")["env_file"].(string)
 	if value == "" {
@@ -104,7 +106,7 @@ func ComposeEnvPath(m types.ServiceManifest) (string, error) {
 	return serviceControlPath(m, value)
 }
 
-// ComposeControlPaths ports compose_control_paths.
+// ComposeControlPaths returns the Compose files and the env file, if any.
 func ComposeControlPaths(m types.ServiceManifest) ([]string, error) {
 	paths, err := ComposeFilePaths(m)
 	if err != nil {
@@ -120,7 +122,7 @@ func ComposeControlPaths(m types.ServiceManifest) ([]string, error) {
 	return paths, nil
 }
 
-// PathSourceControlOverlap ports path_source_control_overlap. It returns
+// PathSourceControlOverlap returns
 // the kind ("manifest" or "Compose control") and path of a forbidden
 // protected-control overlap, or an empty kind. Exact Compose control-file
 // sources are allowed: restore defers them and publishes them atomically.
@@ -160,7 +162,7 @@ func PathSourceControlOverlap(m types.ServiceManifest, source map[string]any) (k
 	return "", "", nil
 }
 
-// ComposeCmd ports compose_cmd: the docker compose prefix naming only the
+// ComposeCmd returns the docker compose prefix naming only the
 // manifest's protected control files, never the implicit .env.
 func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 	dir, err := security.LexicalAbsolute(str(m["_dir"]))
@@ -191,7 +193,7 @@ func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 	return cmd, nil
 }
 
-// ComposeEnv ports compose_env: a deterministic environment without Compose
+// ComposeEnv returns a deterministic environment without Compose
 // self-configuration (COMPOSE_FILE and friends).
 func ComposeEnv() map[string]string {
 	return map[string]string{
@@ -202,7 +204,7 @@ func ComposeEnv() map[string]string {
 	}
 }
 
-// ComposeRun ports compose_run. opts.Dir defaults to the manifest directory
+// ComposeRun runs docker compose for m. opts.Dir defaults to the manifest directory
 // and opts.Env is always ComposeEnv. runFn nil means the real runner.
 func ComposeRun(m types.ServiceManifest, args []string, opts runner.Options, runFn runner.Func) (runner.Result, error) {
 	if runFn == nil {
@@ -219,7 +221,7 @@ func ComposeRun(m types.ServiceManifest, args []string, opts runner.Options, run
 	return runFn(append(cmd, args...), opts)
 }
 
-// ComposeModel ports compose_model: the parsed "docker compose config
+// ComposeModel returns the parsed "docker compose config
 // --format json". A failing docker command is reported on stderr with hints
 // and the CommandError is returned.
 func ComposeModel(m types.ServiceManifest) (map[string]any, error) {
@@ -242,7 +244,7 @@ func ComposeModel(m types.ServiceManifest) (map[string]any, error) {
 	return model, nil
 }
 
-// ActualVolumeName ports actual_volume_name: the Docker volume behind a
+// ActualVolumeName returns the Docker volume behind a
 // volume source. model is the Compose model; nil means ask Compose.
 func ActualVolumeName(m types.ServiceManifest, item map[string]any, model map[string]any) (string, error) {
 	if truthy(item["name"]) {
