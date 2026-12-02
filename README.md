@@ -233,7 +233,11 @@ timestamped 密文。
   與掛載選項，不保證能完整重建 POSIX metadata。
 - 支援普通檔案、目錄、symlink、ACL、xattr 與 payload 內 hardlink。來源目錄內的 FIFO、
   socket 與 device node 會原樣複製，不會讓備份失敗；socket 還原後不會重建，由服務啟動時
-  自行產生。來源路徑本身必須是檔案、目錄或 symlink。還原會保留原始數字 UID/GID 與 mode。
+  自行產生。來源路徑本身必須是檔案、目錄或 symlink；單一檔案來源同樣保留 ACL 與 xattr。
+  還原會保留原始數字 UID/GID、mode、mtime、ACL 與 xattr。例外是 Compose files 與
+  `compose.env_file` 這類控制檔：一律發布為 root:root，保留 snapshot 的 mode（去除
+  group／world write 與 setuid／setgid／sticky）與 mtime；`--restore-manifest` 發布的
+  `backup.yaml` 固定為 root-only `0600`。
 - 以 ext4 與 Btrfs 為支援對象；staging、restore 與資料路徑不依 filesystem 類型阻擋，
   其他 filesystem 能否完整保存 metadata 取決於該 filesystem 本身。
 - `stop`、`hooks`、`external` 會拒絕已知 Docker writer；`live`、`files`

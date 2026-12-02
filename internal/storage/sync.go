@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -156,6 +157,9 @@ func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.
 		if _, err := run(cmd, runner.Options{PassFDs: []int{fd}}); err != nil {
 			return "", err
 		}
+		if err := copyFileXattrs(fd, archived); err != nil {
+			return "", err
+		}
 		sourceType = "file"
 	default:
 		return "", errs.Runtime("unsupported path source type: %s", src)
@@ -205,14 +209,79 @@ func copySymlink(src, archived string, fd int, st unix.Stat_t) error {
 	return nil
 }
 
+// copyFileXattrs copies the extended attributes of the regular file pinned
+// by fd onto its staged copy archived, which rsync has just created.
+//
+// rsync reads xattrs with llistxattr/lgetxattr on the file-list name, and
+// for a single-file source that name is the /proc/self/fd/N magic link:
+// it gets the link's own (empty) set while content, stat and ACL follow
+// the link, so user.* and the other namespaces were lost. The values are
+// read here from the pinned descriptor itself, never through a path.
+// The names are the ones rsync -X copies for a file inside a directory
+// source: everything but system.* as root (POSIX ACLs are system.* and
+// come from -A), user.* only otherwise, and never rsync's own
+// user.rsync.% records (they need -XX).
+func copyFileXattrs(fd int, archived string) (err error) {
+	pinned := fmt.Sprintf("/proc/self/fd/%d", fd)
+	names, err := xattrNames(pinned, func(buf []byte) (int, error) { return unix.Flistxattr(fd, buf) })
+	if err != nil {
+		return err
+	}
+	root := geteuid() == 0
+	madeWritable := false
+	for _, name := range names {
+		if strings.HasPrefix(name, "system.") || !root && !strings.HasPrefix(name, "user.") ||
+			strings.HasPrefix(name, "user.rsync.%") {
+			continue
+		}
+		value, err := xattrValue(pinned, func(buf []byte) (int, error) { return unix.Fgetxattr(fd, name, buf) })
+		if err != nil {
+			return err
+		}
+		setErr := unix.Lsetxattr(archived, name, value, 0)
+		if setErr == unix.EACCES && !root && !madeWritable {
+			// Without root, setting user.* needs write permission, which
+			// rsync has already removed from a read-only file.
+			info, err := os.Lstat(archived)
+			if err != nil {
+				return err
+			}
+			if err := os.Chmod(archived, info.Mode()|0o200); err != nil {
+				return err
+			}
+			madeWritable = true
+			defer func() {
+				if chmodErr := os.Chmod(archived, info.Mode()); err == nil {
+					err = chmodErr
+				}
+			}()
+			setErr = unix.Lsetxattr(archived, name, value, 0)
+		}
+		if setErr != nil {
+			return &os.PathError{Op: "setxattr", Path: archived, Err: setErr}
+		}
+	}
+	return nil
+}
+
 func listXattrs(path string) ([]string, error) {
+	return xattrNames(path, func(buf []byte) (int, error) { return unix.Llistxattr(path, buf) })
+}
+
+func getXattr(path, name string) ([]byte, error) {
+	return xattrValue(path, func(buf []byte) (int, error) { return unix.Lgetxattr(path, name, buf) })
+}
+
+// xattrNames calls list (a listxattr variant) until the buffer is large
+// enough and splits the result; path names the object in errors.
+func xattrNames(path string, list func([]byte) (int, error)) ([]string, error) {
 	for {
-		size, err := unix.Llistxattr(path, nil)
+		size, err := list(nil)
 		if err != nil {
 			return nil, &os.PathError{Op: "listxattr", Path: path, Err: err}
 		}
 		buf := make([]byte, size)
-		n, err := unix.Llistxattr(path, buf)
+		n, err := list(buf)
 		if err == unix.ERANGE {
 			continue
 		}
@@ -233,14 +302,16 @@ func listXattrs(path string) ([]string, error) {
 	}
 }
 
-func getXattr(path, name string) ([]byte, error) {
+// xattrValue calls get (a getxattr variant) until the buffer is large
+// enough; path names the object in errors.
+func xattrValue(path string, get func([]byte) (int, error)) ([]byte, error) {
 	for {
-		size, err := unix.Lgetxattr(path, name, nil)
+		size, err := get(nil)
 		if err != nil {
 			return nil, &os.PathError{Op: "getxattr", Path: path, Err: err}
 		}
 		buf := make([]byte, size)
-		n, err := unix.Lgetxattr(path, name, buf)
+		n, err := get(buf)
 		if err == unix.ERANGE {
 			continue
 		}

@@ -807,11 +807,15 @@ func restoreData(c types.GlobalConfig, plan *RestorePlan, changes *restoreChange
 }
 
 // publishControl copies one control file: in rebuild mode exclusively and
-// under a ledger claim, otherwise over the live file.
-func publishControl(plan *RestorePlan, changes *restoreChanges, source, target string) error {
+// under a ledger claim, otherwise over the live file. Compose and env
+// files keep the snapshot's mode (without group/other write and special
+// bits) and modification time; the manifest (keepMetadata false) is
+// published 0600 with the current time, because the snapshot's
+// _meta/backup.yaml carries staging's metadata, not the live file's.
+func publishControl(plan *RestorePlan, changes *restoreChanges, source, target string, keepMetadata bool) error {
 	if plan.Mode != "rebuild" {
 		changes.liveMutations = append(changes.liveMutations, target)
-		_, err := atomicCopyFile(source, target, security.AtomicCopyOptions{})
+		_, err := atomicCopyFile(source, target, security.AtomicCopyOptions{ProtectedSourceMode: keepMetadata})
 		return err
 	}
 	if _, err := security.EnsureControlParent(pyParent(target)); err != nil {
@@ -820,7 +824,8 @@ func publishControl(plan *RestorePlan, changes *restoreChanges, source, target s
 	c := &controlPathClaim{path: target}
 	changes.ledger.add(c)
 	_, err := atomicCopyFile(source, target, security.AtomicCopyOptions{
-		RequireAbsent: true,
+		RequireAbsent:       true,
+		ProtectedSourceMode: keepMetadata,
 		OnPublish: func(identity security.FileIdentity) error {
 			c.identity = identity
 			c.owned = true
@@ -844,12 +849,12 @@ func publishControls(_ types.GlobalConfig, requested types.ServiceManifest, plan
 		if kind != "file" {
 			return errs.Runtime("Compose source must be a regular file: %s", target)
 		}
-		if err := publishControl(plan, changes, restored, target); err != nil {
+		if err := publishControl(plan, changes, restored, target, true); err != nil {
 			return err
 		}
 	}
 	if truthy(requested["_restore_manifest_requested"]) {
-		return publishControl(plan, changes, str(requested["_snapshot_manifest"]), str(requested["_path"]))
+		return publishControl(plan, changes, str(requested["_snapshot_manifest"]), str(requested["_path"]), false)
 	}
 	return nil
 }
