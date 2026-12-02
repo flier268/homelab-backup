@@ -91,9 +91,19 @@ here instead.
   records the signal (`errs.Interrupt`). The blocking point in flight
   returns a `KeyboardInterrupt` error, which unwinds through the deferred
   cleanups like any other error, and `cli.Main` prints `ERROR: interrupted
-  by user` and exits 130. Stopped stacks are restarted, after hooks run,
-  Btrfs snapshots and partial stages are removed, restore rollback runs and
-  the lock is released, as in Python. Blocking points:
+  by user` and exits 130. Every cleanup that Python runs in a `finally`
+  also runs in Go: the stop-mode restart, the hooks-mode after hook, the
+  Btrfs snapshot transaction cleanup and the lock release. Handlers written
+  as `except Exception` do not run in either implementation:
+  - the failed-state save and on_failure actions of a backup (the state
+    stays `running`);
+  - restore apply's finally/on_failure actions, rebuild rollback and
+    restart (an interrupted restore leaves the services stopped, in Python
+    too).
+
+  A SIGINT taken by no blocking point before a `runner.RunCleanup` becomes
+  the error in flight there, so the cleanup's first command still runs.
+  Blocking points:
   - **`runner.Run`** refuses to start a command while an interrupt is
     pending. During a command it does what `subprocess.run` does: it waits
     0.25 s for the child (which normally got the terminal's SIGINT too),
@@ -123,9 +133,9 @@ here instead.
     `cli.Main` if there is none, so Go may do a little more work first.
   - An interrupt during `flock` leaves the blocked goroutine and its
     descriptor behind until exit, as Python leaks the handle.
-  - Python does not save the state as failed on Ctrl-C: `_record_precommit_failure`
-    is reached only through `except Exception`. The state stays `running`
-    in both implementations.
+  - Every failing command waits up to 50 ms longer (the SIGINT race
+    window above), including probes such as `systemctl is-failed` and
+    `docker inspect`, which normally fail.
   - SIGTERM is not handled in either implementation. The default action
     kills the process with no cleanup, as when systemd stops a unit or
     `TimeoutStartSec` expires; the units set no `KillSignal`.

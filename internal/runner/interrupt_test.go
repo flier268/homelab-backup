@@ -122,12 +122,39 @@ func TestRunCleanupLetsASecondInterruptThrough(t *testing.T) {
 	capture(t)
 	errs.Interrupt()
 	err := errs.TakeInterrupt()
-	errs.Interrupt() // second Ctrl-C, before the restart command
+	started := filepath.Join(t.TempDir(), "started")
+	go func() {
+		for i := 0; i < 500; i++ {
+			if _, statErr := os.Stat(started); statErr == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		errs.Interrupt() // second Ctrl-C, during the restart command
+	}()
 	RunCleanup(&err, "service restart", func() error {
-		_, err := Run([]string{"true"}, Options{})
+		_, err := Run([]string{"sh", "-c", "touch " + started + "; exec sleep 30"}, Options{})
 		return err
 	})
 	if !errs.Is(err, errs.KeyboardInterrupt) || len(errs.Notes(err)) != 0 || errs.InterruptPending() {
 		t.Fatalf("got %v notes %v", err, errs.Notes(err))
+	}
+}
+
+// A SIGINT during Go-only work in the protected block is the error in
+// flight; the cleanup command still runs (Python raised it before the
+// finally).
+func TestRunCleanupRunsAfterAnUndeliveredInterrupt(t *testing.T) {
+	resetInterrupt(t)
+	capture(t)
+	marker := filepath.Join(t.TempDir(), "restarted")
+	var err error
+	errs.Interrupt()
+	RunCleanup(&err, "service restart", func() error {
+		_, err := Run([]string{"touch", marker}, Options{})
+		return err
+	})
+	if _, statErr := os.Stat(marker); statErr != nil || !errs.Is(err, errs.KeyboardInterrupt) {
+		t.Fatalf("restart ran: %v; err %v", statErr == nil, err)
 	}
 }

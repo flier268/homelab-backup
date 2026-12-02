@@ -104,6 +104,12 @@ func splitLines(s string) []string {
 // is not an Exception (SystemExit) always replaces *primary, as in Python,
 // where "except Exception" does not catch it.
 func RunCleanup(primary *error, context string, action func() error) {
+	// A SIGINT that arrived during Go-only work in the protected block was
+	// raised there in Python, before the finally: it becomes the error in
+	// flight instead of stopping the cleanup's first command.
+	if interrupt := errs.TakeInterrupt(); interrupt != nil {
+		*primary = interrupt
+	}
 	cleanupErr := action()
 	if cleanupErr == nil {
 		return
