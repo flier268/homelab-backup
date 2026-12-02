@@ -156,6 +156,10 @@ var parserCommands = []command{
 		options: []option{
 			{name: "purge", help: "also remove /etc/homelab-backup, /var/lib/homelab-backup and /var/cache/homelab-backup"},
 		}},
+	// Listed for the help; cli.Main hands "config ..." to configops.Command.
+	{name: "config",
+		help:        "back up (config backup) or restore (config restore) the age-encrypted disaster-recovery configs",
+		positionals: []positional{{name: "action", nargs: "1", help: "backup or restore; see backupctl config --help"}}},
 }
 
 func findCommand(name string) *command {

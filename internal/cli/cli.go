@@ -41,6 +41,7 @@ var (
 	cmdNotifyFailure = maintenance.CmdNotifyFailure
 	cmdStatus        = maintenance.CmdStatus
 	configOpsMain    = configops.Main
+	configCommand    = configops.Command
 )
 
 // commandFunc runs one locked subcommand with the config loaded under the
@@ -145,9 +146,17 @@ func ManagesReleases(argv []string) bool {
 // and return the process exit status.
 func Main(argv []string) int {
 	if len(argv) > 0 && argv[0] == "config-ops" {
-		// Hidden: "python -m homelab_backup.config_ops" for the shell
-		// scripts. Runs without the root check or the global lock.
+		// Hidden: the steps of "config backup" that run as the output
+		// user (runuser ... backupctl config-ops ...). No root check, no
+		// global lock.
 		return exitStatus(undelivered(configOpsMain(argv[1:])), false)
+	}
+	if len(argv) > 0 && argv[0] == "config" {
+		// "config backup|restore" parse their own options (the scripts'
+		// command lines), check root themselves and take the global
+		// operation locks named by the configs they read and write.
+		interruptOnTermination()
+		return exitStatus(undelivered(configCommand(argv[1:])), true)
 	}
 	a, err := parse(argv)
 	if err != nil {

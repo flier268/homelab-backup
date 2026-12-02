@@ -1,13 +1,13 @@
 # Encrypted disaster recovery configuration
 
-`sudo ../backup-configs.sh` 的 Git 模式只會在此建立：
+在 repository 根目錄執行 `sudo backupctl config backup` 時，Git 模式只會在此建立：
 
 - `homelab-backup-configs.zip.age`
 
 檔案內含 `restic-password`、`rclone.conf` 與 `config.yaml`，先封裝為 ZIP，再以
 `age` 加密。三個明文設定不會寫入此目錄。
 
-腳本會先確認 `/run` 是 tmpfs 才建立明文暫存檔。本專案沒有舊明文設定或舊
+指令會先確認 `/run` 是 tmpfs 才建立明文暫存檔。本專案沒有舊明文設定或舊
 archive 的遷移流程；全域設定、服務 manifest 與 snapshot inventory 都使用目前
 唯一的 `version: 1`，不處理升級或舊版 fallback。
 
