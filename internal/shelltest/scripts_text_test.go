@@ -97,7 +97,7 @@ func TestConfigScriptsShareOnePinnedHelperRuntime(t *testing.T) {
 func TestConfigScriptsNeedNoPython(t *testing.T) {
 	for _, name := range []string{
 		"backup-configs.sh", "restore-configs.sh", "config-ops-runtime.sh",
-		"install.sh", "uninstall.sh",
+		"install.sh",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var code []string
@@ -113,154 +113,6 @@ func TestConfigScriptsNeedNoPython(t *testing.T) {
 	}
 }
 
-func TestInstallerAnchorsRelativeSourcesToItsOwnDirectory(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	assertContains(t, script, "ROOT_DIR=")
-	assertContains(t, script, `cd -- "$ROOT_DIR"`)
-}
-
-func TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault(t *testing.T) {
-	script := readRepo(t, "uninstall.sh")
-	assertContains(t, script, `systemctl disable --now "$unit"`)
-	assertContains(t, script, "systemctl daemon-reload")
-	assertContains(t, script, `rm -f -- "$LAUNCHER"`)
-	assertContains(t, script, `docker image rm "$helper_image"`)
-	assertContains(t, script, `rm -rf -- "$LIB_ROOT"`)
-	purge := splitAfter(t, script, "if (( PURGE )); then")
-	assertContains(t, purge, "/etc/homelab-backup")
-	assertContains(t, purge, "/var/lib/homelab-backup")
-	assertContains(t, purge, "/var/cache/homelab-backup")
-	assertNotContains(t, script, "rm -rf -- /srv")
-	assertNotContains(t, script, "apt-get remove")
-}
-
-func TestUninstallerRefusesToRemoveAnActiveRelease(t *testing.T) {
-	script := readRepo(t, "uninstall.sh")
-	lease := index(t, script, `exec {lease_fd}<"$release/.lease"`)
-	exclusive := indexFrom(t, script, `flock -n -x "$lease_fd"`, lease)
-	removal := indexFrom(t, script, `rm -rf -- "$LIB_ROOT"`, exclusive)
-	assertLess(t, lease, exclusive, "lease before flock")
-	assertLess(t, exclusive, removal, "flock before removal")
-	assertContains(t, script, "an active process still uses release")
-}
-
-func TestInstallerInstallsPackage(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	assertContains(t, script, "LIB_ROOT=/usr/local/lib/homelab-backup")
-	assertNotContains(t, script, `rm -rf -- "$LIB_ROOT"`)
-	assertContains(t, script, `RELEASES_ROOT="$LIB_ROOT/releases"`)
-	assertContains(t, script, `CURRENT_ROOT="$LIB_ROOT/current"`)
-	assertContains(t, script, "RELEASE_NEXT=")
-	assertContains(t, script, `install -m 0755 "$BINARY" "$RELEASE_NEXT/backupctl"`)
-	assertContains(t, script, `install -m 0644 GUIDE.html "$RELEASE_NEXT/GUIDE.html"`)
-	assertContains(t, script, `BINARY="$ROOT_DIR/dist/backupctl-linux-$GOARCH"`)
-	assertContains(t, script, `scripts/go-test.sh build "$BUILD_DIR"`)
-}
-
-func TestInstallerMapsOnlySupportedArchitectures(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	mapping := splitBefore(splitAfter(t, script, `case "$(uname -m)" in`), "esac")
-	assertContains(t, mapping, "x86_64) GOARCH=amd64 ;;")
-	assertContains(t, mapping, "aarch64) GOARCH=arm64 ;;")
-	assertContains(t, mapping, "unsupported architecture")
-	assertLess(t, index(t, script, "unsupported architecture"), index(t, script, "apt-get update"),
-		"architecture check before apt-get update")
-}
-
-func TestInstallerChecksBinaryVersionAgainstSource(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	assertContains(t, script, "internal/version/version.go")
-	check := index(t, script, `"$BINARY_VERSION" != "backupctl $EXPECTED_VERSION"`)
-	releaseCheck := index(t, script, `"$("$RELEASE_NEXT/backupctl" --version)" != "backupctl $EXPECTED_VERSION"`)
-	metadata := index(t, script, `> "$RELEASE_NEXT/volume-helper-image"`)
-	publish := index(t, script, `mv -Tf -- "$CURRENT_NEXT" "$CURRENT_ROOT"`)
-	assertLess(t, check, metadata, "binary check before metadata")
-	assertLess(t, metadata, releaseCheck, "metadata before release check")
-	assertLess(t, releaseCheck, publish, "release check before publish")
-}
-
-func TestInstallerAtomicallyPublishesBinaryAsOneRelease(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	lease := index(t, script, `install -m 0644 /dev/null "$RELEASE_NEXT/.lease"`)
-	app := index(t, script, `install -m 0755 "$BINARY" "$RELEASE_NEXT/backupctl"`)
-	guide := index(t, script, `install -m 0644 GUIDE.html "$RELEASE_NEXT/GUIDE.html"`)
-	helper := index(t, script, `docker build -t "$HELPER_IMAGE" -f Dockerfile.volume-rsync .`)
-	units := index(t, script, "systemctl daemon-reload")
-	publish := index(t, script, `mv -Tf -- "$CURRENT_NEXT" "$CURRENT_ROOT"`)
-	publishLauncher := index(t, script, `mv -Tf -- "$LAUNCHER_NEXT" /usr/local/sbin/backupctl`)
-	for name, at := range map[string]int{
-		"lease": lease, "binary": app, "guide": guide, "helper": helper,
-		"daemon-reload": units, "launcher": publishLauncher,
-	} {
-		assertLess(t, at, publish, name+" before current is published")
-	}
-	assertNotContains(t, script, "venv")
-	assertContains(t, script, `docker run --rm --network none "$HELPER_IMAGE_ID" rsync --version`)
-}
-
-func TestInstallerDoesNotReplaceLauncherBeforeReleaseIsReady(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	// The launcher is a symlink to the new release's own binary (not to
-	// current), so it can be switched before current.
-	stageLauncher := index(t, script, `ln -s -- "$RELEASES_ROOT/$RELEASE_NAME/backupctl" "$LAUNCHER_NEXT"`)
-	helperTest := index(t, script, `docker run --rm --network none "$HELPER_IMAGE_ID" rsync --version`)
-	daemonReload := index(t, script, "systemctl daemon-reload")
-	publishRelease := index(t, script, `mv -Tf -- "$CURRENT_NEXT" "$CURRENT_ROOT"`)
-	publishLauncher := index(t, script, `mv -Tf -- "$LAUNCHER_NEXT" /usr/local/sbin/backupctl`)
-
-	assertLess(t, stageLauncher, helperTest, "stage launcher before helper test")
-	assertLess(t, helperTest, publishRelease, "helper test before publish")
-	assertLess(t, daemonReload, publishRelease, "daemon-reload before publish")
-	assertLess(t, publishLauncher, publishRelease, "launcher before current")
-	assertNotContains(t, script, "install -m 0755 backupctl /usr/local/sbin/backupctl")
-	assertContains(t, script, `"$RELEASE_NEXT/volume-helper-image"`)
-}
-
-func TestInstallerRollsBackSharedAssetsBeforeDiscardingRelease(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	publishLauncher := index(t, script, `mv -Tf -- "$LAUNCHER_NEXT" /usr/local/sbin/backupctl`)
-	publishCurrent := index(t, script, `mv -Tf -- "$CURRENT_NEXT" "$CURRENT_ROOT"`)
-	disableRollback := indexFrom(t, script, "trap - EXIT", publishCurrent)
-
-	assertLess(t, publishLauncher, publishCurrent, "launcher before current")
-	assertLess(t, publishCurrent, disableRollback, "current before trap removal")
-	assertContains(t, script, "if (( CURRENT_PUBLISHED )); then")
-	assertContains(t, script, "if (( LAUNCHER_PUBLISHED )); then")
-	assertContains(t, script, "if (( PREVIOUS_PUBLISHED )); then")
-	assertContains(t, script, "if (( UNITS_PUBLISHED )); then")
-	assertContains(t, script, "systemctl daemon-reload ||\n"+
-		`      echo "WARNING: systemd daemon-reload failed during rollback"`)
-	assertContains(t, script, "(( ! CURRENT_PUBLISHED ))")
-	assertContains(t, script, "flock -n 9")
-}
-
-func TestInstallerRetainsHelperMetadataWhenImagePruningFails(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	pruning := splitAfter(t, script, `for release in "$RELEASES_ROOT"/release.*; do`)
-	inspectImage := index(t, pruning, `docker image ls --quiet --no-trunc "$obsolete_helper"`)
-	removeImage := index(t, pruning, `docker image rm "$obsolete_helper"`)
-	retain := indexFrom(t, pruning, "continue", removeImage)
-	removeRelease := index(t, pruning, `rm -rf -- "$release"`)
-
-	assertLess(t, inspectImage, removeImage, "inspect before rm")
-	assertLess(t, removeImage, retain, "rm before continue")
-	assertLess(t, retain, removeRelease, "continue before release removal")
-	assertContains(t, pruning, "retaining release metadata for retry")
-}
-
-func TestInstallerVersionsHelperImageWithReleasePublication(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	build := index(t, script, `docker build -t "$HELPER_IMAGE" -f Dockerfile.volume-rsync .`)
-	metadata := index(t, script, `"$HELPER_IMAGE" "$HELPER_IMAGE_ID" > "$RELEASE_NEXT/volume-helper-image"`)
-	publish := index(t, script, `mv -Tf -- "$CURRENT_NEXT" "$CURRENT_ROOT"`)
-
-	assertContains(t, script, `HELPER_IMAGE="homelab/volume-rsync:$RELEASE_NAME"`)
-	assertLess(t, build, metadata, "build before metadata")
-	assertLess(t, metadata, publish, "metadata before publish")
-	assertNotContains(t, script, "docker build -t homelab/volume-rsync:1")
-	assertContains(t, script, "docker image inspect --format '{{.Id}}'")
-}
-
 func TestVolumeHelperDependenciesArePinned(t *testing.T) {
 	dockerfile := readRepo(t, "Dockerfile.volume-rsync")
 	if !regexp.MustCompile(`FROM alpine:3\.24@sha256:[0-9a-f]{64}`).MatchString(dockerfile) {
@@ -272,35 +124,6 @@ func TestVolumeHelperDependenciesArePinned(t *testing.T) {
 			t.Errorf("%s has no major.minor pin", pkg)
 		}
 	}
-}
-
-func TestInstallerKeepsOnlyCurrentAndPreviousReleases(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	assertContains(t, script, `PREVIOUS_ROOT="$LIB_ROOT/previous"`)
-	assertContains(t, script, "OLD_RELEASE=")
-	assertContains(t, script, `for release in "$RELEASES_ROOT"/release.*`)
-	assertContains(t, script, `rm -rf -- "$release"`)
-}
-
-func TestInstallerDoesNotPruneAReleaseWithAnActiveLease(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	pruning := splitAfter(t, script, `for release in "$RELEASES_ROOT"/release.*; do`)
-	lease := index(t, pruning, `"$release/.lease"`)
-	exclusive := indexFrom(t, pruning, "flock -n -x", lease)
-	removal := indexFrom(t, pruning, `rm -rf -- "$release"`, exclusive)
-	assertLess(t, lease, exclusive, "lease before flock")
-	assertLess(t, exclusive, removal, "flock before removal")
-	assertContains(t, pruning[exclusive:removal], "active process")
-}
-
-func TestInstallerInstallsNoPythonRuntime(t *testing.T) {
-	script := readRepo(t, "install.sh")
-	packages := splitBefore(splitAfter(t, script, "apt-get install -y"), "\n")
-	assertContains(t, packages, " age")
-	assertNotContains(t, packages, " minisign")
-	assertNotContains(t, packages, "python3")
-	assertNotContains(t, script, "pip install")
-	assertNotContains(t, script, "requirements.txt")
 }
 
 func TestConfigArchiveIsEncryptedBeforeLeavingRuntimeTmpfs(t *testing.T) {

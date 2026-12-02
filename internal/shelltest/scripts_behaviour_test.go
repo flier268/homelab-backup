@@ -475,63 +475,6 @@ func TestConfigBackupPinsHelperRuntimeBeforeLockPathSubshell(t *testing.T) {
 	}
 }
 
-// helperFunction extracts helper_tag_from_metadata() from a script, as the
-// Python test did.
-func helperFunction(t *testing.T, script string) string {
-	t.Helper()
-	body := splitAfter(t, script, "helper_tag_from_metadata() {")
-	return "helper_tag_from_metadata() {" + splitBefore(body, "\n}\n") + "\n}\n"
-}
-
-func TestHelperMetadataParserReadsEveryWrittenFormat(t *testing.T) {
-	const tag = "homelab/volume-rsync:release.AbC123"
-	samples := []struct {
-		raw  string
-		want string // "" means the parser must fail
-	}{
-		{`{"tag":"` + tag + `","image_id":"sha256:` + strings.Repeat("a", 64) + "\"}\n", tag},
-		{`{"tag": "` + tag + `", "image_id": "sha256:` + strings.Repeat("b", 64) + "\"}\n", tag},
-		{`{"image_id": "sha256:` + strings.Repeat("c", 64) + `", "tag": "` + tag + `"}`, tag},
-		{tag + "\n", tag},
-		{"{\"tag\": 1}\n", ""},
-		{"{\"image_id\": \"x\"}\n", ""},
-	}
-	for _, name := range []string{"install.sh", "uninstall.sh"} {
-		function := helperFunction(t, readRepo(t, name))
-		for _, sample := range samples {
-			metadata := filepath.Join(t.TempDir(), "volume-helper-image")
-			writeFile(t, metadata, sample.raw)
-			cmd := exec.Command("bash", "-c", function+`helper_tag_from_metadata "$1"`, "bash", metadata)
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			err := cmd.Run()
-			if sample.want == "" {
-				if err == nil {
-					t.Errorf("%s accepted %q", name, sample.raw)
-				}
-				continue
-			}
-			if err != nil {
-				t.Errorf("%s rejected %q: %v %s", name, sample.raw, err, stderr.String())
-				continue
-			}
-			if stdout.String() != sample.want+"\n" {
-				t.Errorf("%s parsed %q as %q", name, sample.raw, stdout.String())
-			}
-		}
-	}
-}
-
-func TestUninstallerHelpDoesNotRequireRoot(t *testing.T) {
-	cmd := exec.Command("bash", filepath.Join(repoRoot, "uninstall.sh"), "--help")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("uninstall.sh --help: %v %s", err, stderr.String())
-	}
-	assertContains(t, stdout.String(), "sudo ./uninstall.sh [--purge]")
-}
-
 // writeZip writes members (in sorted order) into a new ZIP file.
 func writeZip(t *testing.T, path string, members map[string]string) {
 	t.Helper()

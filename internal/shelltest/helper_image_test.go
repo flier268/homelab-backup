@@ -106,11 +106,6 @@ func TestBindProbeNoLongerExistsAnywhere(t *testing.T) {
 	}
 }
 
-func TestInstallerBundlesHelperDockerfileInRelease(t *testing.T) {
-	assertContains(t, readRepo(t, "install.sh"),
-		`install -m 0644 Dockerfile.volume-rsync "$RELEASE_NEXT/Dockerfile.volume-rsync"`)
-}
-
 func TestBaseImageIsPinnedByTagAndDigest(t *testing.T) {
 	base := regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}(\s+AS\s+\S+)?$`)
 	var bases []string

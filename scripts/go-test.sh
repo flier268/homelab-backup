@@ -4,6 +4,8 @@
 #   scripts/go-test.sh                 gofmt check, go vet ./... and go test ./...
 #   scripts/go-test.sh ARGS...         go test ARGS...   (e.g. -run TestRun -v ./internal/runner)
 #   scripts/go-test.sh build [DIR]     static linux/amd64 and linux/arm64 binaries in dist/ (or DIR)
+#                                      embedding ./GUIDE.html when it exists (pnpm run build in docs/
+#                                      writes it); HOMELAB_REQUIRE_GUIDE=1 makes a missing guide an error
 #   scripts/go-test.sh fmt             gofmt -w the Go sources in place
 #   scripts/go-test.sh deps            go get -u ./... && go mod tidy; updates go.mod and go.sum
 #
@@ -74,8 +76,8 @@ case "$mode" in
 test)
     go version
     if [ "$#" -eq 0 ]; then
-        echo "+ gofmt -l cmd internal"
-        unformatted="$(gofmt -l cmd internal)"
+        echo "+ gofmt -l *.go cmd internal"
+        unformatted="$(gofmt -l *.go cmd internal)"
         if [ -n "$unformatted" ]; then
             echo "gofmt needed:" >&2
             echo "$unformatted" >&2
@@ -93,16 +95,27 @@ test)
 build)
     # stdout carries the tar of the binaries; everything else goes to stderr.
     out="$(mktemp -d)"
+    # GUIDE.html is embedded only with -tags embedguide (assets.go).
+    tags=
+    if [ -f GUIDE.html ]; then
+        tags=embedguide
+        echo "embedding GUIDE.html ($(wc -c <GUIDE.html) bytes)" >&2
+    elif [ "${HOMELAB_REQUIRE_GUIDE:-}" = 1 ]; then
+        echo "ERROR: HOMELAB_REQUIRE_GUIDE=1 but GUIDE.html is missing; run pnpm run build in docs/ first" >&2
+        exit 1
+    else
+        echo "NOTE: GUIDE.html not found; building without the guide (backupctl docs will be unavailable)" >&2
+    fi
     for arch in amd64 arm64; do
-        echo "+ GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -o backupctl-linux-$arch ./cmd/backupctl" >&2
+        echo "+ GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -tags=$tags -o backupctl-linux-$arch ./cmd/backupctl" >&2
         GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
-            go build -ldflags="-s -w" -o "$out/backupctl-linux-$arch" ./cmd/backupctl >&2
+            go build -tags="$tags" -ldflags="-s -w" -o "$out/backupctl-linux-$arch" ./cmd/backupctl >&2
     done
     tar -c -C "$out" -f - backupctl-linux-amd64 backupctl-linux-arm64
     ;;
 fmt)
     # stdout carries a tar of the reformatted files.
-    changed="$(gofmt -l cmd internal)"
+    changed="$(gofmt -l *.go cmd internal)"
     for file in $changed; do
         echo "gofmt: $file" >&2
         gofmt -w "$file"
@@ -130,6 +143,7 @@ esac
 
 run_container() {
     docker run --rm -i \
+        --env "HOMELAB_REQUIRE_GUIDE=${HOMELAB_REQUIRE_GUIDE:-}" \
         --mount "type=volume,source=${CACHE_VOLUME},target=/cache" \
         "$image_tag" sh -c "$container_script" sh "$@"
 }

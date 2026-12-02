@@ -1,5 +1,5 @@
 // Package shelltest holds the tests of the parts of the repository that are
-// not Go code: the shell scripts (install.sh, uninstall.sh,
+// not Go code: the shell scripts (the install.sh shim,
 // backup-configs.sh, restore-configs.sh, config-ops-runtime.sh and
 // scripts/*.sh), the systemd units, the helper Dockerfile, the CI workflow,
 // .gitignore/.gitattributes and the documentation app's repository

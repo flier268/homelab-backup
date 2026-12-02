@@ -12,11 +12,17 @@ import (
 )
 
 func main() {
-	// Before the SIGINT handler: Ctrl-C while waiting for the release lease
-	// simply ends the process, as it did with the Python launcher.
-	if err := launcher.Prepare(); err != nil {
-		fmt.Fprintf(stdio.Err, "ERROR: %v\n", err)
-		os.Exit(1)
+	// install and uninstall manage the releases themselves: a shared lease
+	// on the release this binary runs from would make uninstall refuse
+	// every time and keep install from replacing a broken release.
+	if !cli.ManagesReleases(os.Args[1:]) {
+		// Before the SIGINT handler: Ctrl-C while waiting for the release
+		// lease simply ends the process, as it did with the Python
+		// launcher.
+		if err := launcher.Prepare(); err != nil {
+			fmt.Fprintf(stdio.Err, "ERROR: %v\n", err)
+			os.Exit(1)
+		}
 	}
 	cli.HandleInterrupt()
 	os.Exit(cli.Main(os.Args[1:]))

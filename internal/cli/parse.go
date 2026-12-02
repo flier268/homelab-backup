@@ -140,6 +140,22 @@ var parserCommands = []command{
 			"Only names and types are read, never file contents. Symlinks are listed but not followed; sockets, FIFOs and devices are left out.",
 		positionals: []positional{{name: "path", nargs: "?", help: "directory to list (default: .)"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
+	{name: "install",
+		help: "install this binary as the active release, with its systemd units and helper image (run as root)",
+		description: "Install the running backupctl binary as a new release under /usr/local/lib/homelab-backup, " +
+			"with the systemd units, the helper Dockerfile and image and, when this build embeds it, GUIDE.html. " +
+			"Installs the required APT packages first, creates /etc/homelab-backup with a new Restic password and an " +
+			"example config.yaml when they are missing, and switches the release only after everything is ready. " +
+			"Timers are not enabled."},
+	{name: "uninstall",
+		help: "remove the systemd units, launcher, releases and helper images (run as root)",
+		description: "Stop and disable the timers and services, then remove the systemd units, /usr/local/sbin/backupctl, " +
+			"every installed release and its helper image. Refuses while a backupctl process uses a release. " +
+			"/etc/homelab-backup, /var/lib/homelab-backup and /var/cache/homelab-backup are preserved unless --purge is given; " +
+			"Restic repositories, data below /srv and system packages are never removed.",
+		options: []option{
+			{name: "purge", help: "also remove /etc/homelab-backup, /var/lib/homelab-backup and /var/cache/homelab-backup"},
+		}},
 }
 
 func findCommand(name string) *command {
