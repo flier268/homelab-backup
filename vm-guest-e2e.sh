@@ -384,6 +384,20 @@ install_release() {
   return "$rc"
 }
 
+# verify_no_python_installed [KEEP]: no venv, app or *.py in any release,
+# except KEEP (an older Python release an upgrade retains as previous).
+verify_no_python_installed() {
+  local keep=${1:-} where="under $LIB_ROOT" skip=()
+  if [[ -n "$keep" ]]; then
+    where+=" outside the retained $keep"
+    skip=(-not -path "$keep" -not -path "$keep/*")
+  fi
+  expect "no Python from this project is installed (no venv, app or *.py $where)" test -z \
+    "$(find "$LIB_ROOT" -path "$LIB_ROOT/releases/*" "${skip[@]}" \
+      \( -name venv -o -name app -o -name '*.py' \) -print -quit)"
+}
+
+# verify_installed_layout [KEEP]: see verify_no_python_installed.
 verify_installed_layout() {
   local launcher release
   launcher="$(readlink -- "$GO")"
@@ -402,8 +416,7 @@ verify_installed_layout() {
   expect "the release holds only the binary, lease, helper metadata, Dockerfile and guide" test \
     "$(cd "$release" && find . -mindepth 1 | sort | tr '\n' ' ')" = \
     "$(tr ' ' '\n' <<<"$expected" | sort | tr '\n' ' ')"
-  expect "no Python from this project is installed (no venv, app or *.py under $LIB_ROOT)" test -z \
-    "$(find "$LIB_ROOT" -path "$LIB_ROOT/releases/*" \( -name venv -o -name app -o -name '*.py' \) -print -quit)"
+  verify_no_python_installed "${1:-}"
   expect "every unit runs /usr/local/sbin/backupctl" bash -c \
     "! grep -h '^ExecStart=' /etc/systemd/system/homelab-backup*.service | grep -v '^ExecStart=/usr/local/sbin/backupctl '"
 }
@@ -1828,7 +1841,7 @@ phase_upgrade() {
   rc=$?
   expect "install.sh over the Python release succeeds (exit $rc)" test "$rc" -eq 0
   ((rc == 0)) || return
-  verify_installed_layout
+  verify_installed_layout "$py_release"
   go1="$(readlink -f -- "$LIB_ROOT/current")"
   expect "previous points to the Python release" test "$(readlink -f -- "$LIB_ROOT/previous")" = "$py_release"
   expect "the Python release is retained while its backupctl runs" test -d "$py_release/venv"
@@ -1866,6 +1879,7 @@ phase_upgrade() {
   expect "the Python release (and its venv) was removed" test ! -e "$py_release"
   expect "the Python release's helper image $py_tag was removed" bash -c \
     "! docker image inspect '$py_tag' >/dev/null 2>&1"
+  verify_no_python_installed
   expect "only the current and previous releases remain" test \
     "$(find "$LIB_ROOT/releases" -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" = \
     "$(printf '%s\n' "$go1" "$go2" | sort | tr '\n' ' ')"
