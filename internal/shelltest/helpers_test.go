@@ -254,7 +254,7 @@ func requireCommand(t *testing.T, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		if _, err := exec.LookPath(name); err != nil {
-			t.Skipf("requires %s (Python: skipUnless shutil.which(%q))", name, name)
+			t.Skipf("requires %s on PATH", name)
 		}
 	}
 }
@@ -262,7 +262,7 @@ func requireCommand(t *testing.T, names ...string) {
 func requireRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() != 0 {
-		t.Skip("requires root (Python: skipUnless geteuid() == 0)")
+		t.Skip("requires root")
 	}
 }
 

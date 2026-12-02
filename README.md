@@ -106,8 +106,7 @@ GitHub Actions 會在 CI 全數通過時建置兩種架構的 binary、以
 `scripts/build-release-archive.sh` 組出 archive，自動建立 Release、產生 release
 notes，並附上 archive 與 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
 
-升版時修改 `internal/version/version.go` 的 `Version`（Python 實作移除前，
-`homelab_backup/__init__.py` 的 `VERSION` 也要同步，測試會檢查）。提交並確認 CI
+升版時修改 `internal/version/version.go` 的 `Version`。提交並確認 CI
 通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；Release workflow 會拒絕 tag 與
 `Version` 或 binary `--version` 不一致的發布。
 

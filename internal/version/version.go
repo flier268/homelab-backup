@@ -4,9 +4,7 @@
 //
 // This constant is the single source of truth for the version. The release
 // workflow refuses a vX.Y.Z tag that differs from it, and the built
-// binary's --version output is checked against the tag. While the Python
-// implementation still exists, tests/test_cli.py checks that
-// homelab_backup.VERSION follows this constant.
+// binary's --version output is checked against the tag.
 //
 // Allowed internal imports: none.
 package version

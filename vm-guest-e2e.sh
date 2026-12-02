@@ -3,21 +3,19 @@
 # Compose services, a local restic repository, real Btrfs, systemd and root.
 # Runs as root inside the vm-test.sh guest.
 #
-#   sudo [HOMELAB_E2E_MODE=compare|go] ./vm-guest-e2e.sh [PHASE...]
+#   sudo ./vm-guest-e2e.sh [PHASE...]
 #
 # install.sh installs the Go binary as /usr/local/sbin/backupctl, the
-# implementation under test ("go"). The other implementation ("py") is
-#   compare  (default while homelab_backup/ exists) the Python code of this
-#            checkout, run from a test venv by /usr/local/sbin/backupctl-py
-#            with the same release environment and lease;
-#   go       the installed Go binary again, so every phase still runs (and
-#            its absolute assertions still hold) without any Python code.
+# implementation under test ("go"). The checks were written to compare two
+# implementations; the second one ("py", the Python implementation before
+# it was removed) is now the installed Go binary again, so every phase still
+# runs and its absolute assertions still hold.
 # HOMELAB_E2E_RELEASE_ARCHIVE names a release archive
 # (scripts/build-release-archive.sh) to install instead of this tree.
 #
 # Phases (default: all but upgrade, in this order):
 #   setup        install the release with install.sh (with a python3 tripwire
-#                on PATH), set up the "py" implementation, build the fixture,
+#                on PATH), build the fixture,
 #                start the Compose services
 #   readonly     check 1 on the current state
 #   backup       checks 2, 3 and 8 (and check 1 after each backup)
@@ -66,15 +64,8 @@ RESTORES=/var/lib/homelab-backup/restores
 LOCK=/run/homelab-backup/backupctl.lock
 STACKS=/srv/stacks
 DATA=/srv/data
-MODE="${HOMELAB_E2E_MODE:-compare}"
-[[ "$MODE" == compare || "$MODE" == go ]] || { printf 'ERROR: HOMELAB_E2E_MODE must be compare or go\n' >&2; exit 2; }
 GO=/usr/local/sbin/backupctl
-if [[ "$MODE" == compare ]]; then
-  PY=/usr/local/sbin/backupctl-py
-else
-  PY=$GO
-fi
-PY_VENV=/opt/homelab-backup-e2e-venv
+PY=$GO
 LIB_ROOT=/usr/local/lib/homelab-backup
 RELEASE_ARCHIVE="${HOMELAB_E2E_RELEASE_ARCHIVE:-}"
 OLD_TREE="${HOMELAB_E2E_OLD_TREE:-}"
@@ -516,39 +507,11 @@ verify_installed_layout() {
     "! grep -h '^ExecStart=' /etc/systemd/system/homelab-backup*.service | grep -v '^ExecStart=/usr/local/sbin/backupctl '"
 }
 
-install_python_compare() {
-  # The Python implementation of this checkout, from a test venv, with the
-  # release environment the Python launcher used to set (including the
-  # shared lease), so it uses the release's helper image like Go does.
-  [[ -d "$ROOT_DIR/homelab_backup" ]] || die "compare mode needs homelab_backup/ in $ROOT_DIR; use HOMELAB_E2E_MODE=go"
-  if [[ ! -x "$PY_VENV/bin/python" ]]; then
-    python3 -m venv "$PY_VENV" || die 'cannot create the Python test venv'
-    "$PY_VENV/bin/python" -m pip install -q --disable-pip-version-check \
-      --require-hashes -r "$ROOT_DIR/requirements.txt" || die 'cannot install the locked Python dependencies'
-  fi
-  install -o root -g root -m 0755 /dev/stdin "$PY" <<EOF
-#!/bin/bash
-set -euo pipefail
-release="\$(readlink -f -- $LIB_ROOT/current)"
-exec {lease_fd}<"\$release/.lease"
-flock -s "\$lease_fd"
-metadata="\$(<"\$release/volume-helper-image")"
-[[ "\$metadata" =~ \"tag\":\"([^\"]+)\" ]]
-export HOMELAB_BACKUP_RELEASE_ROOT="\$release"
-export HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE="\${BASH_REMATCH[1]}"
-export HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_DOCKERFILE="\$release/Dockerfile.volume-rsync"
-exec $PY_VENV/bin/python $ROOT_DIR/backupctl "\$@"
-EOF
-}
-
 install_implementations() {
   prepare_source_tree
   install_release "install.sh on a clean host" || die 'install.sh failed'
   verify_installed_layout
-  if [[ "$MODE" == compare ]]; then
-    install_python_compare
-  fi
-  printf 'mode=%s\npy: %s (%s)\ngo: %s (%s)\n' "$MODE" "$PY" "$("$PY" --version)" "$GO" "$("$GO" --version)"
+  printf 'py: %s (%s)\ngo: %s (%s)\n' "$PY" "$("$PY" --version)" "$GO" "$("$GO" --version)"
 }
 
 build_fixture() {
@@ -841,7 +804,7 @@ EOF
 }
 
 phase_setup() {
-  section setup "install the release, set up the py implementation, build the fixture"
+  section setup "install the release, build the fixture"
   prepare_host
   remove_fixture
   install_implementations
@@ -1939,9 +1902,7 @@ phase_upgrade() {
   # From here on only the Go release and its scripts run (the Python holder
   # above started its interpreter before this mark).
   local sentinel_mark
-  if [[ "$MODE" == go ]]; then
-    python_sentinel_on
-  fi
+  python_sentinel_on
   sentinel_mark="$(python_sentinel_mark)"
   prepare_source_tree
   install_release "install.sh over the Python release"
@@ -1995,9 +1956,7 @@ phase_upgrade() {
   for timer in "${TIMERS[@]}"; do
     systemctl disable --now "$timer" >/dev/null 2>&1
   done
-  if [[ "$MODE" == go ]]; then
-    python_sentinel_check "upgrade from the Python release and everything after it" "$sentinel_mark"
-  fi
+  python_sentinel_check "upgrade from the Python release and everything after it" "$sentinel_mark"
 }
 
 # --------------------------------------------------------- Go unit tests
@@ -2011,7 +1970,7 @@ phase_gounit() {
     curl -fsSL "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" | tar -xz -C "$goroot" ||
       { bad "could not download Go $GO_VERSION"; return; }
   fi
-  # Whole tree: some tests read homelab_backup/, parity/ and other repo files.
+  # Whole tree: some tests read parity/, docs/ and other repo files.
   rm -rf -- "$root_tree" "$user_tree"
   mkdir -p "$root_tree" "$user_tree"
   local tree
@@ -2094,20 +2053,16 @@ ALL_PHASES=(setup readonly backup crossrestore rebuild lock sched maint interrup
 phases=("$@")
 ((${#phases[@]})) || phases=("${ALL_PHASES[@]}")
 [[ " ${phases[*]} " == *" setup "* || " ${phases[*]} " == *" upgrade "* ]] && rm -f -- "$E2E/results.txt"
-note "mode=$MODE (py=$PY, go=$GO)"
+note "py=$PY, go=$GO"
 for phase in "${phases[@]}"; do
   declare -F "phase_$phase" >/dev/null || die "unknown phase: $phase"
 done
-if [[ "$MODE" == go ]]; then
-  python_sentinel_on
-else
-  note "the Python sentinel runs only in go mode (compare mode runs the Python implementation on purpose)"
-fi
+python_sentinel_on
 for phase in "${phases[@]}"; do
   mark="$(python_sentinel_mark)"
   "phase_$phase"
   # upgrade checks its own window (the old Python release runs before it).
-  if [[ "$MODE" == go && "$phase" != upgrade ]]; then
+  if [[ "$phase" != upgrade ]]; then
     CHECK=$phase python_sentinel_check "phase $phase" "$mark"
   fi
 done

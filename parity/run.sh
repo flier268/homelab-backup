@@ -10,8 +10,9 @@
 #                                             re-record CLI goldens from a binary
 #   parity/run.sh list                        list scenarios
 #   parity/run.sh shell                       interactive container shell
-# Only while the Python implementation is in the tree (homelab_backup/,
-# backupctl, requirements.txt):
+# Only with the Python implementation in the tree (homelab_backup/,
+# backupctl, requirements.txt; removed after the Go port, so these exit 2
+# with an explanation; parity/README.md, "Frozen reference data"):
 #   parity/run.sh record [NAME...]            record CLI goldens from Python
 #   parity/run.sh verify [NAME...]            verify Python against goldens
 #   parity/run.sh fixtures                    regenerate golden fixtures
