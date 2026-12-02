@@ -1,20 +1,261 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
 
+	"github.com/flier268/homelab-backup/internal/backup"
+	"github.com/flier268/homelab-backup/internal/config"
+	"github.com/flier268/homelab-backup/internal/configops"
+	"github.com/flier268/homelab-backup/internal/docs"
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/lock"
+	"github.com/flier268/homelab-backup/internal/maintenance"
+	"github.com/flier268/homelab-backup/internal/restore"
+	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/stdio"
-	"github.com/flier268/homelab-backup/internal/version"
+	"github.com/flier268/homelab-backup/internal/types"
+	"github.com/flier268/homelab-backup/internal/upgrade"
 )
 
-// Main runs backupctl with args (without the program name) and returns the
-// process exit status.
-func Main(args []string) int {
-	if len(args) == 1 && args[0] == "--version" {
-		// argparse's version action prints to stdout and exits 0.
-		fmt.Fprintf(stdio.Out, "backupctl %s\n", version.Version)
+// Seams replaced by tests, one per Python mock.patch target in test_cli.py.
+var (
+	geteuid  = os.Geteuid
+	cfg      = config.Cfg
+	lockFile = config.LockFile
+	acquire  = lock.Acquire
+	cmdDocs  = docs.CmdDocs
+	cmdUpg   = upgrade.CmdUpgrade
+	// notifyFailure and status bypass the global lock.
+	cmdNotifyFailure = maintenance.CmdNotifyFailure
+	cmdStatus        = maintenance.CmdStatus
+	configOpsMain    = configops.Main
+)
+
+// commandFunc runs one locked subcommand with the config loaded under the
+// global lock.
+type commandFunc func(types.GlobalConfig, *args) error
+
+// commands is cli.COMMANDS: the subcommands that run inside the lock loop.
+var commands = map[string]commandFunc{
+	"list": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdList(c) },
+	"validate": func(c types.GlobalConfig, _ *args) error {
+		return backup.CmdValidate(c)
+	},
+	"init": func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
+	"backup": func(c types.GlobalConfig, a *args) error {
+		return backup.CmdBackup(c, backup.BackupArgs{Services: a.list("services"), AllowLowSpace: a.flag("allow-low-space")})
+	},
+	"run-due": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdRunDue(c) },
+	"snapshots": func(c types.GlobalConfig, a *args) error {
+		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service")})
+	},
+	"delete-snapshot": func(c types.GlobalConfig, a *args) error {
+		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
+			Service: a.one("service"), Snapshot: a.one("snapshot"), Prune: a.flag("prune"), Yes: a.flag("yes"),
+		})
+	},
+	"restore": func(c types.GlobalConfig, a *args) error {
+		return restore.CmdRestore(c, restore.RestoreArgs{
+			Services: a.list("services"), All: a.flag("all"), Yes: a.flag("yes"),
+			Apply: a.flag("apply"), Start: a.flag("start"),
+			RestoreManifest: a.flag("restore-manifest"), KeepManifest: a.flag("keep-manifest"),
+			AllowLowSpace: a.flag("allow-low-space"), Snapshot: a.value("snapshot", "latest"),
+		})
+	},
+	"cleanup-restores": func(c types.GlobalConfig, a *args) error {
+		return restore.CmdCleanupRestores(c, restore.CleanupRestoresArgs{
+			Targets: a.list("targets"), All: a.flag("all"), Yes: a.flag("yes"),
+		})
+	},
+	"apply": func(c types.GlobalConfig, a *args) error {
+		return restore.CmdApply(c, restore.ApplyArgs{
+			Service: a.one("service"), RestoreDir: a.one("restore_dir"), Start: a.flag("start"), Yes: a.flag("yes"),
+		})
+	},
+	"maintenance": func(c types.GlobalConfig, a *args) error {
+		return maintenance.CmdMaintenance(c, maintenance.MaintenanceArgs{NoWait: a.flag("no-wait"), DryRun: a.flag("dry-run")})
+	},
+	"check": func(c types.GlobalConfig, a *args) error {
+		return maintenance.CmdCheck(c, maintenance.CheckArgs{NoWait: a.flag("no-wait")})
+	},
+	"unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
+}
+
+// HandleInterrupt makes SIGINT behave like Python's KeyboardInterrupt
+// reaching cli.main: print "ERROR: interrupted by user" and exit 130.
+// Unlike Python, deferred cleanups in the running command do not run (see
+// docs/go-port/NOTES.md); the kernel still releases the global flock.
+func HandleInterrupt() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt)
+	go func() {
+		<-ch
+		fmt.Fprintln(stdio.Err, "\nERROR: interrupted by user")
+		os.Exit(130)
+	}()
+}
+
+// Main ports cli.main: run backupctl with args (without the program name)
+// and return the process exit status.
+func Main(argv []string) int {
+	if len(argv) > 0 && argv[0] == "config-ops" {
+		// Hidden: "python -m homelab_backup.config_ops" for the shell
+		// scripts. Runs without the root check or the global lock.
+		return exitStatus(configOpsMain(argv[1:]), false)
+	}
+	a, err := parse(argv)
+	if err != nil {
+		return exitStatus(err, false)
+	}
+	return exitStatus(dispatch(a), true)
+}
+
+func dispatch(a *args) error {
+	if a.cmd == "docs" {
+		return cmdDocs()
+	}
+	if geteuid() != 0 {
+		fmt.Fprintln(stdio.Err, "ERROR: backupctl must run as root")
+		return errs.Exit(1)
+	}
+	switch a.cmd {
+	case "upgrade":
+		// Needs neither the config nor the backup lock; install.sh
+		// coordinates with running releases itself.
+		return cmdUpg()
+	case "notify-failure":
+		// Log first so the journal shows the failure even when the config
+		// cannot be loaded. Must not wait behind the global lock.
+		unit := a.one("unit")
+		maintenance.PrintUnitFailureAlert(unit)
+		c, err := cfg()
+		if err != nil {
+			return err
+		}
+		return cmdNotifyFailure(c, maintenance.NotifyFailureArgs{Unit: unit, AlertPrinted: true})
+	case "status":
+		// Reads only state files; must still alert while a backup or check
+		// holds (or is stuck holding) the global lock.
+		c, err := cfg()
+		if err != nil {
+			return err
+		}
+		return cmdStatus(c, maintenance.StatusArgs{MaxAge: a.value("max-age", ""), Notify: a.flag("notify")})
+	}
+	command := commands[a.cmd]
+	opts := lock.Options{NonBlocking: nonblockingRequested(a), Retries: lockRetries(a)}
+	for {
+		selected, err := lockFile()
+		if err != nil {
+			return err
+		}
+		done, err := func() (bool, error) {
+			l, err := acquire(selected, opts)
+			if errors.Is(err, lock.ErrBusy) {
+				return true, reportUnavailableLock(a.cmd)
+			}
+			if err != nil {
+				return true, err
+			}
+			defer l.Release()
+			c, err := cfg()
+			if err != nil {
+				return true, err
+			}
+			current, _ := c["lock_file"].(string)
+			if absPath(current) != absPath(selected) {
+				return false, nil
+			}
+			return true, command(c, a)
+		}()
+		if done {
+			return err
+		}
+	}
+}
+
+func absPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return filepath.Clean(p)
+}
+
+// nonblockingRequested ports _nonblocking_requested.
+func nonblockingRequested(a *args) bool {
+	switch a.cmd {
+	case "run-due", "unlock":
+		return true
+	case "maintenance", "check":
+		return a.flag("no-wait")
+	}
+	return false
+}
+
+// lockRetries ports _lock_retries: a timer-driven run-due that collides with
+// a just-finishing run would otherwise skip a whole interval.
+func lockRetries(a *args) int {
+	if a.cmd == "run-due" {
+		return lock.RunDueLockRetries
+	}
+	return 0
+}
+
+// reportUnavailableLock ports _report_unavailable_lock.
+func reportUnavailableLock(cmd string) error {
+	switch cmd {
+	case "run-due":
+		fmt.Fprintln(stdio.Out, "SKIP: another backup or maintenance process is still running")
+	case "maintenance", "check":
+		fmt.Fprintln(stdio.Out, "SKIP: backup or maintenance is still running")
+	default:
+		fmt.Fprintln(stdio.Err, "ERROR: another backupctl process is running")
+		return errs.Exit(1)
+	}
+	return nil
+}
+
+// exitStatus is the exception handling at the bottom of cli.main. full is
+// false for parse errors and config-ops, which Python handles outside that
+// try block (argparse exits directly; config_ops has no handler).
+func exitStatus(err error, full bool) int {
+	if err == nil {
 		return 0
 	}
-	fmt.Fprintln(stdio.Err, "ERROR: this command is not implemented in the Go port yet; use the Python backupctl")
+	var exit *errs.ExitError
+	if errors.As(err, &exit) && errs.Is(err, errs.SystemExit) {
+		if exit.Message != "" {
+			fmt.Fprintln(stdio.Err, exit.Message)
+		}
+		return exit.Code
+	}
+	if full && (errs.Is(err, docs.DocsError) || errs.Is(err, upgrade.UpgradeError)) {
+		fmt.Fprintf(stdio.Err, "ERROR: %s\n", err)
+		return 1
+	}
+	if ce, ok := runner.AsCommandError(err); ok && full {
+		if !ce.Reported {
+			runner.PrintCommandFailure(ce, "")
+		}
+		if ce.ReturnCode != 0 {
+			return ce.ReturnCode
+		}
+		return 1
+	}
+	if errs.Is(err, errs.KeyboardInterrupt) {
+		fmt.Fprintln(stdio.Err, "\nERROR: interrupted by user")
+		return 130
+	}
+	fmt.Fprintf(stdio.Err, "ERROR: %s\n", errs.FormatRemediable(errs.KindOf(err).Name(), err))
+	if full {
+		fmt.Fprintln(stdio.Err, "Run with BACKUPCTL_DEBUG=1 to display a Python traceback.")
+	}
+	if os.Getenv("BACKUPCTL_DEBUG") == "1" {
+		fmt.Fprintf(stdio.Err, "%+v\n", err)
+	}
 	return 1
 }

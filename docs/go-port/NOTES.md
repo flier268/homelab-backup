@@ -83,3 +83,19 @@ here instead.
   the credential before `chdir`; CPython does the reverse. An action whose
   `run_as` user cannot enter the service directory (or a parent) fails to
   start in Go, where Python ran it.
+
+## Deviations recorded during phase 5 (`internal/cli`)
+
+- **SIGINT exits at once.** Python turns SIGINT into `KeyboardInterrupt`,
+  which unwinds through every `finally` (restart stopped stacks, remove
+  Btrfs snapshots, delete partial stages) before `cli.main` exits 130. Go
+  prints the same `ERROR: interrupted by user` and exits 130 from a signal
+  goroutine, so those cleanups do not run; the kernel still drops the global
+  flock, and the next run's journal recovery handles leftover snapshots.
+  Propagating cancellation through every command is a larger change.
+- **Positional arguments split by options.** argparse assigns a `nargs='*'`
+  positional from one contiguous run of arguments, so
+  `restore a --yes b` is a usage error in Python. Go collects every
+  positional regardless of where options sit and accepts it.
+- **`BACKUPCTL_DEBUG=1`** prints the Go error chain instead of a Python
+  traceback; the exit status stays 1.

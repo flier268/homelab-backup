@@ -76,7 +76,7 @@ func (a *args) one(name string) string {
 	return ""
 }
 
-// commands is build_parser(): the subcommands in argparse order.
+// parserCommands is build_parser(): the subcommands in argparse order.
 var parserCommands = []command{
 	{name: "list"},
 	{name: "status", options: []option{
@@ -264,7 +264,7 @@ func parse(argv []string) (*args, error) {
 			break
 		}
 		switch {
-		case arg == "-h" || isPrefixOf(arg, "--help", 3) && isPrefixOf(arg, "--help", 0) && !isPrefixOf(arg, "--version", 0):
+		case arg == "-h" || isPrefixOf(arg, "--help", 3):
 			printMainHelp(stdio.Out)
 			return nil, errHelp
 		case isPrefixOf(arg, "--version", 3):

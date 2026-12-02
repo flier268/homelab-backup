@@ -9,5 +9,6 @@ import (
 )
 
 func main() {
+	cli.HandleInterrupt()
 	os.Exit(cli.Main(os.Args[1:]))
 }

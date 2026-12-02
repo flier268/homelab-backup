@@ -1,10 +1,10 @@
-// Package cli will replace homelab_backup/cli.py: argument parsing,
-// dispatch, the global-lock loop and the exception-to-exit-code mapping of
-// cli.main (see docs/go-port/CONVENTIONS.md, "Errors and exit codes").
-// cmd/backupctl calls Main.
+// Package cli replaces homelab_backup/cli.py: argument parsing, dispatch,
+// the global-lock loop and the exception-to-exit-code mapping of cli.main
+// (see docs/go-port/CONVENTIONS.md, "Errors and exit codes"). cmd/backupctl
+// calls HandleInterrupt and Main.
 //
-// Phase 0a only implements --version; every other invocation reports that
-// it is not implemented in the Go port yet.
+// The hidden "config-ops" subcommand forwards its arguments to
+// configops.Main, replacing "python -m homelab_backup.config_ops".
 //
-// Allowed internal imports: backup, config, docs, errs, maintenance, restore, runner, shlex, stdio, upgrade, version.
+// Allowed internal imports: backup, config, configops, docs, errs, lock, maintenance, restore, runner, stdio, types, upgrade, version.
 package cli
