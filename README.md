@@ -28,8 +28,9 @@ Docker Compose 服務的 Restic + OneDrive 備份工具。
 一致性模式、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
 
-編輯器會產生一段可在服務根目錄執行的 `python3` 清單命令。命令輸出版本化
-JSON Lines，不依賴 `ls` 的語系格式，並可安全表示空白、Unicode、tab 與換行；
+編輯器會顯示可在服務根目錄執行的 `backupctl inventory` 清單命令（可改帶目錄
+參數，不需要 root 或 Python）。命令輸出版本化 JSON Lines，不依賴 `ls` 的語系格式，
+並可安全表示空白、Unicode、tab 與換行；舊版 `python3` 命令產生的同格式輸出仍可匯入；
 將結果貼入或匯入編輯器後，即可把檔案標成備份、排除或不納入，再整理成多個
 source 群組。清單不含檔案內容，也不會由瀏覽器上傳。
 

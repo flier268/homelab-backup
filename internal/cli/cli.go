@@ -17,6 +17,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/restore"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/stdio"
+	"github.com/flier268/homelab-backup/internal/treelist"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/upgrade"
 )
@@ -29,6 +30,8 @@ var (
 	acquire  = lock.Acquire
 	cmdDocs  = docs.CmdDocs
 	cmdUpg   = upgrade.CmdUpgrade
+	// listTree prints the editor's directory listing to stdout.
+	listTree = func(root string) error { return treelist.Write(stdio.Out, root) }
 	// notifyFailure and status bypass the global lock.
 	cmdNotifyFailure = maintenance.CmdNotifyFailure
 	cmdStatus        = maintenance.CmdStatus
@@ -128,6 +131,19 @@ func undelivered(err error) error {
 func dispatch(a *args) error {
 	if a.cmd == "docs" {
 		return cmdDocs()
+	}
+	if a.cmd == "inventory" {
+		// Reads only names and lstat metadata, as the python3 snippet it
+		// replaces did for whoever ran it in the service directory: no root,
+		// no config and no global lock.
+		root := a.one("path")
+		if root == "" {
+			root = "."
+		}
+		if err := listTree(root); err != nil {
+			return errs.Die(fmt.Sprintf("inventory: %v", err))
+		}
+		return nil
 	}
 	if geteuid() != 0 {
 		fmt.Fprintln(stdio.Err, "ERROR: backupctl must run as root")

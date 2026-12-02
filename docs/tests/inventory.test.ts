@@ -17,16 +17,22 @@ const header = JSON.stringify({
 })
 
 describe('parseInventory', () => {
-  it('generator excludes its own output and unsupported special files', () => {
-    expect(INVENTORY_COMMAND).toContain('if relative in {OUTPUT, temporary_name}:')
-    expect(INVENTORY_COMMAND).toContain('elif stat.S_ISREG(mode):')
-    expect(INVENTORY_COMMAND).toMatch(/else:\n\s+continue/)
+  it('uses the backupctl subcommand, which needs no python3 or root', () => {
+    expect(INVENTORY_COMMAND).toBe('backupctl inventory')
   })
 
-  it('publishes output without following an existing destination symlink', () => {
-    expect(INVENTORY_COMMAND).not.toContain('> homelab-backup-inventory.jsonl')
-    expect(INVENTORY_COMMAND).toContain('tempfile.mkstemp(')
-    expect(INVENTORY_COMMAND).toContain('os.replace(temporary_path, OUTPUT)')
+  it('accepts output of the former python3 command and the Go subcommand alike', () => {
+    const source = [
+      '{"format": "homelab-backup-inventory", "version": 1, "root": "."}',
+      '{"path": "a", "type": "directory"}',
+      '{"path": "a/tab\\there", "type": "file"}',
+      '{"path": "link", "type": "symlink"}',
+    ].join('\n')
+    expect(parseInventory(source).map((entry) => entry.path)).toEqual([
+      'a',
+      'a/tab\there',
+      'link',
+    ])
   })
 
   it('parses versioned JSON Lines and preserves escaped special names', () => {

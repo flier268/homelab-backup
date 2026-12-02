@@ -36,8 +36,8 @@ rclone → OneDrive repository</div>
     <ul>
       <li>新增或匯入全域 <code>config.yaml</code> 與服務 <code>backup.yaml</code>。</li>
       <li>編輯排程、保留策略、來源、一致性模式與 backup／restore 五階段 actions。</li>
-      <li>匯入清單命令產生的 JSON Lines，將項目標成備份、排除或不納入，再整理成 source 群組。</li>
-      <li>清單只有相對路徑及類型，不讀取檔案內容，也不跟隨 symlink。</li>
+      <li>在服務根目錄執行 <code>backupctl inventory</code>（不需要 root 或 Python），將輸出貼入或匯入編輯器；舊版 <code>python3</code> 清單命令產生的同格式 JSON Lines 仍可匯入。將項目標成備份、排除或不納入，再整理成 source 群組。</li>
+      <li>清單只有相對路徑及類型，不讀取檔案內容，也不跟隨 symlink；檔名含非 UTF-8 位元組時命令會中止並指出該名稱。</li>
     </ul>
     <div class="box warn">
       瀏覽器無法檢查主機 ownership、filesystem、Compose 插值、Docker volume 或 executable。
