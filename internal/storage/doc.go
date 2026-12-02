@@ -1,9 +1,22 @@
-// Package storage will replace homelab_backup/storage.py.
+// Package storage replaces homelab_backup/storage.py.
 //
-// Path and volume sync, size estimates, Docker helpers. config is allowed
-// for the GlobalConfig type (Python: types.py).
+// Docker environment and helper-image checks, volume inspection, creation
+// and identity, container-writer detection, the path-source policy, rsync
+// filters, size estimates and the copies into the staging tree (SyncPaths,
+// SyncVolumes), plus ComposeIdentity, Hooks and RunningServices.
 //
-// Not ported yet; this file fixes the package boundary only.
+// Path sources are opened once through security.OpenDataPath*, checked
+// with security.ValidateSourceTree, copied by rsync through the pinned
+// descriptor (/proc/self/fd/N in argv, the descriptor in
+// runner.Options.PassFDs), re-verified afterwards and checked again for
+// nested mounts. Every descriptor is closed on every path.
 //
-// Allowed internal imports: config, errs, manifest, runner, security, shlex, stdio.
+// The inventory entries returned by SyncPaths and SyncVolumes carry the
+// JSON names and omission rules of _meta/inventory.json (see package
+// inventory), so staging can pass them to inventory.FromSnapshotData.
+//
+// Python arguments that default to None and mean "work it out" are
+// explicit here: callers pass the resolved volumes and the Compose model.
+//
+// Allowed internal imports: errs, manifest, runner, security, stdio, types.
 package storage
