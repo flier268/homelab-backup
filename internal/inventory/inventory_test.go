@@ -79,7 +79,7 @@ func TestFixtureInventory(t *testing.T) {
 		} {
 			model, err := parse()
 			if !c.Expected.OK {
-				if err == nil || !errs.Is(err, errs.ValueError) {
+				if err == nil || !errs.Is(err, errs.Invalid) {
 					t.Errorf("%s %s: accepted or wrong kind: %v", c.ID, name, err)
 					good = false
 				}
@@ -215,7 +215,7 @@ func TestAcceptRejectMatchesPydantic(t *testing.T) {
 	for _, payload := range reject {
 		if _, err := Parse([]byte(payload)); err == nil {
 			t.Errorf("accepted %s", payload)
-		} else if !errs.Is(err, errs.ValueError) {
+		} else if !errs.Is(err, errs.Invalid) {
 			t.Errorf("kind of %v", err)
 		}
 	}

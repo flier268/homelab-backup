@@ -170,7 +170,7 @@ func TestExternalModeDoesNotRunHooks(t *testing.T) {
 func TestAfterHookRunsWhenStagingFails(t *testing.T) {
 	root := t.TempDir()
 	calls := recordHooks(t, nil)
-	failure := errs.Runtime("sync failed")
+	failure := errs.Failedf("sync failed")
 	stubCopy(t, nil, failure)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
 	if !errors.Is(err, failure) || !slices.Equal(*calls, []string{"before", "after"}) {
@@ -180,8 +180,8 @@ func TestAfterHookRunsWhenStagingFails(t *testing.T) {
 
 func TestAfterHookFailureDoesNotHideStagingFailure(t *testing.T) {
 	root := t.TempDir()
-	recordHooks(t, map[string]error{"after": errs.Runtime("after failed")})
-	failure := errs.Runtime("sync failed")
+	recordHooks(t, map[string]error{"after": errs.Failedf("after failed")})
+	failure := errs.Failedf("sync failed")
 	stubCopy(t, nil, failure)
 	stderr := captureStderr(t)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
@@ -192,7 +192,7 @@ func TestAfterHookFailureDoesNotHideStagingFailure(t *testing.T) {
 
 func TestAfterHookFailureIsReturnedWhenCaptureSucceeded(t *testing.T) {
 	root := t.TempDir()
-	after := errs.Runtime("after failed")
+	after := errs.Failedf("after failed")
 	recordHooks(t, map[string]error{"after": after})
 	stubCopy(t, []storage.PathEntry{}, nil)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
@@ -203,7 +203,7 @@ func TestAfterHookFailureIsReturnedWhenCaptureSucceeded(t *testing.T) {
 
 func TestAfterHookRunsWhenBeforeHookFails(t *testing.T) {
 	root := t.TempDir()
-	before := errs.Runtime("before failed")
+	before := errs.Failedf("before failed")
 	calls := recordHooks(t, map[string]error{"before": before})
 	syncs := stubCopy(t, nil, nil)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
@@ -232,7 +232,7 @@ func TestRestartFailureIsNotSuppressed(t *testing.T) {
 
 func TestRestartFailureDoesNotHideStagingFailure(t *testing.T) {
 	root := t.TempDir()
-	failure := errs.Runtime("sync failed")
+	failure := errs.Failedf("sync failed")
 	stubCopy(t, nil, failure)
 	fake := fakeServices(t, "app")
 	fake.Handler = func(argv []string, _ runner.Options) (runner.Result, error) {
@@ -445,7 +445,7 @@ func TestSnapshotCleanupRunsWhenStagingFails(t *testing.T) {
 	root := t.TempDir()
 	tx := &fakeTransaction{overrides: map[string]string{}}
 	installTransaction(t, tx)
-	failure := errs.Runtime("sync failed")
+	failure := errs.Failedf("sync failed")
 	stubCopy(t, nil, failure)
 	captureStderr(t)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
@@ -456,7 +456,7 @@ func TestSnapshotCleanupRunsWhenStagingFails(t *testing.T) {
 
 func TestSnapshotCleanupRunsWhenCreateFails(t *testing.T) {
 	root := t.TempDir()
-	failure := errs.Runtime("writable snapshot")
+	failure := errs.Failedf("writable snapshot")
 	tx := &fakeTransaction{createErr: failure}
 	installTransaction(t, tx)
 	syncs := stubCopy(t, nil, nil)
@@ -473,7 +473,7 @@ func TestSnapshotPayloadFailureStartsNoTransaction(t *testing.T) {
 	tx := &fakeTransaction{}
 	installTransaction(t, tx)
 	stubCopy(t, nil, nil)
-	failure := errs.Runtime("nested subvolume")
+	failure := errs.Failedf("nested subvolume")
 	patch(t, &validatePathPayloads, func(types.GlobalConfig, types.ServiceManifest, bool) error { return failure })
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
 	if !errors.Is(err, failure) || len(*tx.events) != 0 {
@@ -484,9 +484,9 @@ func TestSnapshotPayloadFailureStartsNoTransaction(t *testing.T) {
 // A failing snapshot cleanup does not hide the capture error.
 func TestSnapshotCleanupFailurePreservesCaptureError(t *testing.T) {
 	root := t.TempDir()
-	tx := &fakeTransaction{overrides: map[string]string{}, cleanupErr: errs.Runtime("cleanup failed")}
+	tx := &fakeTransaction{overrides: map[string]string{}, cleanupErr: errs.Failedf("cleanup failed")}
 	installTransaction(t, tx)
-	failure := errs.Runtime("capture failed")
+	failure := errs.Failedf("capture failed")
 	stubCopy(t, nil, failure)
 	captureStderr(t)
 	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
@@ -524,7 +524,7 @@ func TestEachConsistencyModeDispatchesToExactlyOneHandler(t *testing.T) {
 
 func TestUnsupportedModeIsARuntimeError(t *testing.T) {
 	_, err := CaptureStage(StageContext{Mode: "bogus"})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 }
 
 // Files mode copies best-effort and never calls Docker.
@@ -593,7 +593,7 @@ func TestBackupSpaceRequiresReserveUnlessExplicitlyOverridden(t *testing.T) {
 	stderr := captureStderr(t)
 	m := types.ServiceManifest{"service": "demo"}
 	err := CheckBackupSpace(nil, m, t.TempDir(), 100, false)
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if n := strings.Count(stderr.String(), "WARNING: "); n != 1 {
 		t.Fatalf("%q", stderr)
 	}
@@ -619,5 +619,5 @@ func TestFreeBytesReadsTheStagingFilesystem(t *testing.T) {
 		t.Fatal(free, err)
 	}
 	_, err = freeBytes(filepath.Join(t.TempDir(), "missing"))
-	wantKind(t, err, errs.FileNotFoundError)
+	wantKind(t, err, errs.NotFound)
 }

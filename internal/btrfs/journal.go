@@ -83,7 +83,7 @@ func statePath(c types.GlobalConfig, service string) (string, error) {
 		return "", err
 	}
 	if !inside {
-		return "", errs.Value("Btrfs snapshot state escapes state_root: %s", path)
+		return "", errs.Invalidf("Btrfs snapshot state escapes state_root: %s", path)
 	}
 	return path, nil
 }
@@ -99,18 +99,18 @@ func loadState(c types.GlobalConfig, service string) (*journal, error) {
 	if err == nil {
 		err = security.ReadJSON([]byte(text), &data)
 	}
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil, nil
 	}
 	if err != nil {
-		if errs.Is(err, errs.OSError) || errs.Is(err, errs.ValueError) {
-			return nil, errs.Errorf(errs.RuntimeError, "cannot load Btrfs snapshot state %s: %w", path, err)
+		if errs.Is(err, errs.OS) || errs.Is(err, errs.Invalid) {
+			return nil, errs.Errorf(errs.Failed, "cannot load Btrfs snapshot state %s: %w", path, err)
 		}
 		return nil, err
 	}
 	state, ok := parseJournal(data, service)
 	if !ok {
-		return nil, errs.Runtime("invalid Btrfs snapshot state: %s", path)
+		return nil, errs.Failedf("invalid Btrfs snapshot state: %s", path)
 	}
 	return state, nil
 }
@@ -291,7 +291,7 @@ func clearState(c types.GlobalConfig, service string) error {
 // for a missing entry or a non-directory parent, an error for anything else.
 func lexists(path string) (bool, error) {
 	_, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) || errs.Is(err, errs.NotADirectoryError) {
+	if errors.Is(err, fs.ErrNotExist) || errs.Is(err, errs.NotDir) {
 		return false, nil
 	}
 	return err == nil, errs.FromOS(err)

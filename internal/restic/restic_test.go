@@ -61,13 +61,13 @@ func TestResticEnvironmentRequiresProtectedRegularCredentials(t *testing.T) {
 	if err := os.Chmod(password, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Env(c); !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), "group/world writable") {
+	if _, err := Env(c); !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), "group/world writable") {
 		t.Fatalf("writable: %v", err)
 	}
 
 	os.Remove(password)
 	os.Symlink(rclone, password)
-	if _, err := Env(c); !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), "regular file") {
+	if _, err := Env(c); !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), "regular file") {
 		t.Fatalf("symlink: %v", err)
 	}
 }

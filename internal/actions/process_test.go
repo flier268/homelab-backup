@@ -78,7 +78,7 @@ func TestTimeoutTerminatesTheProcessGroup(t *testing.T) {
 	start := time.Now()
 	err := runOneAction(scriptAction(t, script, 1), m, "backup", "before", nil)
 	var timeout *ActionTimeoutError
-	if !errs.Is(err, ActionTimeoutErrorKind) || err.Error() != "action 'act' timed out after 1 seconds" {
+	if !errs.Is(err, ActionTimedOut) || err.Error() != "action 'act' timed out after 1 seconds" {
 		t.Fatal(err)
 	}
 	if timeout, _ = err.(*ActionTimeoutError); timeout.Timeout != 1 {
@@ -101,7 +101,7 @@ func TestTimeoutKillsGroupThatIgnoresSIGTERM(t *testing.T) {
 	script := `trap '' TERM; sleep 60 >/dev/null 2>&1 & echo $! > grandchild.pid; while :; do sleep 0.1; done`
 	start := time.Now()
 	err := runOneAction(scriptAction(t, script, 1), m, "backup", "before", nil)
-	if !errs.Is(err, ActionTimeoutErrorKind) {
+	if !errs.Is(err, ActionTimedOut) {
 		t.Fatal(err)
 	}
 	if elapsed := time.Since(start); elapsed < 1300*time.Millisecond {
@@ -116,7 +116,7 @@ func TestGrandchildHoldingOutputRunsIntoTimeout(t *testing.T) {
 	captureOutput(t)
 	m := realManifest(t)
 	err := runOneAction(scriptAction(t, `sleep 60 & echo $! > grandchild.pid`, 1), m, "backup", "before", nil)
-	if !errs.Is(err, ActionTimeoutErrorKind) {
+	if !errs.Is(err, ActionTimedOut) {
 		t.Fatal(err)
 	}
 	waitGone(t, readPID(t, filepath.Join(text(m["_dir"]), "grandchild.pid")))
@@ -183,7 +183,7 @@ func TestStartFailureIsOSError(t *testing.T) {
 	captureOutput(t)
 	m := types.ServiceManifest{"service": "demo", "_dir": filepath.Join(t.TempDir(), "missing")}
 	err := runOneAction(scriptAction(t, "true", 5), m, "backup", "before", nil)
-	if !errs.Is(err, errs.FileNotFoundError) {
+	if !errs.Is(err, errs.NotFound) {
 		t.Fatal(err)
 	}
 }
@@ -199,7 +199,7 @@ func TestCredentialClearsSupplementaryGroups(t *testing.T) {
 	uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
 	fakeIdentity(t, &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{}})
 	err := runOneAction(scriptAction(t, "true", 5), realManifest(t), "backup", "before", nil)
-	if !errs.Is(err, errs.PermissionError) {
+	if !errs.Is(err, errs.Permission) {
 		t.Fatal(err)
 	}
 	fakeIdentity(t, &syscall.Credential{Uid: uid, Gid: gid, NoSetGroups: true})

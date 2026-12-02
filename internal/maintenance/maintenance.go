@@ -45,9 +45,9 @@ func warnf(format string, args ...any) { fmt.Fprintf(stdio.Err, format, args...)
 func debug() bool { return os.Getenv("BACKUPCTL_DEBUG") == "1" }
 
 // record adds err to the failure summary. It returns err when it must
-// propagate: it is not an errs.Exception, or BACKUPCTL_DEBUG is 1.
+// propagate: it is not an errs.Recoverable, or BACKUPCTL_DEBUG is 1.
 func record(f *runner.FailureSummary, operation string, err error, opts runner.RecordOptions) error {
-	if !errs.Is(err, errs.Exception) {
+	if !errs.Is(err, errs.Recoverable) {
 		return err
 	}
 	f.RecordException(operation, err, opts)
@@ -81,7 +81,7 @@ func manifestName(m types.ServiceManifest) string {
 // serviceName returns the validated service name of m.
 func serviceName(m types.ServiceManifest) (string, error) {
 	if !manifest.ValidServiceName(m["service"]) {
-		return "", errs.Value("invalid manifest service name: %s", errs.Quote(manifestName(m)))
+		return "", errs.Invalidf("invalid manifest service name: %s", errs.Quote(manifestName(m)))
 	}
 	return str(m["service"]), nil
 }
@@ -129,7 +129,7 @@ func CmdList(c types.GlobalConfig) error {
 			sched, _ := m["schedule"].(map[string]any)
 			cron, ok := sched["cron"]
 			if !ok {
-				return errs.Errorf(errs.KeyError, "schedule for service %s has no cron", service)
+				return errs.Errorf(errs.MissingKey, "schedule for service %s has no cron", service)
 			}
 			status := due.Reason
 			if due.Due {
@@ -439,7 +439,7 @@ func CmdNotifyFailure(c types.GlobalConfig, args NotifyFailureArgs) error {
 	journal := ""
 	result, err := run([]string{"journalctl", "--unit", args.Unit, "--lines", "30", "--no-pager", "--output", "cat"},
 		runner.Options{Capture: true, NoCheck: true})
-	if err != nil && !errs.Is(err, errs.Exception) {
+	if err != nil && !errs.Is(err, errs.Recoverable) {
 		return err
 	}
 	if err != nil {

@@ -8,9 +8,9 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// CronSimError is the kind of a rejected cron expression. Its message is
+// CronInvalid is the kind of a rejected cron expression. Its message is
 // surfaced to operators ("Bad day-of-month").
-var CronSimError = errs.NewKind("CronSimError", errs.Exception)
+var CronInvalid = errs.NewKind("CronSimError", errs.Recoverable)
 
 const (
 	lastDay     = -1000 // "L" in day-of-month, or the nth of "5L" in day-of-week
@@ -46,7 +46,7 @@ type item struct {
 
 type itemSet map[item]struct{}
 
-func (f fieldKind) err() error { return errs.New(CronSimError, "Bad "+fieldNames[f]) }
+func (f fieldKind) err() error { return errs.New(CronInvalid, "Bad "+fieldNames[f]) }
 
 // atoi converts digits only. Huge values saturate; they are out of
 // range everywhere except as a step, where any huge value behaves alike.
@@ -275,7 +275,7 @@ func newCronSim(expr string, dt wallClock, reverse bool) (*cronSim, error) {
 		parts = append([]string{"0"}, parts...)
 	}
 	if len(parts) != 6 {
-		return nil, errs.New(CronSimError, "Wrong number of fields")
+		return nil, errs.New(CronInvalid, "Wrong number of fields")
 	}
 	c.dayAnd = strings.HasPrefix(parts[3], "*") || strings.HasPrefix(parts[5], "*")
 	var err error

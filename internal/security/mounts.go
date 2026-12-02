@@ -39,11 +39,11 @@ func mountRecords(path string) ([]MountRecord, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, errs.Runtime("cannot inspect mounted filesystems: %w", err)
+		return nil, errs.Failedf("cannot inspect mounted filesystems: %w", err)
 	}
 	if !utf8.Valid(data) {
-		// Invalid UTF-8 is a ValueError.
-		return nil, errs.Value("%s is not valid UTF-8", path)
+		// Invalid UTF-8 is an Invalid.
+		return nil, errs.Invalidf("%s is not valid UTF-8", path)
 	}
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	records := []MountRecord{}
@@ -53,7 +53,7 @@ func mountRecords(path string) ([]MountRecord, error) {
 	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
 		record, ok := parseMountLine(line)
 		if !ok {
-			return nil, errs.Runtime("cannot parse mounted filesystems: malformed %s", path)
+			return nil, errs.Failedf("cannot parse mounted filesystems: malformed %s", path)
 		}
 		records = append(records, record)
 	}
@@ -112,7 +112,7 @@ func containingMount(path string, records []MountRecord) (MountRecord, error) {
 		}
 	}
 	if bestDepth < 0 {
-		return MountRecord{}, errs.Runtime("cannot determine filesystem for %s", p)
+		return MountRecord{}, errs.Failedf("cannot determine filesystem for %s", p)
 	}
 	return best, nil
 }
@@ -152,7 +152,7 @@ func validateMountBoundary(root string, records []MountRecord) (MountRecord, err
 		return MountRecord{}, err
 	}
 	if nested := nestedMount(r, parsePath(anchor.MountPoint), records); nested != "" {
-		return MountRecord{}, errs.Value("nested mount is not supported: %s", nested)
+		return MountRecord{}, errs.Invalidf("nested mount is not supported: %s", nested)
 	}
 	return anchor, nil
 }
@@ -176,7 +176,7 @@ func validateDataMountBoundary(path string, records []MountRecord) error {
 		return err
 	}
 	if nested := nestedMount(p, p, records); nested != "" {
-		return errs.Value("nested mount is not supported: %s", nested)
+		return errs.Invalidf("nested mount is not supported: %s", nested)
 	}
 	return nil
 }

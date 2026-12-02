@@ -17,7 +17,7 @@ import (
 // AtomicCopyOptions tune AtomicCopyFile.
 type AtomicCopyOptions struct {
 	// RequireAbsent publishes with linkat, so an existing (or racing)
-	// target is never overwritten: FileExistsError instead of renameat.
+	// target is never overwritten: Exists instead of renameat.
 	RequireAbsent bool
 	// OnPublish is called with the published file's identity right after
 	// the target name appears and before the parent directory is fsynced.
@@ -48,7 +48,7 @@ func AtomicCopyFile(source, target string, opts AtomicCopyOptions) (FileIdentity
 		return FileIdentity{}, err
 	}
 	if !isMode(st.Mode, unix.S_IFREG) {
-		return FileIdentity{}, errs.Value("atomic source is not a regular file: %s", source)
+		return FileIdentity{}, errs.Invalidf("atomic source is not a regular file: %s", source)
 	}
 	var identity FileIdentity
 	err = publish(target, func(fd int) error {
@@ -100,7 +100,7 @@ func AtomicWriteJSON(path string, data any) error {
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(data); err != nil {
-		return errs.Errorf(errs.TypeError, "cannot encode %s: %w", path, err)
+		return errs.Errorf(errs.WrongType, "cannot encode %s: %w", path, err)
 	}
 	return publish(path, func(fd int) error {
 		_, err := fdWriter(fd).Write(payload.Bytes())
@@ -112,15 +112,15 @@ func AtomicWriteJSON(path string, data any) error {
 // interface values become json.Number, so integers keep their exact value
 // and stay integers through a load-modify-save cycle (callers validate
 // several fields as integers). Trailing data is an error.
-// Errors are JSONDecodeError (a ValueError).
+// Errors are InvalidJSON (an Invalid).
 func ReadJSON(data []byte, v any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(v); err != nil {
-		return errs.Errorf(errs.JSONDecodeError, "invalid JSON: %w", err)
+		return errs.Errorf(errs.InvalidJSON, "invalid JSON: %w", err)
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return errs.New(errs.JSONDecodeError, "invalid JSON: extra data after the document")
+		return errs.New(errs.InvalidJSON, "invalid JSON: extra data after the document")
 	}
 	return nil
 }
@@ -147,9 +147,9 @@ func publish(target string, write func(fd int) error, published func(FileIdentit
 	_, _ = rand.Read(random)
 	tmpName := "." + name + "." + hex.EncodeToString(random) + ".tmp"
 	defer func() {
-		// Only FileNotFoundError is ignored; any other unlink failure
+		// Only NotFound is ignored; any other unlink failure
 		// replaces the result.
-		if unlinkErr := unlinkat(parentFD, tmpName, 0); unlinkErr != nil && !errs.Is(unlinkErr, errs.FileNotFoundError) {
+		if unlinkErr := unlinkat(parentFD, tmpName, 0); unlinkErr != nil && !errs.Is(unlinkErr, errs.NotFound) {
 			err = unlinkErr
 		}
 		closeFD(parentFD)

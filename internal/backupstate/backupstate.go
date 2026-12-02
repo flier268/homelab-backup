@@ -33,7 +33,7 @@ var allowedFields = map[string]bool{
 // StatePath returns <state_root>/<service>.json.
 func StatePath(c types.GlobalConfig, service string) (string, error) {
 	if !manifest.ValidServiceName(service) {
-		return "", errs.Value("invalid service name for backup state: %s", errs.Quote(service))
+		return "", errs.Invalidf("invalid service name for backup state: %s", errs.Quote(service))
 	}
 	root, _ := c["state_root"].(string)
 	root, err := security.LexicalAbsolute(root)
@@ -58,16 +58,16 @@ func LoadState(c types.GlobalConfig, service string) (types.BackupState, error) 
 		return types.BackupState{}, nil
 	}
 	if err != nil {
-		return nil, errs.Value("%s: could not open backup state: %v", path, err)
+		return nil, errs.Invalidf("%s: could not open backup state: %v", path, err)
 	}
 	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, errs.Value("%s: could not load backup state: %v", path, err)
+		return nil, errs.Invalidf("%s: could not load backup state: %v", path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errs.Value("%s: backup state must be a regular file", path)
+		return nil, errs.Invalidf("%s: backup state must be a regular file", path)
 	}
 	raw, err := io.ReadAll(file)
 	var data any
@@ -78,7 +78,7 @@ func LoadState(c types.GlobalConfig, service string) (types.BackupState, error) 
 		err = security.ReadJSON(raw, &data)
 	}
 	if err != nil {
-		return nil, errs.Value("%s: could not load backup state: %v", path, err)
+		return nil, errs.Invalidf("%s: could not load backup state: %v", path, err)
 	}
 	if m, ok := data.(map[string]any); ok {
 		for _, field := range retiredFields {
@@ -131,7 +131,7 @@ func ValidateState(data any, service, source string) (types.BackupState, error) 
 	case types.BackupState:
 		m = x
 	default:
-		return nil, errs.Value("%s: backup state must be a JSON mapping", source)
+		return nil, errs.Invalidf("%s: backup state must be a JSON mapping", source)
 	}
 	var unknown []string
 	for k := range m {
@@ -141,30 +141,30 @@ func ValidateState(data any, service, source string) (types.BackupState, error) 
 	}
 	sort.Strings(unknown)
 	if len(unknown) > 0 {
-		return nil, errs.Value("%s: unsupported backup state fields: %s", source, strings.Join(unknown, ", "))
+		return nil, errs.Invalidf("%s: unsupported backup state fields: %s", source, strings.Join(unknown, ", "))
 	}
 	if v, ok := m["service"]; ok && v != service {
-		return nil, errs.Value("%s: service does not match %s", source, errs.Quote(service))
+		return nil, errs.Invalidf("%s: service does not match %s", source, errs.Quote(service))
 	}
 	if v, ok := m["last_result"]; ok && v != "running" && v != "success" && v != "failed" {
-		return nil, errs.Value("%s: last_result is invalid", source)
+		return nil, errs.Invalidf("%s: last_result is invalid", source)
 	}
 	for _, field := range []string{"first_seen_at", "last_success_at", "last_attempt_at", "last_finished_at"} {
 		if v, ok := m[field]; ok {
 			if _, valid := ParseISO(v); !valid {
-				return nil, errs.Value("%s: %s must be a timezone-aware timestamp", source, field)
+				return nil, errs.Invalidf("%s: %s must be a timezone-aware timestamp", source, field)
 			}
 		}
 	}
 	if v, ok := m["last_duration_seconds"]; ok {
 		if f, isNum := number(v); !isNum || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 {
-			return nil, errs.Value("%s: last_duration_seconds must be non-negative", source)
+			return nil, errs.Invalidf("%s: last_duration_seconds must be non-negative", source)
 		}
 	}
 	for _, field := range []string{"last_error", "last_retention_error"} {
 		if v, ok := m[field]; ok && v != nil {
 			if _, isStr := v.(string); !isStr {
-				return nil, errs.Value("%s: %s must be a string or null", source, field)
+				return nil, errs.Invalidf("%s: %s must be a string or null", source, field)
 			}
 		}
 	}

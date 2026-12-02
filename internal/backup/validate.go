@@ -20,7 +20,7 @@ func caught(err error, kinds ...*errs.Kind) bool {
 
 // validationKinds are the errors of the per-manifest checks that CmdValidate
 // reports as problems instead of ending the command.
-var validationKinds = []*errs.Kind{errs.OSError, errs.ValueError, errs.RuntimeError, errs.KeyError, errs.TypeError}
+var validationKinds = []*errs.Kind{errs.OS, errs.Invalid, errs.Failed, errs.MissingKey, errs.WrongType}
 
 func consistencyMode(m types.ServiceManifest) any {
 	consistency, _ := m["consistency"].(map[string]any)
@@ -56,7 +56,7 @@ func validateActions(m types.ServiceManifest) error {
 					return err
 				}
 				if executable == "" {
-					return errs.Runtime("action %s executable is missing: %s", errs.Quote(str(action["name"])), command[0])
+					return errs.Failedf("action %s executable is missing: %s", errs.Quote(str(action["name"])), command[0])
 				}
 			}
 		}
@@ -77,7 +77,7 @@ func validateSchema(m types.ServiceManifest) (schemaValid bool, err error) {
 	if consistencyMode(m) == "snapshot" {
 		for _, executable := range []string{"btrfs", "findmnt"} {
 			if !which(executable) {
-				return true, errs.Runtime("snapshot mode requires command: %s", executable)
+				return true, errs.Failedf("snapshot mode requires command: %s", executable)
 			}
 		}
 	}
@@ -107,7 +107,7 @@ func CmdValidate(c types.GlobalConfig) error {
 	}
 	for _, key := range []string{"staging_root", "restore_root"} {
 		if _, err := validateControlRoot(str(c[key]), false); err != nil {
-			if !caught(err, errs.OSError, errs.ValueError, errs.RuntimeError) {
+			if !caught(err, errs.OS, errs.Invalid, errs.Failed) {
 				return err
 			}
 			problems = append(problems, errs.FormatRemediable(key+" is unsupported", err))
@@ -143,7 +143,7 @@ func CmdValidate(c types.GlobalConfig) error {
 	}
 	if needsDocker && which("docker") {
 		if _, err := validateDockerEnvironment(); err != nil {
-			if !caught(err, errs.OSError, errs.ValueError, errs.RuntimeError) {
+			if !caught(err, errs.OS, errs.Invalid, errs.Failed) {
 				return err
 			}
 			problems = append(problems, errs.FormatRemediable("Docker environment is unsupported", err))
@@ -171,7 +171,7 @@ func CmdValidate(c types.GlobalConfig) error {
 	}
 	for _, key := range []string{"password_file", "rclone_config"} {
 		if _, err := validateControlFile(str(c[key])); err != nil {
-			if !caught(err, errs.OSError, errs.ValueError) {
+			if !caught(err, errs.OS, errs.Invalid) {
 				return err
 			}
 			problems = append(problems, errs.FormatRemediable("unsafe config file "+str(c[key]), err))

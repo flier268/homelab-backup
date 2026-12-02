@@ -83,7 +83,7 @@ func (w *workflow) execute() error {
 		w.markSuccess,
 	} {
 		if err := step(); err != nil {
-			if !errs.Is(err, errs.Exception) {
+			if !errs.Is(err, errs.Recoverable) {
 				return err
 			}
 			postcommit = append(postcommit, err)
@@ -126,7 +126,7 @@ func (w *workflow) markRunning() error {
 		state["first_seen_at"] = stamp
 	}
 	if err := saveState(w.c, w.service, state); err != nil {
-		if errs.Is(err, errs.Exception) {
+		if errs.Is(err, errs.Recoverable) {
 			runner.RunCleanup(&err, "on_failure actions", w.failureActions(err, "state"))
 		}
 		return err
@@ -159,7 +159,7 @@ func (w *workflow) duration(finished time.Time) any {
 // recordPrecommitFailure runs the on_failure actions, removes the partial
 // stage and records the failed state; none of their failures replaces err.
 func (w *workflow) recordPrecommitFailure(err error, phase string) error {
-	if !errs.Is(err, errs.Exception) {
+	if !errs.Is(err, errs.Recoverable) {
 		return err
 	}
 	runner.RunCleanup(&err, "on_failure actions", w.failureActions(err, phase))
@@ -190,7 +190,7 @@ func (w *workflow) recordPrecommitFailure(err error, phase string) error {
 // reported and triggers the on_failure actions.
 func (w *workflow) postcommitStep(step func() error, what, phase string) error {
 	err := step()
-	if err == nil || !errs.Is(err, errs.Exception) {
+	if err == nil || !errs.Is(err, errs.Recoverable) {
 		return err
 	}
 	fmt.Fprintf(stdio.Err, "ERROR: Restic backup for %s completed, but %s failed: %v\n", w.label, what, err)
@@ -236,7 +236,7 @@ func CmdBackup(c types.GlobalConfig, args BackupArgs) error {
 			seen[name] = true
 			m, err := loadManifest(c, name)
 			if err != nil {
-				if !errs.Is(err, errs.Exception) {
+				if !errs.Is(err, errs.Recoverable) {
 					return err
 				}
 				failures.RecordException(name, err, runner.RecordOptions{
@@ -280,7 +280,7 @@ func backupLocked(c types.GlobalConfig, ms []types.ServiceManifest, allowLowSpac
 	for _, m := range ms {
 		label := manifest.ServiceLabel(m)
 		if err := backupOne(c, m, allowLowSpace); err != nil {
-			if !errs.Is(err, errs.Exception) {
+			if !errs.Is(err, errs.Recoverable) {
 				return err
 			}
 			failures.RecordException(label, err, runner.RecordOptions{

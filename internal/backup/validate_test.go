@@ -115,7 +115,7 @@ func TestInvalidManifestDoesNotCreateDockerRequirements(t *testing.T) {
 	m := testManifest(t, t.TempDir(), map[string]any{"consistency": mode("invalid")})
 	f := newValidate(t, m)
 	stdout, stderr := captureOutput(t)
-	wantKind(t, CmdValidate(f.config), errs.SystemExit)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
 	if slices.Contains(f.calls, "which docker") || len(f.dockerCalls()) != 0 || len(f.run.Calls) != 0 || len(f.runtime) != 0 {
 		t.Fatal(f.calls)
 	}
@@ -170,13 +170,13 @@ func TestValidateDockerModeRetainsDockerPreflight(t *testing.T) {
 func TestEnvironmentProblemsAreSummarisedWithoutErrorLines(t *testing.T) {
 	m := testManifest(t, t.TempDir(), nil)
 	f := newValidate(t, m)
-	f.dockerErr = errs.Runtime("only a local rootful Docker Unix socket is supported")
+	f.dockerErr = errs.Failedf("only a local rootful Docker Unix socket is supported")
 	f.missing["rclone"] = true
-	patch(t, &validateControlRoot, func(string, bool) (string, error) { return "", errs.Value("control root does not exist") })
-	patch(t, &validateControlFile, func(string) (string, error) { return "", errs.New(errs.PermissionError, "unsafe") })
+	patch(t, &validateControlRoot, func(string, bool) (string, error) { return "", errs.Invalidf("control root does not exist") })
+	patch(t, &validateControlFile, func(string) (string, error) { return "", errs.New(errs.Permission, "unsafe") })
 	patch(t, &volumeHelperImagePresent, func(types.GlobalConfig) (bool, error) { return false, nil })
 	stdout, stderr := captureOutput(t)
-	wantKind(t, CmdValidate(f.config), errs.SystemExit)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
 	if strings.Contains(stderr.String(), "ERROR: ") || !strings.Contains(stdout.String(), "OK: demo (") {
 		t.Fatalf("%q", stderr)
 	}
@@ -205,7 +205,7 @@ func TestComposeFailuresAreSummarised(t *testing.T) {
 		return nil, &runner.CommandError{Cmd: []string{"docker", "compose", "config"}, ReturnCode: 15}
 	})
 	stdout, stderr := captureOutput(t)
-	wantKind(t, CmdValidate(f.config), errs.SystemExit)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
 	items := summary(t, stderr.String())
 	if len(items) != 2 || items[0] != "  - docker compose version failed" || !strings.HasSuffix(items[1], ": Docker Compose configuration failed") ||
 		strings.Contains(stdout.String(), "OK: ") {
@@ -221,10 +221,10 @@ func TestManifestProblemsAreReportedInOrder(t *testing.T) {
 	bad := testManifest(t, filepath.Join(root, "a"), map[string]any{"service": "a-bad", "retention": map[string]any{}})
 	good := testManifest(t, filepath.Join(root, "b"), map[string]any{"service": "b-missing"})
 	f := newValidate(t, bad, good)
-	f.loadErrs["/srv/k-enabled/backup.yaml"] = errs.Value("enabled must be a boolean")
-	f.runtimeOf = func(m types.ServiceManifest) error { return errs.Value("missing required source: /data") }
+	f.loadErrs["/srv/k-enabled/backup.yaml"] = errs.Invalidf("enabled must be a boolean")
+	f.runtimeOf = func(m types.ServiceManifest) error { return errs.Invalidf("missing required source: /data") }
 	_, stderr := captureOutput(t)
-	wantKind(t, CmdValidate(f.config), errs.SystemExit)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
 	errorsLines := 0
 	for _, line := range strings.Split(stderr.String(), "\n") {
 		if strings.HasPrefix(line, "ERROR: ") {
@@ -244,7 +244,7 @@ func TestManifestProblemsAreReportedInOrder(t *testing.T) {
 func TestNoEnabledManifestIsAProblem(t *testing.T) {
 	f := newValidate(t, testManifest(t, t.TempDir(), map[string]any{"enabled": false}))
 	stdout, stderr := captureOutput(t)
-	wantKind(t, CmdValidate(f.config), errs.SystemExit)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
 	if items := summary(t, stderr.String()); len(items) != 1 || !strings.Contains(stdout.String(), "OK: demo (") {
 		t.Fatalf("%q", items)
 	}
@@ -254,7 +254,7 @@ func TestSnapshotModeRequiresBtrfsTools(t *testing.T) {
 	f := newValidate(t, testManifest(t, t.TempDir(), map[string]any{"consistency": mode("snapshot")}))
 	f.missing["findmnt"] = true
 	_, stderr := captureOutput(t)
-	wantKind(t, CmdValidate(f.config), errs.SystemExit)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
 	if items := summary(t, stderr.String()); len(items) != 1 || !strings.Contains(items[0], "demo") || len(f.runtime) != 0 {
 		t.Fatalf("%q", items)
 	}

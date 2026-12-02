@@ -156,10 +156,10 @@ func TestHooksModeAllowsMissingPathsInRuntimeValidation(t *testing.T) {
 func TestHookCannotCreateAMissingRequiredVolume(t *testing.T) {
 	f := setup(t)
 	patch(t, &validateRuntimeSources, func(types.GlobalConfig, types.ServiceManifest, map[string]any, bool) error {
-		return errs.Runtime("Docker volume does not exist or is inaccessible: demo_database")
+		return errs.Failedf("Docker volume does not exist or is inaccessible: demo_database")
 	})
 	_, err := StageService(f.config, testManifest(t, f.root, map[string]any{"consistency": mode("hooks")}), false)
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if slices.Contains(f.events, "capture") {
 		t.Fatal(f.events)
 	}
@@ -184,7 +184,7 @@ func TestStagingOverlapIsRejectedBeforeDeletion(t *testing.T) {
 	m := testManifest(t, f.root, nil)
 	sentinel := filepath.Join(m["_dir"].(string), "compose.yaml")
 	_, err := StageService(types.GlobalConfig{"staging_root": f.root}, m, false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if _, err := os.Stat(sentinel); err != nil || len(f.contexts) != 0 {
 		t.Fatal(err, f.events)
 	}
@@ -196,7 +196,7 @@ func TestStagingOverlapWithPathSourceIsRejected(t *testing.T) {
 		"paths": []any{map[string]any{"id": "all", "path": f.root}}, "volumes": []any{},
 	}})
 	_, err := StageService(f.config, m, false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 }
 
 func TestStagingServiceSymlinkIsRejectedWithoutTouchingTarget(t *testing.T) {
@@ -208,7 +208,7 @@ func TestStagingServiceSymlinkIsRejectedWithoutTouchingTarget(t *testing.T) {
 	must(t, os.Mkdir(filepath.Join(f.root, "staging"), 0o700))
 	must(t, os.Symlink(victim, f.stage()))
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if _, err := os.Stat(sentinel); err != nil || len(f.contexts) != 0 {
 		t.Fatal(err, f.events)
 	}
@@ -358,7 +358,7 @@ func TestStaleSnapshotCleanupRunsBeforeActionsInNonSnapshotMode(t *testing.T) {
 // cannot be recovered stops before any action.
 func TestSnapshotRecoveryFailureRunsNoActions(t *testing.T) {
 	f := setup(t)
-	failure := errs.Runtime("unverifiable snapshot")
+	failure := errs.Failedf("unverifiable snapshot")
 	patch(t, &cleanupSnapshotState, func(types.GlobalConfig, string) error { return failure })
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
 	if !errors.Is(err, failure) || len(f.events) != 0 {
@@ -370,7 +370,7 @@ func TestSnapshotRecoveryFailureRunsNoActions(t *testing.T) {
 // finally actions exactly once.
 func TestCaptureFailureRunsFinallyExactlyOnce(t *testing.T) {
 	f := setup(t)
-	f.capErr = errs.Runtime("capture failed")
+	f.capErr = errs.Failedf("capture failed")
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
 	if !errors.Is(err, f.capErr) || !slices.Equal(f.events[len(f.events)-2:], []string{"capture", "finally"}) ||
 		slices.Contains(f.events, "after") {
@@ -383,11 +383,11 @@ func TestCaptureFailureRunsFinallyExactlyOnce(t *testing.T) {
 
 func TestCleanupAndFinallyFailuresPreserveCaptureError(t *testing.T) {
 	f := setup(t)
-	f.capErr = errs.Runtime("capture failed")
+	f.capErr = errs.Failedf("capture failed")
 	finals := 0
 	patch(t, &runFinallyActions, func(types.ServiceManifest) ([]actions.Failure, error) {
 		finals++
-		return nil, errs.Runtime("finally failed")
+		return nil, errs.Failedf("finally failed")
 	})
 	quiet(t)
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
@@ -398,7 +398,7 @@ func TestCleanupAndFinallyFailuresPreserveCaptureError(t *testing.T) {
 
 func TestRequiredFinallyFailureAbortsBeforeInventoryIsWritten(t *testing.T) {
 	f := setup(t)
-	failure := errs.Runtime("resume failed")
+	failure := errs.Failedf("resume failed")
 	patch(t, &runFinallyActions, func(types.ServiceManifest) ([]actions.Failure, error) { return nil, failure })
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
 	if !errors.Is(err, failure) {
@@ -411,12 +411,12 @@ func TestRequiredFinallyFailureAbortsBeforeInventoryIsWritten(t *testing.T) {
 
 func TestFinallyFailureDoesNotReplaceBeforeFailure(t *testing.T) {
 	f := setup(t)
-	before := errs.Runtime("quiesce failed")
+	before := errs.Failedf("quiesce failed")
 	patch(t, &runBeforeActions, func(types.ServiceManifest) ([]actions.Failure, error) { return nil, before })
 	finals := 0
 	patch(t, &runFinallyActions, func(types.ServiceManifest) ([]actions.Failure, error) {
 		finals++
-		return nil, errs.Runtime("resume failed")
+		return nil, errs.Failedf("resume failed")
 	})
 	quiet(t)
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
@@ -427,7 +427,7 @@ func TestFinallyFailureDoesNotReplaceBeforeFailure(t *testing.T) {
 
 func TestFinallyRunsWhenDockerPreflightFails(t *testing.T) {
 	f := setup(t)
-	failure := errs.Runtime("bad compose")
+	failure := errs.Failedf("bad compose")
 	patch(t, &composeModel, func(types.ServiceManifest) (map[string]any, error) { return nil, failure })
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
 	if !errors.Is(err, failure) || !slices.Equal(f.events, []string{"snapshot-cleanup", "before", "finally"}) {
@@ -437,7 +437,7 @@ func TestFinallyRunsWhenDockerPreflightFails(t *testing.T) {
 
 func TestAfterActionFailureRunsFinally(t *testing.T) {
 	f := setup(t)
-	failure := errs.Runtime("after failed")
+	failure := errs.Failedf("after failed")
 	patch(t, &runAfterActions, func(types.ServiceManifest) ([]actions.Failure, error) { return nil, failure })
 	_, err := StageService(f.config, testManifest(t, f.root, nil), false)
 	if !errors.Is(err, failure) || f.events[len(f.events)-1] != "finally" {
@@ -519,7 +519,7 @@ func TestDockerStageEnsuresHelperImageOnlyWithVolumes(t *testing.T) {
 func TestStageServiceRejectsAnInvalidManifestBeforeTouchingAnything(t *testing.T) {
 	f := setup(t)
 	_, err := StageService(f.config, testManifest(t, f.root, map[string]any{"consistency": mode("invalid")}), false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if len(f.events) != 0 {
 		t.Fatal(f.events)
 	}

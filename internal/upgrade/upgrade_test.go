@@ -72,9 +72,9 @@ func runUpgrade(t *testing.T, files map[string]any, installerStatus int) run1 {
 func assertUpgradeError(t *testing.T, err error, pattern string) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("no error, want UpgradeError matching %q", pattern)
+		t.Fatalf("no error, want UpgradeFailed matching %q", pattern)
 	}
-	if !errs.Is(err, UpgradeError) {
+	if !errs.Is(err, UpgradeFailed) {
 		t.Fatalf("error %v is %s, want UpgradeError", err, errs.KindOf(err).Name())
 	}
 	if !regexp.MustCompile(pattern).MatchString(err.Error()) {
@@ -314,7 +314,7 @@ func TestInstallerFailureIsReportedAndTemporaryTreeRemoved(t *testing.T) {
 
 func TestInstallerStartFailureIsAnUpgradeFailure(t *testing.T) {
 	archive := releaseArchive(t, "9.9.9", nil)
-	installerError = errs.OSErrorFor(2, "/bin/bash")
+	installerError = errs.FromErrno(2, "/bin/bash")
 	t.Cleanup(func() { installerError = nil })
 	r := runUpgrade(t, map[string]any{
 		"SHA256SUMS":                  checksums(archive, "9.9.9"),
@@ -349,5 +349,12 @@ func TestTemporaryDirectoryUsesThePythonPrefix(t *testing.T) {
 	parent := filepath.Base(filepath.Dir(r.installs[0].cwd))
 	if !strings.HasPrefix(parent, "homelab-backup-upgrade-") {
 		t.Fatalf("temporary directory %q", parent)
+	}
+}
+
+// The external name is the BACKUPCTL_FAILURE_TYPE contract (see package errs).
+func TestUpgradeFailedExternalName(t *testing.T) {
+	if got := UpgradeFailed.Name(); got != "UpgradeError" {
+		t.Fatalf("external name %q, want UpgradeError", got)
 	}
 }

@@ -100,7 +100,7 @@ func TestRestoreAfterFailureRunsFinallyAndFailureButNotRestart(t *testing.T) {
 	_, errOut := quiet(t)
 	m := map[string]any{"service": "demo", "consistency": map[string]any{"mode": "files"}}
 	l := installLifecycle(t, existingPlan(m))
-	l.fail["after"] = errs.Runtime("import failed")
+	l.fail["after"] = errs.Failedf("import failed")
 	err := ApplyOne(types.GlobalConfig{}, m, "/restore", false)
 	if err == nil || err.Error() != "import failed" {
 		t.Fatalf("err = %v", err)
@@ -125,10 +125,10 @@ func TestDockerRestoreFailureAfterMutationReportsStoppedServices(t *testing.T) {
 	usePlan(t, plan)
 	patch(t, &stopRunningServicesFn, func(*RestorePlan) error { return nil })
 	patch(t, &restorePathSourceFn, func(types.ServiceManifest, string, map[string]any, *Inventory, pathRestoreOptions) error {
-		return errs.Runtime("rsync failed")
+		return errs.Failedf("rsync failed")
 	})
 	patch(t, &stopHookStartedServicesFn, func(*RestorePlan) error { return nil })
-	if err := ApplyOne(types.GlobalConfig{}, m, "/restore", false); !errs.Is(err, errs.RuntimeError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, "/restore", false); !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	want := "ERROR: restore failed after live mutation; services remain stopped\n  - possibly modified: /srv/demo/data\n"
@@ -141,10 +141,10 @@ func TestFinallyFailureIsNotedOnThePrimaryError(t *testing.T) {
 	quiet(t)
 	m := map[string]any{"service": "demo", "consistency": map[string]any{"mode": "files"}}
 	l := installLifecycle(t, existingPlan(m))
-	l.fail["after"] = errs.Runtime("import failed")
-	l.fail["finally"] = errs.Value("cleanup failed")
+	l.fail["after"] = errs.Failedf("import failed")
+	l.fail["finally"] = errs.Invalidf("cleanup failed")
 	err := ApplyOne(types.GlobalConfig{}, m, "/restore", false)
-	if !errs.Is(err, errs.RuntimeError) {
+	if !errs.Is(err, errs.Failed) {
 		t.Fatalf("err = %v", err)
 	}
 	if !slices.Contains(errs.Notes(err), "restore.finally also failed: cleanup failed") {
@@ -159,7 +159,7 @@ func TestFinallyFailureAloneFailsTheRestore(t *testing.T) {
 	quiet(t)
 	m := map[string]any{"service": "demo", "consistency": map[string]any{"mode": "files"}}
 	l := installLifecycle(t, existingPlan(m))
-	l.fail["finally"] = errs.Runtime("cleanup failed")
+	l.fail["finally"] = errs.Failedf("cleanup failed")
 	if err := ApplyOne(types.GlobalConfig{}, m, "/restore", false); err == nil {
 		t.Fatal("restore succeeded")
 	}
@@ -175,7 +175,7 @@ func applyWithOptionalFailures(t *testing.T, failAfter bool) string {
 	l.result["before"] = []actions.Failure{{Phase: "before", Name: "before-hook", Result: "failed"}}
 	l.result["finally"] = []actions.Failure{{Phase: "finally", Name: "finally-hook", Result: "timeout"}}
 	if failAfter {
-		l.fail["after"] = errs.Runtime("import failed")
+		l.fail["after"] = errs.Failedf("import failed")
 	}
 	err := ApplyOne(types.GlobalConfig{}, m, "/restore", false)
 	if (err != nil) != failAfter {
@@ -204,7 +204,7 @@ func TestRestoreFailureEnvironmentUsesTriggeringPhase(t *testing.T) {
 		env = extra
 		return nil, nil
 	})
-	if _, err := runRestoreActions(existingPlan(m), "/restore", "on_failure", errs.Runtime("import failed"), "after"); err != nil {
+	if _, err := runRestoreActions(existingPlan(m), "/restore", "on_failure", errs.Failedf("import failed"), "after"); err != nil {
 		t.Fatal(err)
 	}
 	if env["BACKUPCTL_FAILURE_PHASE"] != "after" || env["BACKUPCTL_RESTORE_ROOT"] != "/restore" || env["BACKUPCTL_RESTORE_MODE"] != "existing" {
@@ -216,7 +216,7 @@ func TestOnSuccessFailureReconcilesAfterOnFailureActions(t *testing.T) {
 	quiet(t)
 	m := map[string]any{"service": "demo"}
 	l := installLifecycle(t, existingPlan(m, "app"))
-	l.fail["on_success"] = errs.Runtime("notification failed")
+	l.fail["on_success"] = errs.Failedf("notification failed")
 	err := ApplyOne(types.GlobalConfig{}, m, "/restore", false)
 	if err == nil || err.Error() != "notification failed" {
 		t.Fatalf("err = %v", err)
@@ -232,7 +232,7 @@ func TestRestartFailureRunsOnFailureAndStopsHookServices(t *testing.T) {
 	quiet(t)
 	m := map[string]any{"service": "demo"}
 	l := installLifecycle(t, existingPlan(m, "app"))
-	l.fail["restart"] = errs.Runtime("up failed")
+	l.fail["restart"] = errs.Failedf("up failed")
 	if err := ApplyOne(types.GlobalConfig{}, m, "/restore", false); err == nil {
 		t.Fatal("restore succeeded")
 	}
@@ -248,7 +248,7 @@ func TestStartIsRejectedForFilesModeBeforeMutation(t *testing.T) {
 	m := map[string]any{"service": "demo", "consistency": map[string]any{"mode": "files"},
 		"sources": map[string]any{"paths": []any{}, "volumes": []any{}}}
 	l := installLifecycle(t, existingPlan(m))
-	if err := ApplyOne(types.GlobalConfig{}, m, "/restore", true); !errs.Is(err, errs.ValueError) {
+	if err := ApplyOne(types.GlobalConfig{}, m, "/restore", true); !errs.Is(err, errs.Invalid) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(l.events) != 0 {
@@ -318,7 +318,7 @@ func TestPreflightErrorIsNotReplacedByRestartError(t *testing.T) {
 	_, errOut := quiet(t)
 	m := map[string]any{"_dir": "/service", "service": "demo"}
 	usePlan(t, existingPlan(m, "app"))
-	primary := errs.Runtime("preflight conflict")
+	primary := errs.Failedf("preflight conflict")
 	patch(t, &dynamicPreflightFn, func(types.GlobalConfig, *RestorePlan) error { return primary })
 	calls := composeRecorder(t, func(args []string) error {
 		if slices.Contains(args, "up") {
@@ -406,7 +406,7 @@ func TestApplyRejectsDirectoryInventoryBackedByStagedSymlink(t *testing.T) {
 		return nil
 	})
 	err := ApplyOne(types.GlobalConfig{}, m, restoreRoot, false)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "directory artifact is missing") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "directory artifact is missing") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -435,7 +435,7 @@ func TestApplyRejectsForeignOrMissingInventory(t *testing.T) {
 		if payload != nil {
 			want = "other-service"
 		}
-		if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), want) {
+		if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want %q", err, want)
 		}
 	}
@@ -457,7 +457,7 @@ func TestDynamicRebuildRejectsTargetsThatAppeared(t *testing.T) {
 	patch(t, &dockerProjectContainers, func(string, bool) ([]string, error) { return nil, nil })
 	runnertest.Install(t, &run)
 	err := ApplyOne(types.GlobalConfig{}, m, root, false)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "target appeared") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "target appeared") {
 		t.Fatalf("err = %v", err)
 	}
 
@@ -465,7 +465,7 @@ func TestDynamicRebuildRejectsTargetsThatAppeared(t *testing.T) {
 		Mode: "rebuild", AllVolumeNames: []string{"demo_cache"}, ProjectName: "demo"}
 	patch(t, &dockerVolumeExists, func(string) (bool, error) { return true, nil })
 	err = ApplyOne(types.GlobalConfig{}, plan.Manifest, root, false)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "volume appeared") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "volume appeared") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -480,7 +480,7 @@ func TestDynamicPreflightFailureRestartsPreviouslyRunningServices(t *testing.T) 
 	})
 	calls := composeRecorder(t, nil)
 	err := ApplyOne(types.GlobalConfig{}, m, "/restore", false)
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "used by containers") {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "used by containers") {
 		t.Fatalf("err = %v", err)
 	}
 	want := [][]string{{"stop", "-t", "120", "app"}, {"up", "-d", "--no-deps", "app"}}
@@ -532,7 +532,7 @@ func TestRebuildComposeVolumeIsCreatedDirectlyFromModelBeforeRestore(t *testing.
 	model["volumes"] = map[string]any{"db": map[string]any{"name": "demo_db", "external": true}}
 	events = nil
 	err := restoreData(types.GlobalConfig{}, plan, &restoreChanges{}, "operation")
-	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "external Compose volume") || len(events) != 0 {
+	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "external Compose volume") || len(events) != 0 {
 		t.Fatalf("err = %v, events %v", err, events)
 	}
 }

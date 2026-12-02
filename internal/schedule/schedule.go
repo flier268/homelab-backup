@@ -87,11 +87,11 @@ func digitValue(r rune) int {
 func ParseDuration(value any, field string) (int64, error) {
 	s, ok := value.(string)
 	if !ok {
-		return 0, errs.Value("%s must be a duration string such as 30m, 6h, or 1d", field)
+		return 0, errs.Invalidf("%s must be a duration string such as 30m, 6h, or 1d", field)
 	}
 	match := durationRE.FindStringSubmatch(strings.ToLower(strings.TrimFunc(s, isSpace)))
 	if match == nil {
-		return 0, errs.Value("%s must match <number><m|h|d|w>, for example 30m, 6h, 1d", field)
+		return 0, errs.Invalidf("%s must match <number><m|h|d|w>, for example 30m, 6h, 1d", field)
 	}
 	unit := map[string]int64{"m": 60, "h": 3600, "d": 86400, "w": 604800}[match[2]]
 	var number int64
@@ -108,10 +108,10 @@ func ParseDuration(value any, field string) (int64, error) {
 		tooLarge = true
 	}
 	if tooLarge {
-		return 0, errs.Value("%s is too large", field)
+		return 0, errs.Invalidf("%s is too large", field)
 	}
 	if number <= 0 {
-		return 0, errs.Value("%s must be greater than zero", field)
+		return 0, errs.Invalidf("%s must be greater than zero", field)
 	}
 	return number * unit, nil
 }
@@ -126,16 +126,16 @@ var sundayRangeEnd = regexp.MustCompile(`(?i)-sun([,/]|$)`)
 func ParseCron(expression any, field string) (string, error) {
 	text, ok := expression.(string)
 	if !ok {
-		return "", errs.Value("%s must be a standard 5-field cron string", field)
+		return "", errs.Invalidf("%s must be a standard 5-field cron string", field)
 	}
 	parts := splitFields(text)
 	if len(parts) != 5 {
-		return "", errs.Value("%s must contain exactly 5 fields: minute hour day-of-month month day-of-week", field)
+		return "", errs.Invalidf("%s must contain exactly 5 fields: minute hour day-of-month month day-of-week", field)
 	}
 	parts[4] = sundayRangeEnd.ReplaceAllString(parts[4], "-7$1")
 	spec := strings.Join(parts, " ")
 	if _, err := newCronSim(spec, wallClock{wall: naiveWall(2000, 1, 1, 0, 0, 0)}, false); err != nil {
-		return "", errs.Value("%s is invalid or never matches a real calendar date: %s", field, err.Error())
+		return "", errs.Invalidf("%s is invalid or never matches a real calendar date: %s", field, err.Error())
 	}
 	return spec, nil
 }
@@ -164,7 +164,7 @@ func CronPrevious(spec string, now time.Time) (time.Time, bool, error) {
 
 // CronPreviousWithin returns the latest occurrence of spec at or before
 // now's minute. ok is false when there is no occurrence, or none within
-// searchMinutes. A spec that is rejected is a CronSimError.
+// searchMinutes. A spec that is rejected is a CronInvalid.
 func CronPreviousWithin(spec string, now time.Time, searchMinutes int64) (time.Time, bool, error) {
 	current := minuteFloor(fromTime(now))
 	// Reverse iteration is inclusive via a one-second offset. Use
@@ -287,7 +287,7 @@ func ValidateSchedule(m types.ServiceManifest) error {
 	schedule := m["schedule"]
 	keys, isMap := mappingKeys(schedule)
 	if !isMap {
-		return errs.Value("%s: schedule must be a mapping", path)
+		return errs.Invalidf("%s: schedule must be a mapping", path)
 	}
 	allowed := map[string]bool{"cron": true, "retry_after": true, "max_lateness": true, "enabled": true}
 	var unknown []any
@@ -298,7 +298,7 @@ func ValidateSchedule(m types.ServiceManifest) error {
 		unknown = append(unknown, k)
 	}
 	if len(unknown) > 0 {
-		return errs.Value("%s: unsupported schedule fields: %s; use cron only", path, sortedRepr(unknown))
+		return errs.Invalidf("%s: unsupported schedule fields: %s; use cron only", path, sortedRepr(unknown))
 	}
 	enabled, present := getKey(schedule, "enabled")
 	if !present {
@@ -306,21 +306,21 @@ func ValidateSchedule(m types.ServiceManifest) error {
 	}
 	flag, isBool := enabled.(bool)
 	if !isBool {
-		return errs.Value("%s: schedule.enabled must be boolean", path)
+		return errs.Invalidf("%s: schedule.enabled must be boolean", path)
 	}
 	if !flag {
 		return nil
 	}
 	cron, _ := getKey(schedule, "cron")
 	if !truthy(cron) {
-		return errs.Value("%s: schedule.cron is required", path)
+		return errs.Invalidf("%s: schedule.cron is required", path)
 	}
 	spec, err := ParseCron(cron, path+": schedule.cron")
 	if err != nil {
 		return err
 	}
 	if !CronHasOccurrence(spec) {
-		return errs.Value("%s: schedule.cron never matches a real calendar date", path)
+		return errs.Invalidf("%s: schedule.cron never matches a real calendar date", path)
 	}
 	retry, present := getKey(schedule, "retry_after")
 	if !present {

@@ -30,10 +30,10 @@ type Failure struct {
 	Result string `json:"result"`
 }
 
-// ActionTimeoutErrorKind is the kind of ActionTimeoutError. Its name is the
+// ActionTimedOut is the kind of ActionTimeoutError. Its name is the
 // BACKUPCTL_FAILURE_TYPE value on_failure actions see, as in earlier
 // releases.
-var ActionTimeoutErrorKind = errs.NewKind("ActionTimeoutError", errs.RuntimeError)
+var ActionTimedOut = errs.NewKind("ActionTimeoutError", errs.Failed)
 
 // ActionTimeoutError is the error of an action that ran out of time. Its message reaches
 // on_failure actions as BACKUPCTL_FAILURE_REASON.
@@ -47,7 +47,7 @@ func (e *ActionTimeoutError) Error() string {
 }
 
 // Kind implements errs.Kinded.
-func (e *ActionTimeoutError) Kind() *errs.Kind { return ActionTimeoutErrorKind }
+func (e *ActionTimeoutError) Kind() *errs.Kind { return ActionTimedOut }
 
 // Test seam for running one action.
 var runAction = runOneAction
@@ -125,11 +125,11 @@ func RunActions(m types.ServiceManifest, operation, phase string, extraEnv map[s
 		if err == nil {
 			continue
 		}
-		if required, ok := action["required"].(bool); !errs.Is(err, errs.Exception) || !ok || required {
+		if required, ok := action["required"].(bool); !errs.Is(err, errs.Recoverable) || !ok || required {
 			return nil, err
 		}
 		result := "failed"
-		if errs.Is(err, ActionTimeoutErrorKind) {
+		if errs.Is(err, ActionTimedOut) {
 			result = "timeout"
 		}
 		if ce, ok := runner.AsCommandError(err); ok {
@@ -198,7 +198,7 @@ func containerRunning(name string) (running, known bool, err error) {
 		}
 		return false, false, nil
 	}
-	if errs.Is(err, errs.OSError) {
+	if errs.Is(err, errs.OS) {
 		return false, false, nil
 	}
 	if err != nil {
@@ -295,7 +295,7 @@ func integer(value any, fallback int) (int, error) {
 	case uint64:
 		return int(n), nil
 	}
-	return 0, errs.Errorf(errs.TypeError, "expected an integer, got %T", value)
+	return 0, errs.Errorf(errs.WrongType, "expected an integer, got %T", value)
 }
 
 // splitLines splits s at line boundaries (\n, \r, \v, \f, the FS/GS/RS

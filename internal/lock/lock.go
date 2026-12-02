@@ -28,12 +28,12 @@ const (
 var ErrBusy = errors.New("global lock is held by another process")
 
 // sleep pauses between retries; tests replace it. A SIGINT ends it with a
-// KeyboardInterrupt.
+// UserInterrupt.
 var sleep = errs.Sleep
 
 // flock is flock(2) that a SIGINT interrupts: Go restarts the system call
 // after a signal, so a blocking call runs in a goroutine that is abandoned
-// on interrupt (interrupt is the KeyboardInterrupt). EINTR is retried.
+// on interrupt (interrupt is the UserInterrupt). EINTR is retried.
 func flock(fd, how int) (err, interrupt error) {
 	call := func() error {
 		for {

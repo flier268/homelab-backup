@@ -143,7 +143,7 @@ func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.
 		}
 		sourceType = "file"
 	default:
-		return "", errs.Runtime("unsupported path source type: %s", src)
+		return "", errs.Failedf("unsupported path source type: %s", src)
 	}
 	if err := verifyPathSource(src, st); err != nil {
 		return "", err
@@ -311,7 +311,7 @@ func xattrValue(path string, get func([]byte) (int, error)) ([]byte, error) {
 // SyncPaths copies every path source into
 // stage/paths/<id> through its pinned descriptor and return the inventory
 // entries. A missing optional source clears its slot and is recorded as
-// not present; a missing required one is a ValueError.
+// not present; a missing required one is an Invalid.
 func SyncPaths(c types.GlobalConfig, m types.ServiceManifest, stage string, opts SyncOptions) ([]PathEntry, error) {
 	inventory := []PathEntry{}
 	for _, source := range sources(m, "paths") {
@@ -327,9 +327,9 @@ func SyncPaths(c types.GlobalConfig, m types.ServiceManifest, stage string, opts
 		}
 		dst := filepath.Join(stage, "paths", id)
 		sourceType, ancestors, err := syncPath(src, copySource, overridden, dst, source, opts)
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			if required(source) {
-				return nil, errs.Value("missing source %s", src)
+				return nil, errs.Invalidf("missing source %s", src)
 			}
 			if err := mkdirParents(filepath.Dir(dst), 0o700); err != nil {
 				return nil, err
@@ -360,7 +360,7 @@ func SyncPaths(c types.GlobalConfig, m types.ServiceManifest, stage string, opts
 	return inventory, nil
 }
 
-// syncPath copies one path source; every FileNotFoundError it returns means
+// syncPath copies one path source; every NotFound it returns means
 // the source is missing.
 func syncPath(src, copySource string, overridden bool, dst string, source map[string]any, opts SyncOptions) (string, []security.AncestorMetadata, error) {
 	if opts.BeforeCopy != nil {
@@ -431,7 +431,7 @@ func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, 
 		var cmd []string
 		if restore {
 			if !realDir(filepath.Join(stage, "volumes")) || !realDir(dst) {
-				return nil, errs.Runtime("restored volume artifact is missing or not a real directory: %s", dst)
+				return nil, errs.Failedf("restored volume artifact is missing or not a real directory: %s", dst)
 			}
 			cmd = []string{"docker", "run", "--rm", "--network", "none",
 				"--mount", "type=volume,src=" + name + ",dst=/dst",
@@ -444,7 +444,7 @@ func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, 
 			}
 			if !exists {
 				if required(source) {
-					return nil, errs.Runtime("Docker volume does not exist or is inaccessible: %s", name)
+					return nil, errs.Failedf("Docker volume does not exist or is inaccessible: %s", name)
 				}
 				fmt.Fprintf(stdio.Out, "SKIP: optional Docker volume is unavailable: %s\n", name)
 				inventory = append(inventory, entry)

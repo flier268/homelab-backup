@@ -34,7 +34,7 @@ func ValidatePathSourcePolicy(c types.GlobalConfig, m types.ServiceManifest, sou
 		return "", err
 	}
 	if path == "/" {
-		return "", errs.Value("path source must not be the filesystem root: /")
+		return "", errs.Invalidf("path source must not be the filesystem root: /")
 	}
 	type forbidden struct{ name, value string }
 	var checks []forbidden
@@ -57,7 +57,7 @@ func ValidatePathSourcePolicy(c types.GlobalConfig, m types.ServiceManifest, sou
 			return "", err
 		}
 		if overlap {
-			return "", errs.Value("path source %s must not overlap %s: %s", path, check.name, check.value)
+			return "", errs.Invalidf("path source %s must not overlap %s: %s", path, check.name, check.value)
 		}
 	}
 	kind, control, err := manifest.PathSourceControlOverlap(m, source)
@@ -65,7 +65,7 @@ func ValidatePathSourcePolicy(c types.GlobalConfig, m types.ServiceManifest, sou
 		return "", err
 	}
 	if kind != "" {
-		return "", errs.Value("path source %s must not overlap protected %s: %s", path, kind, control)
+		return "", errs.Invalidf("path source %s must not overlap protected %s: %s", path, kind, control)
 	}
 	return path, nil
 }
@@ -76,7 +76,7 @@ func isDir(st unix.Stat_t) bool { return st.Mode&unix.S_IFMT == unix.S_IFDIR }
 // filters have a directory source.
 func validatePathFilterType(source map[string]any, st unix.Stat_t, path string) error {
 	if truthy(source["include"]) && !isDir(st) {
-		return errs.Value("include is only supported for directory path sources: %s", path)
+		return errs.Invalidf("include is only supported for directory path sources: %s", path)
 	}
 	return nil
 }
@@ -102,9 +102,9 @@ func ValidateRuntimeSources(c types.GlobalConfig, m types.ServiceManifest, model
 			}
 			return validatePathFilterType(source, st, path)
 		}()
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			if required(source) && !allowMissingPaths {
-				return errs.Value("missing required source: %s", path)
+				return errs.Invalidf("missing required source: %s", path)
 			}
 		} else if err != nil {
 			return err
@@ -120,7 +120,7 @@ func ValidateRuntimeSources(c types.GlobalConfig, m types.ServiceManifest, model
 			return err
 		}
 		if !exists && required(r.Source) {
-			return errs.Runtime("Docker volume does not exist or is inaccessible: %s", r.Name)
+			return errs.Failedf("Docker volume does not exist or is inaccessible: %s", r.Name)
 		}
 	}
 	return nil
@@ -158,9 +158,9 @@ func ValidatePathPayloads(c types.GlobalConfig, m types.ServiceManifest, allowMi
 			return err
 		}
 		fd, _, err := openDataPath(src)
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			if required(source) && !allowMissing {
-				return errs.Value("missing required source: %s", src)
+				return errs.Invalidf("missing required source: %s", src)
 			}
 			continue
 		}
@@ -194,15 +194,15 @@ func sameObject(left, right unix.Stat_t) bool {
 // object described by st.
 func verifyPathSource(src string, st unix.Stat_t) error {
 	fd, current, err := openDataPath(src)
-	if errs.Is(err, errs.FileNotFoundError) {
-		return errs.Errorf(errs.RuntimeError, "path source changed during backup: %s: %w", src, err)
+	if errs.Is(err, errs.NotFound) {
+		return errs.Errorf(errs.Failed, "path source changed during backup: %s: %w", src, err)
 	}
 	if err != nil {
 		return err
 	}
 	defer unix.Close(fd)
 	if !sameObject(st, current) {
-		return errs.Runtime("path source changed during backup: %s", src)
+		return errs.Failedf("path source changed during backup: %s", src)
 	}
 	return nil
 }

@@ -16,7 +16,7 @@ import (
 
 var geteuid = os.Geteuid
 
-// exit is raise SystemExit('ERROR: ...').
+// exit returns an exit request (status 1) that prints "ERROR: ...".
 func exit(format string, args ...any) error {
 	return errs.ExitMessage("ERROR: " + fmt.Sprintf(format, args...))
 }
@@ -25,7 +25,7 @@ func exit(format string, args ...any) error {
 // must be an absolute path.
 func ConfigLockPath(configPath string) (string, error) {
 	v, err := config.LoadYAML(configPath, true)
-	if errs.Is(err, errs.OSError) || errs.Is(err, errs.ValueError) || errs.Is(err, config.YAMLError) {
+	if errs.Is(err, errs.OS) || errs.Is(err, errs.Invalid) || errs.Is(err, config.YAMLFailed) {
 		return "", exit("cannot securely read %s: %v", configPath, err)
 	}
 	if err != nil {
@@ -141,7 +141,7 @@ func parseRcloneConfig(path string) (map[string]string, error) {
 		return nil, errs.FromOS(err)
 	}
 	if !utf8.Valid(data) {
-		return nil, errs.Value("not valid UTF-8")
+		return nil, errs.Invalidf("not valid UTF-8")
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 
@@ -170,7 +170,7 @@ func parseRcloneConfig(path string) (map[string]string, error) {
 			opt = ""
 			switch _, seen := options[name]; {
 			case seen:
-				return nil, errs.Value("section %s already exists", errs.Quote(name))
+				return nil, errs.Invalidf("section %s already exists", errs.Quote(name))
 			case name == "DEFAULT":
 				cur = defaults
 			default:
@@ -181,15 +181,15 @@ func parseRcloneConfig(path string) (map[string]string, error) {
 			continue
 		}
 		if cur == nil {
-			return nil, errs.Value("line %d: file contains no section headers", n+1)
+			return nil, errs.Invalidf("line %d: file contains no section headers", n+1)
 		}
 		i := strings.IndexAny(value, "=:")
 		if i < 0 || strings.TrimSpace(value[:i]) == "" {
-			return nil, errs.Value("line %d: cannot parse %s", n+1, errs.Quote(value))
+			return nil, errs.Invalidf("line %d: cannot parse %s", n+1, errs.Quote(value))
 		}
 		opt = strings.ToLower(strings.TrimSpace(value[:i]))
 		if _, dup := cur[opt]; dup {
-			return nil, errs.Value("option %s in section %s already exists", errs.Quote(opt), errs.Quote(curName))
+			return nil, errs.Invalidf("option %s in section %s already exists", errs.Quote(opt), errs.Quote(curName))
 		}
 		cur[opt] = &strings.Builder{}
 		cur[opt].WriteString(strings.TrimSpace(value[i+1:]))

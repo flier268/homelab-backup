@@ -54,12 +54,12 @@ func TestRestoreVolumeMapsComposeDriverOptionsAndLabels(t *testing.T) {
 func TestRestoreVolumeIsJournaledBeforeOwnershipInspection(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{Stdout: "demo_db\n"}, nil)
-	fake.Push(runner.Result{}, errs.Runtime("inspect failed"))
+	fake.Push(runner.Result{}, errs.Failedf("inspect failed"))
 	var journal []string
 	err := CreateRestoreVolume("demo_db", "demo", src("id", "db"), RestoreVolumeOptions{
 		OperationID: "operation", OnCreated: func(name string) { journal = append(journal, name) },
 	})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if !reflect.DeepEqual(journal, []string{"demo_db"}) {
 		t.Fatal(journal)
 	}
@@ -71,7 +71,7 @@ func TestRestoreVolumeMustCarryThisOperationsLabel(t *testing.T) {
 	fake.Push(runner.Result{Stdout: `[{"Labels": {"io.homelab-backup.service": "demo",
 		"io.homelab-backup.source": "db", "io.homelab-backup.operation": "another-operation"}}]`}, nil)
 	err := CreateRestoreVolume("demo_db", "demo", src("id", "db"), RestoreVolumeOptions{OperationID: "this-operation"})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	for _, argv := range fake.Argvs() {
 		if strings.Join(argv[:3], " ") == "docker volume rm" {
 			t.Fatal("removed a volume it does not own")
@@ -84,7 +84,7 @@ func TestUnexpectedVolumeCreateResultRemovesTheNewVolume(t *testing.T) {
 	fake.Push(runner.Result{Stdout: "unexpected\n"}, nil)
 	fake.Push(runner.Result{}, nil)
 	err := CreateRestoreVolume("demo_db", "demo", src("id", "db"), RestoreVolumeOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if got := fake.Argvs()[1]; !reflect.DeepEqual(got, []string{"docker", "volume", "rm", "demo_db"}) {
 		t.Fatal(got)
 	}
@@ -99,14 +99,14 @@ func TestRestoreVolumeRejectsInvalidModelValues(t *testing.T) {
 	for _, opts := range cases {
 		fake := runnertest.Install(t, &run)
 		err := CreateRestoreVolume("demo_db", "demo", src("id", "db"), opts)
-		wantKind(t, err, errs.ValueError)
+		wantKind(t, err, errs.Invalid)
 		if len(fake.Calls) != 0 {
 			t.Fatal(fake.Argvs())
 		}
 	}
 	fake := runnertest.Install(t, &run)
 	err := CreateRestoreVolume("demo_db", "demo", src("id", "db", "compose_volume", "db"), RestoreVolumeOptions{})
-	wantKind(t, err, errs.ValueError) // Compose volume without a project name
+	wantKind(t, err, errs.Invalid) // Compose volume without a project name
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -118,7 +118,7 @@ func TestDockerEnvironmentRejectsEndpointOverrides(t *testing.T) {
 			t.Setenv(variable, "attacker-controlled")
 			fake := runnertest.Install(t, &run)
 			_, err := ValidateDockerEnvironment()
-			wantKind(t, err, errs.RuntimeError)
+			wantKind(t, err, errs.Failed)
 			if !strings.Contains(err.Error(), variable) || len(fake.Calls) != 0 {
 				t.Fatal(err, fake.Argvs())
 			}
@@ -140,7 +140,7 @@ func TestDockerEnvironmentRequiresLocalRootfulUnixSocket(t *testing.T) {
 		fake.Push(runner.Result{Stdout: c[0]}, nil)
 		fake.Push(runner.Result{Stdout: c[1]}, nil)
 		_, err := ValidateDockerEnvironment()
-		wantKind(t, err, errs.RuntimeError)
+		wantKind(t, err, errs.Failed)
 	}
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{Stdout: "\"unix:///var/run/docker.sock\"\n"}, nil)
@@ -159,7 +159,7 @@ func TestDockerEnvironmentRequiresLocalRootfulUnixSocket(t *testing.T) {
 func TestRequiredPathMustExist(t *testing.T) {
 	m := withSources(t, t.TempDir(), []any{src("id", "data", "path", "missing")}, nil)
 	err := ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, false)
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	// hooks mode tolerates a missing path; an optional source is skipped.
 	must(t, ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, true))
 	m = withSources(t, t.TempDir(), []any{src("id", "data", "path", "missing", "required", false)}, nil)
@@ -174,7 +174,7 @@ func TestRuntimeValidationRejectsIncludeForFileAndSymlinkSources(t *testing.T) {
 	must(t, os.Symlink("file", filepath.Join(stack, "link")))
 	for _, name := range []string{"file", "link"} {
 		m := withSources(t, root, []any{src("id", name, "path", name, "include", []any{"payload/**"})}, nil)
-		wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, false), errs.ValueError)
+		wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, false), errs.Invalid)
 	}
 }
 
@@ -194,7 +194,7 @@ func TestMissingRequiredVolumeIsRefusedByRuntimeValidation(t *testing.T) {
 	m := withSources(t, t.TempDir(), nil, []any{src("id", "db", "name", "missing-db")})
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{}, noSuchVolumeError("missing-db"))
-	wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, false), errs.RuntimeError)
+	wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, false), errs.Failed)
 }
 
 func resolve(t *testing.T, m types.ServiceManifest) []ResolvedVolume {
@@ -210,7 +210,7 @@ func TestMissingRequiredVolumeAbortsBeforeDockerRun(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{}, noSuchVolumeError("missing-db"))
 	_, err := SyncVolumes(helperConfig, filepath.Join(root, "stage"), resolve(t, m), false, SyncOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if !reflect.DeepEqual(fake.Argvs(), [][]string{{"docker", "volume", "inspect", "missing-db"}}) {
 		t.Fatal(fake.Argvs())
 	}
@@ -253,13 +253,13 @@ func TestOptionalVolumeDoesNotHideDockerFailure(t *testing.T) {
 
 func TestDockerStartFailureIsNotAMissingVolume(t *testing.T) {
 	fake := runnertest.Install(t, &run)
-	fake.Push(runner.Result{}, errs.OSErrorFor(2, "docker"))
-	if _, err := DockerVolumeExists("x"); !errs.Is(err, errs.FileNotFoundError) {
+	fake.Push(runner.Result{}, errs.FromErrno(2, "docker"))
+	if _, err := DockerVolumeExists("x"); !errs.Is(err, errs.NotFound) {
 		t.Fatal(err)
 	}
 	fake = runnertest.Install(t, &run)
-	fake.Push(runner.Result{}, errs.OSErrorFor(2, "docker"))
-	if _, err := VolumeHelperImagePresent(helperConfig); !errs.Is(err, errs.FileNotFoundError) {
+	fake.Push(runner.Result{}, errs.FromErrno(2, "docker"))
+	if _, err := VolumeHelperImagePresent(helperConfig); !errs.Is(err, errs.NotFound) {
 		t.Fatal(err)
 	}
 }
@@ -270,7 +270,7 @@ func TestDuplicateResolvedVolumesAreRejected(t *testing.T) {
 	})
 	model := map[string]any{"volumes": map[string]any{"db": map[string]any{"name": "project_db"}}}
 	fake := runnertest.Install(t, &run)
-	wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, model, false), errs.ValueError)
+	wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, model, false), errs.Invalid)
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -280,7 +280,7 @@ func TestComposeResolvedVolumeNameCannotBeAHostPath(t *testing.T) {
 	m := withSources(t, t.TempDir(), nil, []any{src("id", "db", "compose_volume", "db")})
 	model := map[string]any{"volumes": map[string]any{"db": map[string]any{"name": "/etc"}}}
 	fake := runnertest.Install(t, &run)
-	wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, model, false), errs.ValueError)
+	wantKind(t, ValidateRuntimeSources(types.GlobalConfig{}, m, model, false), errs.Invalid)
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -330,7 +330,7 @@ func TestPreResolvedVolumeNameIsRevalidatedAtDockerBoundary(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(stage, "volumes", "db"), 0o700))
 	fake := runnertest.Install(t, &run)
 	_, err := SyncVolumes(helperConfig, stage, []ResolvedVolume{{Source: src("id", "db", "name", "demo-db"), Name: "/etc"}}, true, SyncOptions{})
-	wantKind(t, err, errs.ValueError)
+	wantKind(t, err, errs.Invalid)
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -346,7 +346,7 @@ func TestVolumeRestoreRevalidatesStagedDirectoryWithoutFollowingLinks(t *testing
 	fake := runnertest.Install(t, &run)
 	resolved := []ResolvedVolume{{Source: src("id", "db", "name", "demo-db"), Name: "demo-db"}}
 	_, err := SyncVolumes(helperConfig, stage, resolved, true, SyncOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -360,7 +360,7 @@ func TestMissingVolumeSourceNeverRunsDocker(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	resolved := []ResolvedVolume{{Source: src("id", "db", "name", "demo-db"), Name: "demo-db"}}
 	_, err := SyncVolumes(helperConfig, root, resolved, true, SyncOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -376,7 +376,7 @@ func TestVolumeRestoreRejectsStagedSymlink(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	resolved := []ResolvedVolume{{Source: src("id", "db", "name", "demo-db"), Name: "demo-db"}}
 	_, err := SyncVolumes(helperConfig, root, resolved, true, SyncOptions{})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if len(fake.Calls) != 0 {
 		t.Fatal(fake.Argvs())
 	}
@@ -445,7 +445,7 @@ func TestMissingImageWithoutDockerfileFailsWithRemediation(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{}, &runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1, Stderr: "no"})
 	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag})
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if !strings.Contains(err.Error(), "backupctl install") {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestNoDockerWritersRefusesRunningProjectAndMountedSources(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{Stdout: "c1\nc2\n"}, nil)
 	err := ValidateNoDockerWriters(m, "webproj", nil, true)
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	if !reflect.DeepEqual(fake.Argvs(), [][]string{{"docker", "ps", "-q", "--filter", "label=com.docker.compose.project=webproj"}}) {
 		t.Fatal(fake.Argvs())
 	}
@@ -516,7 +516,7 @@ func TestNoDockerWritersRefusesRunningProjectAndMountedSources(t *testing.T) {
 	fake.Push(runner.Result{Stdout: "a\n"}, nil)
 	fake.Push(runner.Result{Stdout: `[{"Id": "a", "Mounts": [{"Type": "bind", "Source": "` +
 		filepath.Join(root, "demo", "data", "x") + `", "RW": true}]}]`}, nil)
-	wantKind(t, ValidateNoDockerWriters(m, "webproj", nil, false), errs.RuntimeError)
+	wantKind(t, ValidateNoDockerWriters(m, "webproj", nil, false), errs.Failed)
 }
 
 func TestDockerProjectContainersIncludeStopped(t *testing.T) {
@@ -538,13 +538,13 @@ func TestValidateVolumeIdentityChecksComposeLabels(t *testing.T) {
 	must(t, err)
 	fake.Push(runner.Result{Stdout: inspect}, nil)
 	_, err = ValidateVolumeIdentity("web_db", "other", "db")
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 	fake.Push(runner.Result{Stdout: `[{"Labels": null}]`}, nil)
 	_, err = ValidateVolumeIdentity("named", "web", "")
 	must(t, err)
 	fake.Push(runner.Result{Stdout: `[]`}, nil)
 	_, err = DockerVolumeDetails("named")
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 }
 
 // Argv checked against parity/golden/backup-stop-mode.txt.
@@ -566,7 +566,7 @@ func TestEstimateVolumeSourceUsesLargerDuFigure(t *testing.T) {
 	fake.Push(runner.Result{}, nil)
 	fake.Push(runner.Result{Stdout: "-5 /src\n"}, nil)
 	_, err = EstimateVolumeSource(helperConfig, src("id", "db"), "dbdata")
-	wantKind(t, err, errs.RuntimeError)
+	wantKind(t, err, errs.Failed)
 
 	fake = runnertest.Install(t, &run)
 	fake.Push(runner.Result{}, noSuchVolumeError("gone"))

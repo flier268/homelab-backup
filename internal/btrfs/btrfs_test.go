@@ -41,7 +41,7 @@ func TestIncompleteLegacyJournalIsRejected(t *testing.T) {
 		}},
 	})
 	_, err := loadState(c, "demo")
-	wantKind(t, err, errs.RuntimeError, "invalid Btrfs snapshot state")
+	wantKind(t, err, errs.Failed, "invalid Btrfs snapshot state")
 }
 
 func TestLegacyWorkspaceAnchorNameIsMigratedForCleanup(t *testing.T) {
@@ -80,7 +80,7 @@ func TestSubvolumeInspectionFailureIncludesCommandDiagnostics(t *testing.T) {
 	_, err := subvolumeDetails("/proc/self/fd/7", detailsOptions{
 		allowPlain: true, filesystemType: "btrfs", passFDs: []int{7}, opened: &unix.Stat_t{Mode: unix.S_IFDIR | 0o755},
 	})
-	wantKind(t, err, errs.RuntimeError, "cannot access device")
+	wantKind(t, err, errs.Failed, "cannot access device")
 }
 
 func TestWorkspaceIsUnderInferredAnchorNotSourceParent(t *testing.T) {
@@ -119,7 +119,7 @@ func TestWorkspaceAnchorRejectsWithoutSafeSameFilesystemParent(t *testing.T) {
 	}
 	install(t, root) // parents above root are not on Btrfs
 	_, err := snapshotWorkspaceAnchor(source)
-	wantKind(t, err, errs.RuntimeError, "mount the Btrfs top-level or a common parent")
+	wantKind(t, err, errs.Failed, "mount the Btrfs top-level or a common parent")
 }
 
 // identityEntry writes a valid journal entry and its snapshot and returns
@@ -184,7 +184,7 @@ func TestCleanupRejectsEachSnapshotIdentityMismatch(t *testing.T) {
 			_, world, _, e := identityEntry(t, phaseReady)
 			world.subvolumes[e.SnapshotPath] = tc.details
 			_, _, err := validateCleanupIdentity(e, false)
-			wantKind(t, err, errs.RuntimeError, tc.reason)
+			wantKind(t, err, errs.Failed, tc.reason)
 		})
 	}
 }
@@ -193,11 +193,11 @@ func TestCleanupRejectsFilesystemOrWorkspaceIdentityMismatch(t *testing.T) {
 	root, world, _, e := identityEntry(t, phaseReady)
 	world.fsUUID = strings.Repeat("f", 32)
 	_, _, err := validateCleanupIdentity(e, false)
-	wantKind(t, err, errs.RuntimeError, "filesystem UUID")
+	wantKind(t, err, errs.Failed, "filesystem UUID")
 
 	e.WorkspacePath = root + "/container/" + SnapshotDirectory
 	_, _, err = validateCleanupIdentity(e, false)
-	wantKind(t, err, errs.RuntimeError, "unexpected snapshot path")
+	wantKind(t, err, errs.Failed, "unexpected snapshot path")
 }
 
 func TestCreatingRecoveryAdoptsExistingSnapshotBeforeDelete(t *testing.T) {

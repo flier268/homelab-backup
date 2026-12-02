@@ -160,8 +160,8 @@ func TestDocsRunsWithoutRootConfigOrBackupLock(t *testing.T) {
 
 func TestDocsAndUpgradeErrorsAreErrorLines(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
-	patch(t, &cmdDocs, func() error { return errs.New(docs.DocsError, "no guide") })
-	patch(t, &cmdUpg, func() error { return errs.New(upgrade.UpgradeError, "no release") })
+	patch(t, &cmdDocs, func() error { return errs.New(docs.DocsFailed, "no guide") })
+	patch(t, &cmdUpg, func() error { return errs.New(upgrade.UpgradeFailed, "no release") })
 	for _, argv := range [][]string{{"docs"}, {"upgrade"}} {
 		_, errOut := capture(t)
 		if code := Main(argv); code != 1 || strings.Count(errOut.String(), "ERROR: ") != 1 || strings.Contains(errOut.String(), "BACKUPCTL_DEBUG") {
@@ -450,7 +450,7 @@ func TestErrorToExitMapping(t *testing.T) {
 	if code, text := runLocked(t, errs.ExitMessage("ERROR: boom")); code != 1 || text != "ERROR: boom\n" {
 		t.Fatalf("exit %d, %q", code, text)
 	}
-	if code, text := runLocked(t, errs.New(errs.KeyboardInterrupt, "")); code != 130 || !strings.Contains(text, "ERROR: interrupted by user") {
+	if code, text := runLocked(t, errs.New(errs.UserInterrupt, "")); code != 130 || !strings.Contains(text, "ERROR: interrupted by user") {
 		t.Fatalf("exit %d, %q", code, text)
 	}
 	code, text := runLocked(t, errs.NewRemediableCommand("bad mode", "chmod", "600", "/x"))

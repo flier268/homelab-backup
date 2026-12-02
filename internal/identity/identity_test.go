@@ -33,7 +33,7 @@ func TestValidateIdentity(t *testing.T) {
 	}
 	for _, value := range invalid {
 		_, err := ValidateIdentity(value, "user")
-		if err == nil || err.Error() != invalidMessage || !errs.Is(err, errs.ValueError) {
+		if err == nil || err.Error() != invalidMessage || !errs.Is(err, errs.Invalid) {
 			t.Errorf("ValidateIdentity(%#v) error = %v", value, err)
 		}
 	}
@@ -120,7 +120,7 @@ func TestAccountNameLookup(t *testing.T) {
 func TestAccountUnknownUser(t *testing.T) {
 	fakeLookup(t, nil)
 	_, err := AccountFor("ghost")
-	if err == nil || err.Error() != "local user does not exist: ghost" || !errs.Is(err, errs.ValueError) {
+	if err == nil || err.Error() != "local user does not exist: ghost" || !errs.Is(err, errs.Invalid) {
 		t.Fatalf("err = %v", err)
 	}
 	for _, fn := range []func() error{
@@ -187,7 +187,7 @@ func TestSubprocessIdentity(t *testing.T) {
 	set(1000, 1000)
 	_, err = SubprocessIdentity("1000:1001")
 	want := "cannot run as 1000:1001 without root coordinator privileges"
-	if err == nil || err.Error() != want || !errs.Is(err, errs.PermissionError) {
+	if err == nil || err.Error() != want || !errs.Is(err, errs.Permission) {
 		t.Fatalf("err = %v", err)
 	}
 	_, err = SubprocessIdentity("1001:1000")
@@ -236,9 +236,9 @@ func TestActionUser(t *testing.T) {
 	if err != nil || value != "root" {
 		t.Fatalf("got %v, %v", value, err)
 	}
-	// A missing run_as is a KeyError.
+	// A missing run_as is a MissingKey.
 	_, err = ActionUser(map[string]any{"name": "x"})
-	if err == nil || !strings.Contains(err.Error(), "run_as") || !errs.Is(err, errs.KeyError) {
+	if err == nil || !strings.Contains(err.Error(), "run_as") || !errs.Is(err, errs.MissingKey) {
 		t.Fatalf("err = %v", err)
 	}
 	// A present but non-string value is returned as is; AccountFor rejects it.

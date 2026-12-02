@@ -80,7 +80,7 @@ func (t *SnapshotTransaction) snapshotSource(state *journal, source map[string]a
 	}
 	fd, metadata, err := security.OpenDataPath(sourcePath)
 	if err != nil {
-		if required, ok := source["required"].(bool); ok && !required && errs.Is(err, errs.FileNotFoundError) {
+		if required, ok := source["required"].(bool); ok && !required && errs.Is(err, errs.NotFound) {
 			return nil
 		}
 		return err
@@ -119,14 +119,14 @@ func (t *SnapshotTransaction) snapshotSource(state *journal, source map[string]a
 		return err
 	}
 	if workspaceUUID != fsUUID {
-		return errs.Runtime("Btrfs snapshot workspace is not on the source filesystem: %s", workspace)
+		return errs.Failedf("Btrfs snapshot workspace is not on the source filesystem: %s", workspace)
 	}
 	conflicts, err := t.conflicts(workspace)
 	if err != nil {
 		return err
 	}
 	if len(conflicts) > 0 {
-		return errs.Runtime("Btrfs snapshot workspace is mounted by containers: %s", strings.Join(conflicts, ", "))
+		return errs.Failedf("Btrfs snapshot workspace is mounted by containers: %s", strings.Join(conflicts, ", "))
 	}
 	sourceID, _ := source["id"].(string)
 	snapshot := workspace + "/" + snapshotName(state.Service, state.OperationID, sourceID)
@@ -154,10 +154,10 @@ func (t *SnapshotTransaction) snapshotSource(state *journal, source map[string]a
 		return err
 	}
 	if !details.ReadOnly {
-		return errs.Runtime("Btrfs created a writable snapshot: %s", snapshot)
+		return errs.Failedf("Btrfs created a writable snapshot: %s", snapshot)
 	}
 	if details.ParentUUID != sourceDetails.UUID {
-		return errs.Runtime("Btrfs snapshot parent UUID does not match source: %s", snapshot)
+		return errs.Failedf("Btrfs snapshot parent UUID does not match source: %s", snapshot)
 	}
 	e.SnapshotSubvolumeID, e.SnapshotUUID = &details.ID, &details.UUID
 	e.Phase = phaseReady

@@ -679,7 +679,7 @@ func TestInterruptDuringHelperBuildDiscardsTheRelease(t *testing.T) {
 		return nil
 	}
 	err := h.install()
-	if !errs.Is(err, errs.KeyboardInterrupt) {
+	if !errs.Is(err, errs.UserInterrupt) {
 		t.Fatalf("install = %v", err)
 	}
 	if h.current() != first || len(h.releaseNames()) != 1 {

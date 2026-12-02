@@ -54,7 +54,7 @@ func parseUnit(t *testing.T, name string) unitFile {
 }
 
 // get fails the test when the section or key is missing (configparser's
-// KeyError).
+// MissingKey).
 func (u unitFile) get(t *testing.T, section, key string) string {
 	t.Helper()
 	value, ok := u[section][key]

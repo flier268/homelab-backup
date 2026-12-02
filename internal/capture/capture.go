@@ -33,7 +33,7 @@ type Result struct {
 
 // CheckBackupSpace requires the staging filesystem to
 // keep runner.MinFreeBytes free after estimated more bytes. A shortfall is
-// a WARNING, and a RuntimeError unless allowLowSpace.
+// a WARNING, and a Failed unless allowLowSpace.
 func CheckBackupSpace(c types.GlobalConfig, m types.ServiceManifest, stage string, estimated int64, allowLowSpace bool) error {
 	free, err := diskFree(stage)
 	if err != nil {
@@ -51,7 +51,7 @@ func CheckBackupSpace(c types.GlobalConfig, m types.ServiceManifest, stage strin
 		fmt.Fprintln(stdio.Err, "WARNING: continuing because --allow-low-space was specified.")
 		return nil
 	}
-	return errs.Runtime("insufficient backup staging space; free additional space or explicitly use --allow-low-space")
+	return errs.Failedf("insufficient backup staging space; free additional space or explicitly use --allow-low-space")
 }
 
 // syncOptions tune syncStage.
@@ -313,7 +313,7 @@ func captureSnapshot(ctx StageContext) (result Result, err error) {
 func CaptureStage(ctx StageContext) (Result, error) {
 	handler, ok := modeHandlers[ctx.Mode]
 	if !ok {
-		return Result{}, errs.Runtime("unsupported consistency mode: %s", ctx.Mode)
+		return Result{}, errs.Failedf("unsupported consistency mode: %s", ctx.Mode)
 	}
 	return handler(ctx)
 }

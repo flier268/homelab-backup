@@ -6,10 +6,10 @@ import (
 	"time"
 )
 
-// SIGINT is turned into one KeyboardInterrupt error. The signal handler
+// SIGINT is turned into one UserInterrupt error. The signal handler
 // records it here (Interrupt) and the blocking point in flight delivers it
 // (TakeInterrupt): runner.Run, action waits, lock waits, prompts and HTTP
-// requests return a KeyboardInterrupt error, which unwinds through the
+// requests return a UserInterrupt error, which unwinds through the
 // normal error path so deferred cleanups run. A pending interrupt is
 // delivered once; cleanup code that runs afterwards (docker start, btrfs
 // subvolume delete) runs normally unless another SIGINT arrives, in which
@@ -21,11 +21,11 @@ var (
 	interruptWake    = make(chan struct{})
 )
 
-// interruptError is a delivered KeyboardInterrupt.
+// interruptError is a delivered UserInterrupt.
 type interruptError struct{}
 
 func (interruptError) Error() string { return "interrupted by user" }
-func (interruptError) Kind() *Kind   { return KeyboardInterrupt }
+func (interruptError) Kind() *Kind   { return UserInterrupt }
 
 // Interrupt records a SIGINT. It is called by the signal handler and never
 // blocks; several signals before a delivery count as one.
@@ -54,7 +54,7 @@ func InterruptPending() bool {
 }
 
 // TakeInterrupt delivers a pending interrupt: it clears it and returns a
-// KeyboardInterrupt error. Without one it returns nil.
+// UserInterrupt error. Without one it returns nil.
 func TakeInterrupt() error {
 	interruptMu.Lock()
 	defer interruptMu.Unlock()
@@ -68,11 +68,11 @@ func TakeInterrupt() error {
 
 // KeepPending is for best-effort helpers (a ping or probe) that return no
 // error but must not swallow an interrupt: when err is a
-// KeyboardInterrupt it is recorded again, so the next blocking point (or
+// UserInterrupt it is recorded again, so the next blocking point (or
 // cli.Main) delivers it, and KeepPending reports true; the helper then
 // returns its neutral result without warnings.
 func KeepPending(err error) bool {
-	if !Is(err, KeyboardInterrupt) {
+	if !Is(err, UserInterrupt) {
 		return false
 	}
 	Interrupt()
@@ -81,7 +81,7 @@ func KeepPending(err error) bool {
 
 // Await waits for a value from ch or for an interrupt, whichever comes
 // first. On an interrupt it returns the zero value and the
-// KeyboardInterrupt; whatever was sending on ch is abandoned.
+// UserInterrupt; whatever was sending on ch is abandoned.
 func Await[T any](ch <-chan T) (T, error) {
 	for {
 		select {
@@ -96,7 +96,7 @@ func Await[T any](ch <-chan T) (T, error) {
 	}
 }
 
-// Sleep is time.Sleep that a SIGINT cuts short with a KeyboardInterrupt.
+// Sleep is time.Sleep that a SIGINT cuts short with a UserInterrupt.
 func Sleep(d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
@@ -120,13 +120,13 @@ func InterruptContext() (ctx context.Context, cancel context.CancelFunc) {
 	return ctx, cancel
 }
 
-// containsInterrupt reports whether a KeyboardInterrupt is anywhere in err's
+// containsInterrupt reports whether a UserInterrupt is anywhere in err's
 // chain. Nothing in the code base is meant to catch and re-wrap an
 // interrupt, so a wrapper around one is still reported as the interrupt by
 // KindOf and cannot hide it from the exit handling.
 func containsInterrupt(err error) bool {
 	for err != nil {
-		if k, ok := err.(Kinded); ok && k.Kind() == KeyboardInterrupt {
+		if k, ok := err.(Kinded); ok && k.Kind() == UserInterrupt {
 			return true
 		}
 		switch u := err.(type) {

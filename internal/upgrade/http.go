@@ -58,7 +58,7 @@ func (c *deadlineConn) Write(p []byte) (int, error) {
 // openHTTP fetches one release asset: GET releaseBaseURL/name with the homelab-backup
 // User-Agent; any non-2xx status after redirects is an error.
 // A SIGINT cancels the request and the body reads, which then return the
-// KeyboardInterrupt error.
+// UserInterrupt error.
 func openHTTP(name string) (io.ReadCloser, error) {
 	ctx, cancel := errs.InterruptContext()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseBaseURL+"/"+name, nil)
@@ -81,7 +81,7 @@ func openHTTP(name string) (io.ReadCloser, error) {
 	return &interruptibleBody{response.Body, cancel}, nil
 }
 
-// interruptOr returns the pending KeyboardInterrupt in place of err.
+// interruptOr returns the pending UserInterrupt in place of err.
 func interruptOr(err error) error {
 	if errs.InterruptPending() {
 		return errs.TakeInterrupt()

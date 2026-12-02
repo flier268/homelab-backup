@@ -90,7 +90,7 @@ func PublishArchive(source, archive, mode string, failAfterPublish bool) (err er
 			return osErr("unlink", temporary, e)
 		}
 	}
-	publicationErr := errs.New(errs.OSError, "injected late publication failure")
+	publicationErr := errs.New(errs.OS, "injected late publication failure")
 	if !failAfterPublish {
 		if publicationErr = fsyncErr(dirFD); publicationErr == nil {
 			return nil
@@ -293,7 +293,7 @@ func PublishBundle(sourceRoot, targetRoot string, o BundleOptions) (err error) {
 		}
 	}
 	if o.FailAfter {
-		return errs.Runtime("injected configuration publication failure")
+		return errs.Failedf("injected configuration publication failure")
 	}
 
 	if _, e := os.Lstat(targetRoot); e == nil {
@@ -310,7 +310,7 @@ func PublishBundle(sourceRoot, targetRoot string, o BundleOptions) (err error) {
 				return osErr("lstat", target, err)
 			}
 			if st.Mode&unix.S_IFMT != unix.S_IFREG {
-				return errs.Runtime("refusing non-regular config target: %s", target)
+				return errs.Failedf("refusing non-regular config target: %s", target)
 			}
 		}
 		retired := filepath.Join(parent, retiredPrefix+strings.TrimPrefix(filepath.Base(generation), nextPrefix))
@@ -330,7 +330,7 @@ func PublishBundle(sourceRoot, targetRoot string, o BundleOptions) (err error) {
 	committed = true
 	e := error(nil)
 	if o.FailAfterCommit {
-		e = errs.New(errs.OSError, "injected post-commit directory sync failure")
+		e = errs.New(errs.OS, "injected post-commit directory sync failure")
 	} else {
 		e = fsyncPath(parent, true)
 	}

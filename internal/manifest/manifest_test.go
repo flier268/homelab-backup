@@ -82,7 +82,7 @@ func TestMissingEnvFileIsRejectedAndImplicitDotenvIsIgnored(t *testing.T) {
 		t.Fatalf("%v %v", cmd, err)
 	}
 	m["compose"] = obj{"env_file": "missing.env"}
-	if _, err := ComposeCmd(m); !errs.Is(err, errs.FileNotFoundError) {
+	if _, err := ComposeCmd(m); !errs.Is(err, errs.NotFound) {
 		t.Fatalf("want FileNotFoundError, got %v", err)
 	}
 }
@@ -109,7 +109,7 @@ func TestComposeModelAndActualVolumeName(t *testing.T) {
 		}
 	}
 	for _, item := range []obj{{"compose_volume": "plain"}, {"compose_volume": "bad"}, {"compose_volume": "missing"}, {"id": "x"}, {"name": "../x"}} {
-		if _, err := ActualVolumeName(m, item, model); !errs.Is(err, errs.ValueError) {
+		if _, err := ActualVolumeName(m, item, model); !errs.Is(err, errs.Invalid) {
 			t.Errorf("%v: %v", item, err)
 		}
 	}
@@ -136,7 +136,7 @@ func TestComposeModelReportsCommandFailureAndBadJSON(t *testing.T) {
 		t.Errorf("stderr %q", s)
 	}
 	fake.Push(runner.Result{Stdout: "not json"}, nil)
-	if _, err := ComposeModel(m); !errs.Is(err, errs.RuntimeError) {
+	if _, err := ComposeModel(m); !errs.Is(err, errs.Failed) {
 		t.Errorf("bad JSON: %v", err)
 	}
 }
@@ -259,13 +259,13 @@ func TestExplicitManifestIgnoresUnrelatedBrokenManifests(t *testing.T) {
 
 func TestExplicitManifestRejectsUnsafeNamesAndMismatchedService(t *testing.T) {
 	for _, name := range []string{"../outside", "", "bad name"} {
-		if _, err := Manifest(types.GlobalConfig{"services_root": "/nonexistent"}, name); !errs.Is(err, errs.ValueError) {
+		if _, err := Manifest(types.GlobalConfig{"services_root": "/nonexistent"}, name); !errs.Is(err, errs.Invalid) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
 	root, cfg := newRoot(t)
 	service(t, root, "good", "version: 1\nservice: other\n")
-	if _, err := Manifest(cfg, "good"); !errs.Is(err, errs.ValueError) {
+	if _, err := Manifest(cfg, "good"); !errs.Is(err, errs.Invalid) {
 		t.Errorf("mismatched service accepted: %v", err)
 	}
 }

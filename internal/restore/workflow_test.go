@@ -55,7 +55,7 @@ func TestRestoreDownloadWorkflowUsesDeterministicWorkspace(t *testing.T) {
 	if out.String() != "Restored snapshot for demo: "+workspace+"\n" {
 		t.Fatalf("stdout = %q", out)
 	}
-	if _, _, err := RestoreOne(types.GlobalConfig{}, "../x", "latest", "keep", false); !errs.Is(err, errs.ValueError) {
+	if _, _, err := RestoreOne(types.GlobalConfig{}, "../x", "latest", "keep", false); !errs.Is(err, errs.Invalid) {
 		t.Fatalf("invalid service: %v", err)
 	}
 }
@@ -64,7 +64,7 @@ func TestApplyWorkflowRollsBackAndPreservesPrimaryError(t *testing.T) {
 	_, errOut := quiet(t)
 	var events []string
 	plan := &RestorePlan{Mode: "rebuild", Manifest: map[string]any{}}
-	failure := errs.Runtime("restore failed")
+	failure := errs.Failedf("restore failed")
 	patch(t, &prepareRestorePlanFn, func(types.GlobalConfig, types.ServiceManifest, string) (*RestorePlan, error) { return plan, nil })
 	record := func(name string) func() error {
 		return func() error { events = append(events, name); return nil }

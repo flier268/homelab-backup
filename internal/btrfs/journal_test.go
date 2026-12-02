@@ -72,13 +72,13 @@ func TestJournalAcceptReject(t *testing.T) {
 				t.Fatalf("rejected: %v", err)
 			}
 			if !tc.accept {
-				wantKind(t, err, errs.RuntimeError, "invalid Btrfs snapshot state")
+				wantKind(t, err, errs.Failed, "invalid Btrfs snapshot state")
 			}
 		})
 	}
 	for _, text := range []string{"{", "[]", `{"version": 1}`, `{"version": 1, "service": "demo", "operation_id": "` + testOperationID + `", "snapshots": []} x`} {
 		writeJournal(t, c, text)
-		if _, err := loadState(c, "demo"); !errs.Is(err, errs.RuntimeError) {
+		if _, err := loadState(c, "demo"); !errs.Is(err, errs.Failed) {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -102,7 +102,7 @@ func TestUnprotectedJournalCannotBeLoaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := loadState(c, "demo")
-	wantKind(t, err, errs.RuntimeError, "cannot load Btrfs snapshot state")
+	wantKind(t, err, errs.Failed, "cannot load Btrfs snapshot state")
 }
 
 // TestSavedJournalKeepsIntegersAndNulls checks what the journal
@@ -161,14 +161,14 @@ func TestSnapshotStateServices(t *testing.T) {
 	if err := os.Chmod(root+"/state", 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SnapshotStateServices(c); !errs.Is(err, errs.ValueError) {
+	if _, err := SnapshotStateServices(c); !errs.Is(err, errs.Invalid) {
 		t.Fatal(err)
 	}
 }
 
 func TestStatePathMustStayInStateRoot(t *testing.T) {
 	_, err := statePath(map[string]any{"state_root": "/state"}, "x/../../etc")
-	wantKind(t, err, errs.ValueError, "escapes state_root")
+	wantKind(t, err, errs.Invalid, "escapes state_root")
 	if got, _ := statePath(map[string]any{"state_root": "/"}, "demo"); got != "/.demo.btrfs-snapshots.json" {
 		t.Fatal(got)
 	}
@@ -195,7 +195,7 @@ func TestSubvolumeShowParser(t *testing.T) {
 		if tc.ok != (err == nil) || got != tc.want {
 			t.Errorf("%q: %+v %v", tc.output, got, err)
 		}
-		if err != nil && !errs.Is(err, errs.RuntimeError) {
+		if err != nil && !errs.Is(err, errs.Failed) {
 			t.Errorf("%q: kind %v", tc.output, err)
 		}
 	}

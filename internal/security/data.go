@@ -40,7 +40,7 @@ func walkDirectories(parts []string, missing missingFunc, visit func(relative st
 				return -1, false, err
 			}
 		case err == unix.ELOOP || err == unix.ENOTDIR:
-			return -1, false, errs.Value("data path component is not a real directory: /%s", relative)
+			return -1, false, errs.Invalidf("data path component is not a real directory: /%s", relative)
 		case err != nil:
 			return -1, false, pathError("open", "/"+relative, err)
 		}
@@ -75,7 +75,7 @@ func dataPath(path string) ([]string, string, error) {
 		return nil, "", err
 	}
 	if p.equal(posixPath{root: "/"}) {
-		return nil, "", errs.Value("data path must not be the filesystem root: /")
+		return nil, "", errs.Invalidf("data path must not be the filesystem root: /")
 	}
 	return p.parent().parts, p.name(), nil
 }
@@ -130,7 +130,7 @@ func openDataPath(path string, captureParents bool) (int, unix.Stat_t, []Ancesto
 	case unix.S_IFLNK:
 		flags = unix.O_PATH | unix.O_NOFOLLOW
 	default:
-		return -1, none, nil, errs.Value("unsupported payload object: %s", path)
+		return -1, none, nil, errs.Invalidf("unsupported payload object: %s", path)
 	}
 	fd, err := openat(parentFD, name, flags, 0)
 	if err != nil {
@@ -138,7 +138,7 @@ func openDataPath(path string, captureParents bool) (int, unix.Stat_t, []Ancesto
 	}
 	opened, err := fstat(fd)
 	if err == nil && opened.Mode&unix.S_IFMT != listed.Mode&unix.S_IFMT {
-		err = errs.Runtime("data path changed while being opened: %s", path)
+		err = errs.Failedf("data path changed while being opened: %s", path)
 	}
 	if err != nil {
 		closeFD(fd)
@@ -203,7 +203,7 @@ func (s ObjectState) Equal(other ObjectState) bool {
 
 // DataObjectState returns the state of an open object and, for a
 // directory, of its children. A child that changes
-// between type (directory or not) and open is a RuntimeError.
+// between type (directory or not) and open is a Failed.
 func DataObjectState(fd int) (ObjectState, error) {
 	own, err := DataObjectMetadataState(fd)
 	if err != nil || own.Type != unix.S_IFDIR {
@@ -217,7 +217,7 @@ func DataObjectState(fd int) (ObjectState, error) {
 	state := ObjectState{Metadata: own}
 	for _, name := range names {
 		listed, err := fstatat(fd, name)
-		if errs.Is(err, errs.FileNotFoundError) {
+		if errs.Is(err, errs.NotFound) {
 			// A vanished entry counts as a non-directory; the open below
 			// then fails.
 			listed, err = unix.Stat_t{}, nil
@@ -236,7 +236,7 @@ func DataObjectState(fd int) (ObjectState, error) {
 		}
 		child, err := DataObjectMetadataState(childFD)
 		if err == nil && (child.Type == unix.S_IFDIR) != isDir {
-			err = errs.Runtime("data object changed while capturing state")
+			err = errs.Failedf("data object changed while capturing state")
 		}
 		var childState ObjectState
 		if err == nil {
@@ -303,7 +303,7 @@ func identityOf(st unix.Stat_t) FileIdentity {
 type OpenDataParentOptions struct {
 	// CreateMetadata is the recorded ancestor chain used to recreate
 	// missing ancestors. A missing ancestor without a matching record is a
-	// RuntimeError ("snapshot lacks metadata").
+	// Failed ("snapshot lacks metadata").
 	CreateMetadata []AncestorMetadata
 	// OnCreate is called with the absolute path and identity of every
 	// recreated ancestor after it was made durable. An error aborts the
@@ -324,7 +324,7 @@ func OpenDataParent(path string, opts OpenDataParentOptions) (int, string, error
 	create := func(parentFD int, component, relative string) (int, bool, error) {
 		record, ok := expectedRecord(opts.CreateMetadata, relative)
 		if !ok {
-			return -1, false, errs.Runtime("snapshot lacks metadata for missing data ancestor: /%s", relative)
+			return -1, false, errs.Failedf("snapshot lacks metadata for missing data ancestor: /%s", relative)
 		}
 		if err := retry(func() error { return unix.Mkdirat(parentFD, component, 0o700) }); err != nil {
 			return -1, false, pathError("mkdir", "/"+relative, err)
@@ -399,7 +399,7 @@ func RemoveDataEntry(parentFD int, name string) error {
 	if err == nil {
 		err = removeEntryAt(parentFD, name, uint64(st.Dev))
 	}
-	if err != nil && !errs.Is(err, errs.FileNotFoundError) {
+	if err != nil && !errs.Is(err, errs.NotFound) {
 		return err
 	}
 	return syncFD(parentFD)
@@ -416,7 +416,7 @@ func removeEntryAt(parentFD int, name string, device uint64) error {
 		return unlinkat(parentFD, name, 0)
 	}
 	if uint64(st.Dev) != device {
-		return errs.Value("refusing to remove cross-device directory: %s", name)
+		return errs.Invalidf("refusing to remove cross-device directory: %s", name)
 	}
 	childFD, err := openat(parentFD, name, dirFlags, 0)
 	if err != nil {
@@ -456,9 +456,9 @@ func ValidateSourceTree(fd int, displayPath, filesystemType string) error {
 	case err != nil:
 		return err
 	case result.ReturnCode != 0:
-		return errs.Runtime("cannot inspect Btrfs subvolumes below %s", displayPath)
+		return errs.Failedf("cannot inspect Btrfs subvolumes below %s", displayPath)
 	case strings.TrimSpace(result.Stdout) != "":
-		return errs.Value("nested Btrfs subvolume is not supported: %s; "+
+		return errs.Invalidf("nested Btrfs subvolume is not supported: %s; "+
 			"declare each nested subvolume as a separate source", displayPath)
 	}
 	return nil

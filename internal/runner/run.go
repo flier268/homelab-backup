@@ -38,7 +38,7 @@ type Options struct {
 	// Quiet suppresses the "+ cmd" line.
 	Quiet bool
 	// Timeout of 0 means none. When it expires the child is killed and a
-	// TimeoutExpired error is returned.
+	// TimedOut error is returned.
 	Timeout time.Duration
 }
 
@@ -67,7 +67,7 @@ func Run(argv []string, opts Options) (Result, error) {
 		panic("runner.Run: empty argv")
 	}
 	// A SIGINT that arrived since the last blocking point is delivered as a
-	// KeyboardInterrupt before anything is started.
+	// UserInterrupt before anything is started.
 	if err := errs.TakeInterrupt(); err != nil {
 		return Result{Argv: append([]string(nil), argv...)}, err
 	}
@@ -114,7 +114,7 @@ func Run(argv []string, opts Options) (Result, error) {
 	if cmd.ProcessState != nil && !cmd.ProcessState.Success() {
 		awaitInterruptRace()
 	}
-	// A SIGINT during the run is a KeyboardInterrupt whatever the child's
+	// A SIGINT during the run is a UserInterrupt whatever the child's
 	// status.
 	if err := errs.TakeInterrupt(); err != nil {
 		return result, err
@@ -243,7 +243,7 @@ func envList(env map[string]string) []string {
 // others are searched on PATH from env (or from the process environment
 // when env is nil), defaulting to /bin:/usr/bin. A non-executable match
 // only matters when nothing better is found, and then yields a
-// PermissionError instead of FileNotFoundError.
+// Permission instead of NotFound.
 func lookPath(name string, env map[string]string) (string, error) {
 	if strings.Contains(name, "/") {
 		return name, nil
@@ -273,10 +273,10 @@ func lookPath(name string, env map[string]string) (string, error) {
 		}
 		errno = syscall.EACCES
 	}
-	return "", errs.OSErrorFor(errno, name)
+	return "", errs.FromErrno(errno, name)
 }
 
-// startError maps an exec start failure to an OSError-kind error.
+// startError maps an exec start failure to an OS-kind error.
 func startError(err error, argv0, dir string) error {
 	errno := syscall.Errno(0)
 	if !errors.As(err, &errno) {
@@ -286,7 +286,7 @@ func startError(err error, argv0, dir string) error {
 		case errors.Is(err, fs.ErrPermission):
 			errno = syscall.EACCES
 		default:
-			return errs.Errorf(errs.OSError, "%w", err)
+			return errs.Errorf(errs.OS, "%w", err)
 		}
 	}
 	filename := argv0
@@ -297,12 +297,12 @@ func startError(err error, argv0, dir string) error {
 			filename = dir
 		}
 	}
-	return errs.OSErrorFor(errno, filename)
+	return errs.FromErrno(errno, filename)
 }
 
 func timeoutError(argv []string, timeout time.Duration) error {
 	seconds := strconv.FormatFloat(timeout.Seconds(), 'f', -1, 64)
-	return errs.New(errs.TimeoutExpired, fmt.Sprintf(
+	return errs.New(errs.TimedOut, fmt.Sprintf(
 		"command timed out after %s seconds: %s", seconds, shlex.Join(argv)))
 }
 
@@ -331,7 +331,7 @@ func ResolveArgv(argv []string, passFDs []int) ([]string, error) {
 	child := make(map[int]int, len(passFDs))
 	for i, fd := range passFDs {
 		if fd < 0 {
-			return nil, errs.Value("bad value(s) in fds_to_keep")
+			return nil, errs.Invalidf("bad value(s) in fds_to_keep")
 		}
 		if _, dup := child[fd]; !dup {
 			child[fd] = 3 + i
@@ -347,7 +347,7 @@ func ResolveArgv(argv []string, passFDs []int) ([]string, error) {
 			}
 			mapped, ok := child[n]
 			if !ok {
-				failure = errs.Value("argument %q names /proc/self/fd/%d, which is not in PassFDs", arg, n)
+				failure = errs.Invalidf("argument %q names /proc/self/fd/%d, which is not in PassFDs", arg, n)
 				return match
 			}
 			return "/proc/self/fd/" + strconv.Itoa(mapped)
@@ -368,7 +368,7 @@ func dupFDs(fds []int) ([]*os.File, error) {
 		dup, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_DUPFD_CLOEXEC, 0)
 		if e != 0 {
 			closeAll(files)
-			return nil, errs.OSErrorFor(e)
+			return nil, errs.FromErrno(e)
 		}
 		files = append(files, os.NewFile(dup, "fd"+strconv.Itoa(fd)))
 	}

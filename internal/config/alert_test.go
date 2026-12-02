@@ -68,7 +68,7 @@ func TestDocumentedGlobalConfigIsAccepted(t *testing.T) {
 
 func TestParseYAMLTags(t *testing.T) {
 	for _, in := range []string{"x: !!python/object:os.system {}", "x: !local 1", "x: !!set {a}"} {
-		if _, err := ParseYAML(in); !errs.Is(err, YAMLError) {
+		if _, err := ParseYAML(in); !errs.Is(err, YAMLFailed) {
 			t.Errorf("%q accepted: %v", in, err)
 		}
 	}

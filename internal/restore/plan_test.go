@@ -22,7 +22,7 @@ import (
 
 func wantRuntime(t *testing.T, err error, pattern string) {
 	t.Helper()
-	if !errs.Is(err, errs.RuntimeError) || !regexp.MustCompile(pattern).MatchString(err.Error()) {
+	if !errs.Is(err, errs.Failed) || !regexp.MustCompile(pattern).MatchString(err.Error()) {
 		t.Fatalf("err = %v, want RuntimeError matching %q", err, pattern)
 	}
 }
@@ -134,7 +134,7 @@ func writeRebuildInventory(t *testing.T, restored string, paths, volumes []any) 
 func TestComposeEnvSourceIsDeferredAndRequired(t *testing.T) {
 	m, _ := rebuildFixture(t, t.TempDir())
 	m["compose"].(map[string]any)["env_file"] = "compose.env"
-	if _, err := validateRebuildComposeSources(m, "rebuild"); !errs.Is(err, errs.RuntimeError) {
+	if _, err := validateRebuildComposeSources(m, "rebuild"); !errs.Is(err, errs.Failed) {
 		t.Fatalf("missing env source: %v", err)
 	}
 	sources := m["sources"].(map[string]any)

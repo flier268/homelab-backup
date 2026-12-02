@@ -89,7 +89,7 @@ func (f *Fake) Run(argv []string, opts runner.Options) (runner.Result, error) {
 		result, err = f.Handler(argv, opts)
 	case f.pushed:
 		f.t.Errorf("runnertest: unexpected call %q after the scripted responses ran out", argv)
-		return runner.Result{Argv: call.Argv, ChildArgv: child}, errs.Runtime("runnertest: scripted responses exhausted")
+		return runner.Result{Argv: call.Argv, ChildArgv: child}, errs.Failedf("runnertest: scripted responses exhausted")
 	}
 	if result.Argv == nil {
 		result.Argv = call.Argv

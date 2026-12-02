@@ -49,7 +49,7 @@ func testManifest(t *testing.T, over obj) types.ServiceManifest {
 
 func wantValueError(t *testing.T, err error, substring string) {
 	t.Helper()
-	if err == nil || !errs.Is(err, errs.ValueError) || !strings.Contains(err.Error(), substring) {
+	if err == nil || !errs.Is(err, errs.Invalid) || !strings.Contains(err.Error(), substring) {
 		t.Fatalf("want ValueError containing %q, got %v", substring, err)
 	}
 }

@@ -43,7 +43,7 @@ func TestNoFilesystemTypeIsBlocked(t *testing.T) {
 
 func TestSameDeviceBindMountBelowPayloadIsRejected(t *testing.T) {
 	records := []MountRecord{record("/", "ext4", 1), record("/srv/data/app/cache", "ext4", 2)}
-	wantError(t, validateDataMountBoundary("/srv/data", records), errs.ValueError, "nested mount")
+	wantError(t, validateDataMountBoundary("/srv/data", records), errs.Invalid, "nested mount")
 }
 
 func TestDataPathMayItselfBeAMountPoint(t *testing.T) {
@@ -60,7 +60,7 @@ func TestControlRootAcceptsAnyFilesystemAndRejectsNestedMount(t *testing.T) {
 	}
 	nested := []MountRecord{record("/", "ext4", 1), record(filepath.Join(root, "nested"), "ext4", 2)}
 	_, err := validateControlRoot(root, false, nested)
-	wantError(t, err, errs.ValueError, "nested mount")
+	wantError(t, err, errs.Invalid, "nested mount")
 }
 
 // ControlPathPermissionTests
@@ -93,7 +93,7 @@ func TestWritableSharedAncestorDoesNotSuggestChmod(t *testing.T) {
 	patchLstat(t, unix.Stat_t{Mode: unix.S_IFDIR | 0o1777, Uid: 0})
 	patchGeteuid(t, 0)
 	_, err := ValidateControlDirectory(target, false)
-	wantError(t, err, errs.ValueError, "")
+	wantError(t, err, errs.Invalid, "")
 	r := remediable(t, err)
 	if r.SuggestedCommand != nil {
 		t.Errorf("suggested command %q", r.SuggestedCommand)
@@ -110,7 +110,7 @@ func TestUserOwnedSharedAncestorDoesNotSuggestChown(t *testing.T) {
 	patchLstat(t, unix.Stat_t{Mode: unix.S_IFDIR | 0o755, Uid: 1000})
 	patchGeteuid(t, 0)
 	_, err := ValidateControlDirectory(target, false)
-	wantError(t, err, errs.ValueError, "")
+	wantError(t, err, errs.Invalid, "")
 	r := remediable(t, err)
 	if r.SuggestedCommand != nil {
 		t.Errorf("suggested command %q", r.SuggestedCommand)
@@ -127,7 +127,7 @@ func TestWritableControlFileProvidesASafeChmodCommand(t *testing.T) {
 	path := filepath.Join(tempDir(t), "secret with spaces")
 	writeFile(t, path, "secret", 0o666)
 	_, err := ValidateControlFile(path)
-	wantError(t, err, errs.ValueError, "")
+	wantError(t, err, errs.Invalid, "")
 	r := remediable(t, err)
 	if want := []string{"sudo", "chmod", "go-w", "--", path}; !reflect.DeepEqual(r.SuggestedCommand, want) {
 		t.Errorf("suggested command %q, want %q", r.SuggestedCommand, want)
@@ -144,7 +144,7 @@ func TestWritableControlDirectoryRequiresManualReview(t *testing.T) {
 	}
 	patchComponents(t, path)
 	_, err := ValidateControlDirectory(path, false)
-	wantError(t, err, errs.ValueError, "")
+	wantError(t, err, errs.Invalid, "")
 	r := remediable(t, err)
 	if r.SuggestedCommand != nil {
 		t.Errorf("suggested command %q", r.SuggestedCommand)
@@ -172,7 +172,7 @@ func TestBtrfsNestedSubvolumeIsRejected(t *testing.T) {
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{ReturnCode: 0, Stdout: "ID 257 path child\n"}, nil)
 	err = ValidateSourceTree(fd, payload, "btrfs")
-	wantError(t, err, errs.ValueError, "nested Btrfs")
+	wantError(t, err, errs.Invalid, "nested Btrfs")
 	call := fake.Calls[0]
 	wantArgv := []string{"btrfs", "subvolume", "list", "-o", "/proc/self/fd/" + strconv.Itoa(fd)}
 	if !reflect.DeepEqual(call.Argv, wantArgv) {
@@ -203,11 +203,11 @@ func TestSymlinkedPathComponentIsRejected(t *testing.T) {
 		t.Errorf("mode %o", metadata.Mode)
 	}
 	_, _, err = OpenDataPath(filepath.Join(root, "link", "data"))
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 	err = ValidateDataParent(filepath.Join(root, "link", "data", "leaf"), false)
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 	_, _, err = OpenDataParent(filepath.Join(root, "link", "data", "leaf"), OpenDataParentOptions{})
-	wantError(t, err, errs.ValueError, "not a real directory")
+	wantError(t, err, errs.Invalid, "not a real directory")
 }
 
 // The restic environment requires protected regular credential files; the
@@ -229,7 +229,7 @@ func TestResticCredentialsRequireProtectedRegularFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := ValidateControlFile(password)
-	wantError(t, err, errs.ValueError, "group/world writable")
+	wantError(t, err, errs.Invalid, "group/world writable")
 	if err := os.Remove(password); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestResticCredentialsRequireProtectedRegularFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = ValidateControlFile(password)
-	wantError(t, err, errs.ValueError, "regular file")
+	wantError(t, err, errs.Invalid, "regular file")
 }
 
 // DataPathTests
@@ -278,12 +278,12 @@ func TestIntermediateSymlinkIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := OpenDataPath(filepath.Join(trusted, "palworld", "Saved"))
-	wantError(t, err, errs.ValueError, "real directory")
+	wantError(t, err, errs.Invalid, "real directory")
 }
 
 func TestFilesystemRootIsNotADataPath(t *testing.T) {
 	_, _, err := OpenDataPath("/")
-	wantError(t, err, errs.ValueError, "filesystem root")
+	wantError(t, err, errs.Invalid, "filesystem root")
 }
 
 // AtomicPublicationTests
@@ -299,7 +299,7 @@ func TestPublishCallbackRunsBeforeParentFsyncFailure(t *testing.T) {
 	fsync = func(fd int) error {
 		calls++
 		if calls == 2 {
-			return errs.New(errs.OSError, "late fsync failure")
+			return errs.New(errs.OS, "late fsync failure")
 		}
 		return previous(fd)
 	}
@@ -311,7 +311,7 @@ func TestPublishCallbackRunsBeforeParentFsyncFailure(t *testing.T) {
 			return nil
 		},
 	})
-	wantError(t, err, errs.OSError, "late fsync")
+	wantError(t, err, errs.OS, "late fsync")
 	st := stat(t, target)
 	if len(events) != 1 || events[0] != (FileIdentity{Dev: uint64(st.Dev), Ino: st.Ino}) {
 		t.Fatalf("events %+v, target %d:%d", events, st.Dev, st.Ino)
@@ -330,7 +330,7 @@ func TestRequireAbsentPublishDoesNotOverwriteRacingTarget(t *testing.T) {
 	}
 	t.Cleanup(func() { linkat = previous })
 	_, err := AtomicCopyFile(source, target, AtomicCopyOptions{RequireAbsent: true})
-	wantError(t, err, errs.FileExistsError, "")
+	wantError(t, err, errs.Exists, "")
 	if content, _ := os.ReadFile(target); string(content) != "concurrent" {
 		t.Fatalf("target %q", content)
 	}
@@ -362,10 +362,10 @@ func TestReplaceFailurePreservesOldJSON(t *testing.T) {
 	target := filepath.Join(dir, "state.json")
 	writeFile(t, target, "{\"old\": true}\n", 0o600)
 	previous := renameat
-	renameat = func(int, string, int, string) error { return errs.New(errs.OSError, "injected failure") }
+	renameat = func(int, string, int, string) error { return errs.New(errs.OS, "injected failure") }
 	t.Cleanup(func() { renameat = previous })
 	err := AtomicWriteJSON(target, map[string]any{"old": false})
-	wantError(t, err, errs.OSError, "injected")
+	wantError(t, err, errs.OS, "injected")
 	if content, _ := os.ReadFile(target); string(content) != "{\"old\": true}\n" {
 		t.Fatalf("target %q", content)
 	}
@@ -448,7 +448,7 @@ func TestGlobalConfigSymlinkIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := ReadControlText(configPath, ControlFileOptions{})
-	wantError(t, err, errs.ValueError, "regular file")
+	wantError(t, err, errs.Invalid, "regular file")
 }
 
 func TestGroupWritableGlobalConfigIsRejected(t *testing.T) {
@@ -456,7 +456,7 @@ func TestGroupWritableGlobalConfigIsRejected(t *testing.T) {
 	configPath := filepath.Join(tempDir(t), "config.yaml")
 	writeFile(t, configPath, "version: 1\n", 0o660)
 	_, err := ReadControlText(configPath, ControlFileOptions{})
-	wantError(t, err, errs.RemediableValidationErrorKind, "group/world writable")
+	wantError(t, err, errs.RemediableInvalid, "group/world writable")
 }
 
 // The OpenDataParent part of restoring with missing data ancestors:
@@ -508,7 +508,7 @@ func TestRebuildOldSnapshotRefusesToGuessMissingAncestorOwner(t *testing.T) {
 	base := tempDir(t)
 	target := filepath.Join(base, "palworld", "Pal", "Saved")
 	_, _, err := OpenDataParent(target, OpenDataParentOptions{})
-	wantError(t, err, errs.RuntimeError, "lacks metadata")
+	wantError(t, err, errs.Failed, "lacks metadata")
 }
 
 func fstatT(t *testing.T, fd int) unix.Stat_t {

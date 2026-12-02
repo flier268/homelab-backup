@@ -35,7 +35,7 @@ func filesystemUUID(path string) (string, error) {
 	}
 	value := strings.TrimSpace(result.Stdout)
 	if !uuidRE.MatchString(value) {
-		return "", errs.Runtime("cannot determine Btrfs filesystem UUID for %s", path)
+		return "", errs.Failedf("cannot determine Btrfs filesystem UUID for %s", path)
 	}
 	return strings.ToLower(value), nil
 }
@@ -71,7 +71,7 @@ func parseSubvolumeShow(path, output string) (subvolume, error) {
 	uuidText, hasUUID := values["uuid"]
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if !hasID || !hasUUID || err != nil {
-		return subvolume{}, errs.Runtime("cannot parse Btrfs subvolume identity for %s", path)
+		return subvolume{}, errs.Failedf("cannot parse Btrfs subvolume identity for %s", path)
 	}
 	details := subvolume{
 		ID:         id,
@@ -81,7 +81,7 @@ func parseSubvolumeShow(path, output string) (subvolume, error) {
 	}
 	if id <= 0 || !uuidRE.MatchString(details.UUID) ||
 		(details.ParentUUID != "" && !uuidRE.MatchString(details.ParentUUID)) {
-		return subvolume{}, errs.Runtime("invalid Btrfs subvolume identity for %s", path)
+		return subvolume{}, errs.Failedf("invalid Btrfs subvolume identity for %s", path)
 	}
 	return details, nil
 }
@@ -120,7 +120,7 @@ func subvolumeDetails(target string, opts detailsOptions) (*subvolume, error) {
 		target = abs
 		st, err := lstat(target)
 		if err != nil {
-			if opts.allowPlain && errs.Is(err, errs.FileNotFoundError) {
+			if opts.allowPlain && errs.Is(err, errs.NotFound) {
 				return nil, nil
 			}
 			return nil, err
@@ -141,7 +141,7 @@ func subvolumeDetails(target string, opts detailsOptions) (*subvolume, error) {
 		if opts.allowPlain {
 			return nil, nil
 		}
-		return nil, errs.Runtime("path is not a Btrfs subvolume: %s", display)
+		return nil, errs.Failedf("path is not a Btrfs subvolume: %s", display)
 	}
 	result, err := run([]string{"btrfs", "subvolume", "show", target},
 		runner.Options{Capture: true, NoCheck: true, PassFDs: opts.passFDs})
@@ -157,7 +157,7 @@ func subvolumeDetails(target string, opts detailsOptions) (*subvolume, error) {
 		if diagnostic != "" {
 			message += ": " + diagnostic
 		}
-		return nil, errs.New(errs.RuntimeError, message)
+		return nil, errs.New(errs.Failed, message)
 	}
 	details, err := parseSubvolumeShow(display, result.Stdout)
 	if err != nil {
@@ -196,11 +196,11 @@ func snapshotWorkspaceAnchor(source string) (string, error) {
 		if found {
 			return candidate, nil
 		}
-		if err != nil && !errs.Is(err, errs.OSError) && !errs.Is(err, errs.ValueError) && !errs.Is(err, errs.RuntimeError) {
+		if err != nil && !errs.Is(err, errs.OS) && !errs.Is(err, errs.Invalid) && !errs.Is(err, errs.Failed) {
 			return "", err
 		}
 	}
-	return "", errs.Runtime("cannot place a protected Btrfs snapshot workspace outside %s; "+
+	return "", errs.Failedf("cannot place a protected Btrfs snapshot workspace outside %s; "+
 		"mount the Btrfs top-level or a common parent subvolume at a root-protected path", source)
 }
 
@@ -232,7 +232,7 @@ func validateWorkspace(workspace string) (string, error) {
 		return "", err
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFDIR || !allowedOwner(st.Uid, st.Gid) || st.Mode&0o7777 != 0o700 {
-		return "", errs.Value("Btrfs snapshot workspace must be root-only mode 0700: %s", workspace)
+		return "", errs.Invalidf("Btrfs snapshot workspace must be root-only mode 0700: %s", workspace)
 	}
 	return workspace, nil
 }

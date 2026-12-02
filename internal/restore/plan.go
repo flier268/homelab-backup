@@ -51,7 +51,7 @@ func inventoryVolumes(m types.ServiceManifest, inv *Inventory) ([]restoredVolume
 	for _, entry := range inv.Volumes {
 		source, ok := declared[entry.ID]
 		if !ok {
-			return nil, errs.Errorf(errs.KeyError, "restore inventory entry %s is not declared in the snapshot manifest", errs.Quote(entry.ID))
+			return nil, errs.Errorf(errs.MissingKey, "restore inventory entry %s is not declared in the snapshot manifest", errs.Quote(entry.ID))
 		}
 		out = append(out, restoredVolume{source, entry.ActualName, entry.Present})
 	}
@@ -170,19 +170,19 @@ func snapshotManifest(m types.ServiceManifest, root string) (types.ServiceManife
 		return m, nil
 	}
 	text, err := security.ReadControlText(path, security.ControlFileOptions{AllowUnprotected: true})
-	if errs.Is(err, errs.FileNotFoundError) {
-		return nil, errs.Errorf(errs.RuntimeError, "snapshot manifest is missing: %s: %w", path, err)
+	if errs.Is(err, errs.NotFound) {
+		return nil, errs.Errorf(errs.Failed, "snapshot manifest is missing: %s: %w", path, err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	value, err := config.ParseYAML(text)
 	if err != nil {
-		return nil, errs.Errorf(errs.RuntimeError, "snapshot manifest is invalid: %s: %w", path, err)
+		return nil, errs.Errorf(errs.Failed, "snapshot manifest is invalid: %s: %w", path, err)
 	}
 	snapshot, ok := value.(map[string]any)
 	if !ok {
-		return nil, errs.Runtime("snapshot manifest must be a mapping: %s", path)
+		return nil, errs.Failedf("snapshot manifest must be a mapping: %s", path)
 	}
 	snapshot["_path"] = path
 	snapshot["_dir"] = m["_dir"]
@@ -191,7 +191,7 @@ func snapshotManifest(m types.ServiceManifest, root string) (types.ServiceManife
 		return nil, err
 	}
 	if snapshot["service"] != m["service"] {
-		return nil, errs.Runtime("snapshot manifest belongs to %s, expected %s", reprAny(snapshot["service"]), reprAny(m["service"]))
+		return nil, errs.Failedf("snapshot manifest belongs to %s, expected %s", reprAny(snapshot["service"]), reprAny(m["service"]))
 	}
 	return snapshot, nil
 }
@@ -228,7 +228,7 @@ func loadAndValidateRestoreInput(m types.ServiceManifest, root string) (*Invento
 		return nil, err
 	}
 	if !isDirFollow(root) {
-		return nil, errs.Runtime("restore directory does not exist: %s", root)
+		return nil, errs.Failedf("restore directory does not exist: %s", root)
 	}
 	inv, err := LoadRestoreInventory(root, str(m["service"]))
 	if err != nil {
@@ -251,7 +251,7 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 		return "", nil, err
 	}
 	if requireLocalManifest && !isRegular(manifestTarget) {
-		return "", nil, errs.Runtime("apply requires a protected local manifest; download the restore, " +
+		return "", nil, errs.Failedf("apply requires a protected local manifest; download the restore, " +
 			"review and install _meta/backup.yaml, run backupctl validate, then run backupctl apply")
 	}
 	if !manifest.RequiresDocker(m) {
@@ -266,7 +266,7 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 			}
 			source, ok := declared[entry.ID]
 			if !ok {
-				return "", nil, errs.Errorf(errs.KeyError, "restore inventory entry %s is not declared in the snapshot manifest", errs.Quote(entry.ID))
+				return "", nil, errs.Errorf(errs.MissingKey, "restore inventory entry %s is not declared in the snapshot manifest", errs.Quote(entry.ID))
 			}
 			states = append(states, lexists(manifest.SourcePath(m, source)))
 		}
@@ -276,7 +276,7 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 		case !slices.Contains(states, true):
 			return "rebuild", nil, nil
 		}
-		return "", nil, errs.Runtime("mixed existing/missing path target state is not supported")
+		return "", nil, errs.Failedf("mixed existing/missing path target state is not supported")
 	}
 	composeFiles, err := ComposeTargets(m)
 	if err != nil {
@@ -298,7 +298,7 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 		if !lexists(manifestTarget) && !anyPresent {
 			return "rebuild", composeFiles, nil
 		}
-		return "", nil, errs.Runtime("mixed local manifest/Compose state is not supported")
+		return "", nil, errs.Failedf("mixed local manifest/Compose state is not supported")
 	}
 	if allRegular {
 		return "existing", composeFiles, nil
@@ -306,7 +306,7 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 	if !slices.ContainsFunc(composeFiles, lexists) {
 		return "rebuild", composeFiles, nil
 	}
-	return "", nil, errs.Runtime("mixed local manifest/Compose state is not supported")
+	return "", nil, errs.Failedf("mixed local manifest/Compose state is not supported")
 }
 
 // validateRebuildComposeSources returns the deferred Compose sources of m
@@ -335,12 +335,12 @@ func validateRebuildComposeSources(m types.ServiceManifest, mode string) ([]stri
 	}
 	for _, control := range controls {
 		if !targets[control] {
-			return nil, errs.Runtime("every Compose file and env file must be a required snapshot path source")
+			return nil, errs.Failedf("every Compose file and env file must be a required snapshot path source")
 		}
 	}
 	for _, id := range deferred {
 		if !required(byID[id]) {
-			return nil, errs.Runtime("Compose file and env file path sources must be required for rebuild")
+			return nil, errs.Failedf("Compose file and env file path sources must be required for rebuild")
 		}
 	}
 	return deferred, nil
@@ -361,7 +361,7 @@ func validatePathTargets(c types.GlobalConfig, m types.ServiceManifest, inv *Inv
 	for _, source := range sources(m, "paths") {
 		entry := entries[str(source["id"])]
 		if entry == nil {
-			return nil, errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
+			return nil, errs.Errorf(errs.MissingKey, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		target, err := storage.ValidatePathSourcePolicy(c, m, source)
 		if err != nil {
@@ -378,15 +378,15 @@ func validatePathTargets(c types.GlobalConfig, m types.ServiceManifest, inv *Inv
 		exists := lexists(target)
 		if !entry.Present {
 			if mode == "rebuild" && exists {
-				return nil, errs.Runtime("snapshot-absent path already exists during rebuild: %s", target)
+				return nil, errs.Failedf("snapshot-absent path already exists during rebuild: %s", target)
 			}
 			continue
 		}
 		if mode == "existing" && !exists {
-			return nil, errs.Runtime("existing deployment target is missing: %s", target)
+			return nil, errs.Failedf("existing deployment target is missing: %s", target)
 		}
 		if mode == "rebuild" && exists {
-			return nil, errs.Runtime("rebuild target already exists: %s", target)
+			return nil, errs.Failedf("rebuild target already exists: %s", target)
 		}
 	}
 	return targets, nil
@@ -415,11 +415,11 @@ func authorizeAgainstLocal(c types.GlobalConfig, m types.ServiceManifest, inv *I
 		return nil, err
 	}
 	if !reflect.DeepEqual(RestoreFilterProjection(snapshot), RestoreFilterProjection(local)) {
-		return nil, errs.Runtime("snapshot path filters differ from local authorization")
+		return nil, errs.Failedf("snapshot path filters differ from local authorization")
 	}
 	if truthy(m["_restore_manifest_requested"]) &&
 		!reflect.DeepEqual(RestoreAuthorizationProjection(m), RestoreAuthorizationProjection(local)) {
-		return nil, errs.Runtime("snapshot manifest security settings differ from local authorization")
+		return nil, errs.Failedf("snapshot manifest security settings differ from local authorization")
 	}
 	return local, nil
 }
@@ -451,7 +451,7 @@ func authorizeExistingRestore(c types.GlobalConfig, m types.ServiceManifest, inv
 		}
 	}
 	if identity == nil || !reflect.DeepEqual(identity, composeProjection(inv.Compose)) {
-		return nil, "", nil, errs.Runtime("snapshot Compose identity does not match local deployment")
+		return nil, "", nil, errs.Failedf("snapshot Compose identity does not match local deployment")
 	}
 	project := str(identity["project_name"])
 	expected := map[string]string{}
@@ -461,7 +461,7 @@ func authorizeExistingRestore(c types.GlobalConfig, m types.ServiceManifest, inv
 	for _, v := range restored {
 		id := str(v.Source["id"])
 		if name, ok := expected[id]; !ok || name != v.Name {
-			return nil, "", nil, errs.Runtime("inventory volume differs from local deployment: %s", id)
+			return nil, "", nil, errs.Failedf("inventory volume differs from local deployment: %s", id)
 		}
 		if !v.Present {
 			continue
@@ -471,7 +471,7 @@ func authorizeExistingRestore(c types.GlobalConfig, m types.ServiceManifest, inv
 			return nil, "", nil, err
 		}
 		if !exists {
-			return nil, "", nil, errs.Runtime("existing deployment volume is missing: %s", v.Name)
+			return nil, "", nil, errs.Failedf("existing deployment volume is missing: %s", v.Name)
 		}
 		if _, err := validateVolumeIdentity(v.Name, project, str(v.Source["compose_volume"])); err != nil {
 			return nil, "", nil, err
@@ -488,7 +488,7 @@ func authorizeExistingRestore(c types.GlobalConfig, m types.ServiceManifest, inv
 // deployment from the snapshot and returns the Compose project name.
 func authorizeRebuildRestore(m types.ServiceManifest, inv *Inventory, restored []restoredVolume) (string, error) {
 	if inv.Compose == nil || inv.Compose.ProjectName == "" {
-		return "", errs.Runtime("snapshot has no Compose project identity")
+		return "", errs.Failedf("snapshot has no Compose project identity")
 	}
 	for _, v := range restored {
 		if truthy(v.Source["compose_volume"]) {
@@ -502,7 +502,7 @@ func authorizeRebuildRestore(m types.ServiceManifest, inv *Inventory, restored [
 			return "", err
 		}
 		if exists {
-			return "", errs.Runtime("rebuild volume already exists: %s", v.Name)
+			return "", errs.Failedf("rebuild volume already exists: %s", v.Name)
 		}
 	}
 	containers, err := dockerProjectContainers(inv.Compose.ProjectName, true)
@@ -510,7 +510,7 @@ func authorizeRebuildRestore(m types.ServiceManifest, inv *Inventory, restored [
 		return "", err
 	}
 	if len(containers) > 0 {
-		return "", errs.Runtime("rebuild Compose project already has containers")
+		return "", errs.Failedf("rebuild Compose project already has containers")
 	}
 	return inv.Compose.ProjectName, nil
 }
@@ -557,7 +557,7 @@ func PrepareRestorePlan(c types.GlobalConfig, m types.ServiceManifest, root stri
 			return nil, err
 		}
 		if !reflect.DeepEqual(RestoreFilterProjection(snapshot), RestoreFilterProjection(authorized)) {
-			return nil, errs.Runtime("snapshot path filters differ from local authorization")
+			return nil, errs.Failedf("snapshot path filters differ from local authorization")
 		}
 	}
 	filesMode := !manifest.RequiresDocker(authorized)
@@ -608,7 +608,7 @@ func PrepareRestorePlan(c types.GlobalConfig, m types.ServiceManifest, root stri
 		return nil, err
 	}
 	if len(conflicts) > 0 && mode == "rebuild" {
-		return nil, errs.Runtime("rebuild targets are referenced by containers: %s", strings.Join(conflicts, ", "))
+		return nil, errs.Failedf("rebuild targets are referenced by containers: %s", strings.Join(conflicts, ", "))
 	}
 	return plan, nil
 }

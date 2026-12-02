@@ -100,7 +100,7 @@ func echoOff() func() {
 // tool runs an external tool (age, runuser) with explicit stdio and
 // returns its exit status the way a shell reports it (128+N for a signal).
 // The wait can be interrupted: the child is killed and the
-// KeyboardInterrupt returned.
+// UserInterrupt returned.
 func tool(argv []string, in io.Reader, out, errOut io.Writer) (int, error) {
 	if err := errs.TakeInterrupt(); err != nil {
 		return 0, err

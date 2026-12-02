@@ -50,7 +50,7 @@ type pathRestoreOptions struct {
 // of another type so the restored type can take its place.
 func normalizeRestoreTarget(parentFD int, name, kind string) error {
 	st, err := fstatat(parentFD, name)
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil
 	}
 	if err != nil {
@@ -70,7 +70,7 @@ func normalizeRestoreTarget(parentFD int, name, kind string) error {
 func reserveTemporary(parentFD int) (string, int, security.FileIdentity, error) {
 	for range 16 {
 		candidate := ".backupctl-restore-" + tokenHex(8)
-		if err := mkdirat(parentFD, candidate); errs.Is(err, errs.FileExistsError) {
+		if err := mkdirat(parentFD, candidate); errs.Is(err, errs.Exists) {
 			continue
 		} else if err != nil {
 			return "", -1, security.FileIdentity{}, err
@@ -85,7 +85,7 @@ func reserveTemporary(parentFD int) (string, int, security.FileIdentity, error) 
 		}
 		opened, err := fstat(fd)
 		if err == nil && identityOf(initial) != identityOf(opened) {
-			err = errs.Runtime("restore publication directory changed while being opened")
+			err = errs.Failedf("restore publication directory changed while being opened")
 		}
 		if err != nil {
 			closeFD(fd)
@@ -93,7 +93,7 @@ func reserveTemporary(parentFD int) (string, int, security.FileIdentity, error) 
 		}
 		return candidate, fd, identityOf(opened), nil
 	}
-	return "", -1, security.FileIdentity{}, errs.Runtime("cannot reserve a restore publication directory")
+	return "", -1, security.FileIdentity{}, errs.Failedf("cannot reserve a restore publication directory")
 }
 
 // removeTemporary removes the reserved directory if it is still the one
@@ -210,16 +210,16 @@ func restorePathSource(m types.ServiceManifest, root string, source map[string]a
 	switch {
 	case kind == "missing":
 		if required(source) {
-			return errs.Runtime("restored path source is missing: %s", restored)
+			return errs.Failedf("restored path source is missing: %s", restored)
 		}
 		return nil
 	case kind == "file" && !isRegular(restored), kind == "symlink" && !isSymlink(restored),
 		kind == "directory" && !isRealDir(restored):
-		return errs.Runtime("restored %s artifact is missing: %s", kind, restored)
+		return errs.Failedf("restored %s artifact is missing: %s", kind, restored)
 	}
 	switch {
 	case opts.Direct:
-		if _, err := security.ValidateDataPath(target); err != nil && !errs.Is(err, errs.FileNotFoundError) {
+		if _, err := security.ValidateDataPath(target); err != nil && !errs.Is(err, errs.NotFound) {
 			return err
 		}
 	case opts.Rebuild:
@@ -235,7 +235,7 @@ func restorePathSource(m types.ServiceManifest, root string, source map[string]a
 	}
 	entry := pathEntry(inv, str(source["id"]))
 	if entry == nil {
-		return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
+		return errs.Errorf(errs.MissingKey, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 	}
 	var metadata []security.AncestorMetadata
 	if opts.Rebuild {
@@ -256,7 +256,7 @@ func restorePathSource(m types.ServiceManifest, root string, source map[string]a
 		case opts.Rebuild:
 			return restoreRebuildDirectory(restored, parentFD, name, opts.OnPublish)
 		}
-		if err := mkdirat(parentFD, name); err != nil && !errs.Is(err, errs.FileExistsError) {
+		if err := mkdirat(parentFD, name); err != nil && !errs.Is(err, errs.Exists) {
 			return err
 		}
 		targetFD, err := openat(parentFD, name, dirFlags, 0)
@@ -317,14 +317,14 @@ func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 			return err
 		}
 		if len(conflicts) > 0 {
-			return errs.Runtime("restore targets are used by containers: %s", strings.Join(conflicts, ", "))
+			return errs.Failedf("restore targets are used by containers: %s", strings.Join(conflicts, ", "))
 		}
 		remaining, err := dockerProjectContainers(plan.ProjectName, rebuild)
 		if err != nil {
 			return err
 		}
 		if len(remaining) > 0 {
-			return errs.Runtime("Compose project still has running containers after stop: %s", strings.Join(remaining, ", "))
+			return errs.Failedf("Compose project still has running containers after stop: %s", strings.Join(remaining, ", "))
 		}
 	}
 	for _, source := range sources(m, "paths") {
@@ -343,14 +343,14 @@ func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 		}
 		entry := pathEntry(plan.Inventory, str(source["id"]))
 		if entry == nil {
-			return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
+			return errs.Errorf(errs.MissingKey, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		exists := lexists(target)
 		if rebuild && exists {
-			return errs.Runtime("rebuild target appeared during preflight: %s", target)
+			return errs.Failedf("rebuild target appeared during preflight: %s", target)
 		}
 		if !rebuild && entry.Present && !exists {
-			return errs.Runtime("existing target disappeared during preflight: %s", target)
+			return errs.Failedf("existing target disappeared during preflight: %s", target)
 		}
 	}
 	if rebuild && !filesMode {
@@ -369,7 +369,7 @@ func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 				return err
 			}
 			if exists {
-				return errs.Runtime("rebuild volume appeared during preflight: %s", name)
+				return errs.Failedf("rebuild volume appeared during preflight: %s", name)
 			}
 		}
 	}
@@ -380,7 +380,7 @@ func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 		}
 		if plan.Mode == "existing" {
 			if !exists {
-				return errs.Runtime("existing volume disappeared during preflight: %s", v.Name)
+				return errs.Failedf("existing volume disappeared during preflight: %s", v.Name)
 			}
 			if _, err := validateVolumeIdentity(v.Name, plan.ProjectName, str(v.Source["compose_volume"])); err != nil {
 				return err
@@ -403,7 +403,7 @@ func dynamicPreflight(_ types.GlobalConfig, plan *RestorePlan) error {
 			controls = append(controls, target)
 		}
 		if slices.ContainsFunc(controls, lexists) {
-			return errs.Runtime("rebuild control target appeared during preflight")
+			return errs.Failedf("rebuild control target appeared during preflight")
 		}
 	}
 	return nil
@@ -455,7 +455,7 @@ func (c *dataAncestorClaim) label() string { return c.path }
 
 func (c *dataAncestorClaim) rollback() error {
 	parentFD, name, err := security.OpenDataParent(c.path, security.OpenDataParentOptions{})
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil
 	}
 	if err != nil {
@@ -463,7 +463,7 @@ func (c *dataAncestorClaim) rollback() error {
 	}
 	defer closeFD(parentFD)
 	st, err := fstatat(parentFD, name)
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil
 	}
 	if err != nil {
@@ -499,7 +499,7 @@ func (c *dataPathClaim) rollback() error {
 		return nil
 	}
 	parentFD, name, err := security.OpenDataParent(c.path, security.OpenDataParentOptions{})
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil
 	}
 	if err != nil {
@@ -507,7 +507,7 @@ func (c *dataPathClaim) rollback() error {
 	}
 	defer closeFD(parentFD)
 	st, err := fstatat(parentFD, name)
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil
 	}
 	if err != nil {
@@ -549,7 +549,7 @@ func (c *controlPathClaim) rollback() error {
 	}
 	var st unix.Stat_t
 	err := osErr("lstat", c.path, retry(func() error { return unix.Lstat(c.path, &st) }))
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		return nil
 	}
 	if err != nil {
@@ -579,7 +579,7 @@ func (l *rollbackLedger) rollback(primary *error) {
 		c := l.claims[i]
 		inFlight := *primary != nil
 		runner.RunCleanup(primary, "remove rebuild target "+c.label(), c.rollback)
-		if *primary != nil && (!inFlight || !errs.Is(*primary, errs.Exception)) {
+		if *primary != nil && (!inFlight || !errs.Is(*primary, errs.Recoverable)) {
 			return
 		}
 	}
@@ -636,7 +636,7 @@ func claimRebuildPath(target, kind string, ancestors []security.AncestorMetadata
 // the restored Compose model resolves to and returns them.
 func resolvedRebuildVolumes(plan *RestorePlan, model map[string]any) ([]storage.ResolvedVolume, error) {
 	if model["name"] != plan.ProjectName {
-		return nil, errs.Runtime("Compose project identity changed: expected %s, got %s",
+		return nil, errs.Failedf("Compose project identity changed: expected %s, got %s",
 			errs.Quote(plan.ProjectName), reprAny(model["name"]))
 	}
 	all, err := storage.ResolvedVolumeSources(plan.Manifest, model)
@@ -654,19 +654,19 @@ func resolvedRebuildVolumes(plan *RestorePlan, model map[string]any) ([]storage.
 		id := str(v.Source["id"])
 		r, ok := byID[id]
 		if !ok {
-			return nil, errs.Errorf(errs.KeyError, "restore inventory has no entry for volume %s", errs.Quote(id))
+			return nil, errs.Errorf(errs.MissingKey, "restore inventory has no entry for volume %s", errs.Quote(id))
 		}
 		if r.Name != v.Name {
-			return nil, errs.Runtime("restored volume target differs from the reviewed Compose model for %s: snapshot=%s, compose=%s",
+			return nil, errs.Failedf("restored volume target differs from the reviewed Compose model for %s: snapshot=%s, compose=%s",
 				errs.Quote(id), errs.Quote(v.Name), errs.Quote(r.Name))
 		}
 		logical := str(v.Source["compose_volume"])
 		if logical != "" && truthy(section(composeVolumes, logical)["external"]) {
-			return nil, errs.Runtime("rebuild cannot restore external Compose volume %s; exclude it from rebuild "+
+			return nil, errs.Failedf("rebuild cannot restore external Compose volume %s; exclude it from rebuild "+
 				"and restore it separately after reviewing its rollback requirements", errs.Quote(logical))
 		}
 		if previous, ok := seen[r.Name]; ok {
-			return nil, errs.Runtime("duplicate rebuild volume target %s for %s and %s",
+			return nil, errs.Failedf("duplicate rebuild volume target %s for %s and %s",
 				errs.Quote(r.Name), errs.Quote(previous), errs.Quote(id))
 		}
 		seen[r.Name] = id
@@ -700,7 +700,7 @@ func createRebuildComposeVolumes(plan *RestorePlan, model map[string]any, resolv
 			return err
 		}
 		if exists {
-			return errs.Runtime("rebuild Compose volume already exists: %s", r.Name)
+			return errs.Failedf("rebuild Compose volume already exists: %s", r.Name)
 		}
 		labels := volume["labels"]
 		if !truthy(labels) {
@@ -759,7 +759,7 @@ func restoreData(c types.GlobalConfig, plan *RestorePlan, changes *restoreChange
 				pathClaim = &dataPathClaim{path: target}
 				entry := pathEntry(plan.Inventory, str(source["id"]))
 				if entry == nil {
-					return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
+					return errs.Errorf(errs.MissingKey, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 				}
 				if err := claimRebuildPath(target, kind, ancestorMetadata(entry), pathClaim, &changes.ledger); err != nil {
 					return err
@@ -845,7 +845,7 @@ func publishControls(_ types.GlobalConfig, requested types.ServiceManifest, plan
 			return err
 		}
 		if kind != "file" {
-			return errs.Runtime("Compose source must be a regular file: %s", target)
+			return errs.Failedf("Compose source must be a regular file: %s", target)
 		}
 		if err := publishControl(plan, changes, restored, target, true); err != nil {
 			return err
@@ -864,13 +864,13 @@ func restartServices(plan *RestorePlan, targets []string, start bool) error {
 	m := plan.Manifest
 	if !manifest.RequiresDocker(m) {
 		if start {
-			return errs.Value("--start is not supported for files mode")
+			return errs.Invalidf("--start is not supported for files mode")
 		}
 		return nil
 	}
 	if start {
 		if !composeFilesExist(m) {
-			return errs.Runtime("cannot start %s: Compose files were not restored", str(m["service"]))
+			return errs.Failedf("cannot start %s: Compose files were not restored", str(m["service"]))
 		}
 		return compose(m, "up", "-d")
 	}
@@ -968,7 +968,7 @@ func printPlan(plan *RestorePlan) error {
 	for _, source := range sources(plan.Manifest, "paths") {
 		entry := pathEntry(plan.Inventory, str(source["id"]))
 		if entry == nil {
-			return errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
+			return errs.Errorf(errs.MissingKey, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		fmt.Fprintf(stdio.Out, "  path %s: %s (%s)\n", str(source["id"]), manifest.SourcePath(plan.Manifest, source), status(entry.Present))
 	}
@@ -1013,11 +1013,11 @@ func ApplyOne(c types.GlobalConfig, m types.ServiceManifest, root string, startS
 		return err
 	}
 	if startServices && !manifest.RequiresDocker(plan.Manifest) {
-		return errs.Value("--start is not supported for files mode")
+		return errs.Invalidf("--start is not supported for files mode")
 	}
 	targets := slices.Clone(plan.RunningServices)
 	if err := stopRunningServicesFn(plan); err != nil {
-		if !errs.Is(err, errs.Exception) {
+		if !errs.Is(err, errs.Recoverable) {
 			return err
 		}
 		runner.RunCleanup(&err, "restore.on_failure actions", onFailure(plan, root, err, "stop"))
@@ -1074,12 +1074,12 @@ func applyStopped(c types.GlobalConfig, m types.ServiceManifest, root string, pl
 		phase = "after"
 		return runPhase("after")
 	}()
-	if primary != nil && !errs.Is(primary, errs.Exception) {
+	if primary != nil && !errs.Is(primary, errs.Recoverable) {
 		return primary
 	}
 	primaryPhase := phase
 	if err := runPhase("finally"); err != nil {
-		if !errs.Is(err, errs.Exception) {
+		if !errs.Is(err, errs.Recoverable) {
 			return err
 		}
 		if primary == nil {
@@ -1110,7 +1110,7 @@ func applyStopped(c types.GlobalConfig, m types.ServiceManifest, root string, pl
 		return primary
 	}
 	if err := restartServicesFn(plan, targets, start); err != nil {
-		if !errs.Is(err, errs.Exception) {
+		if !errs.Is(err, errs.Recoverable) {
 			return err
 		}
 		runner.RunCleanup(&err, "restore.on_failure actions", onFailure(plan, root, err, "restart"))
@@ -1118,7 +1118,7 @@ func applyStopped(c types.GlobalConfig, m types.ServiceManifest, root string, pl
 		return err
 	}
 	if err := runPhase("on_success"); err != nil {
-		if !errs.Is(err, errs.Exception) {
+		if !errs.Is(err, errs.Recoverable) {
 			return err
 		}
 		runner.RunCleanup(&err, "restore.on_failure actions", onFailure(plan, root, err, "on_success"))

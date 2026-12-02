@@ -9,8 +9,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// DocsError is the error kind for documentation failures (a RuntimeError).
-var DocsError = errs.NewKind("DocsError", errs.RuntimeError)
+// DocsFailed is the error kind for documentation failures (a Failed error).
+var DocsFailed = errs.NewKind("DocsError", errs.Failed)
 
 // installRoot is the installation root; tests replace it.
 var installRoot = "/usr/local/lib/homelab-backup"
@@ -25,7 +25,7 @@ var openURL = startXdgOpen
 var releaseNameRE = regexp.MustCompile(`^release\.[A-Za-z0-9]+$`)
 
 func docsError(format string, args ...any) error {
-	return errs.Errorf(DocsError, format, args...)
+	return errs.Errorf(DocsFailed, format, args...)
 }
 
 // resolveStrict returns the absolute path with symlinks resolved; every

@@ -135,10 +135,10 @@ func TestWritableSnapshotIsRefusedAndKept(t *testing.T) {
 	world.snapshot.ReadOnly = false
 	tx := NewSnapshotTransaction(c, m, func(string) ([]string, error) { return nil, nil })
 	_, err := tx.Create()
-	wantKind(t, err, errs.RuntimeError, "writable snapshot")
+	wantKind(t, err, errs.Failed, "writable snapshot")
 	fake.Calls = nil
 	err = tx.Cleanup()
-	wantKind(t, err, errs.RuntimeError, "snapshot is not read-only")
+	wantKind(t, err, errs.Failed, "snapshot is not read-only")
 	want := []string{findmnt, findmnt + "/.homelab-backup-snapshots",
 		findmnt + "/.homelab-backup-snapshots/demo-<HEX32>-data", "btrfs subvolume show " + snapPath}
 	if got := normalised(fake, root); !reflect.DeepEqual(got, want) {
@@ -162,7 +162,7 @@ func TestWritableSnapshotIsRefusedAndKept(t *testing.T) {
 	}
 	errOut := captureStderr(t)
 	err = run()
-	wantKind(t, err, errs.RuntimeError, "writable snapshot")
+	wantKind(t, err, errs.Failed, "writable snapshot")
 	if notes := errs.Notes(err); len(notes) != 1 || !strings.Contains(notes[0], "not read-only") {
 		t.Fatal(notes)
 	}
@@ -175,7 +175,7 @@ func TestConflictingContainersAbortBeforeJournal(t *testing.T) {
 	_, c, m, fake, _ := snapshotScenario(t)
 	tx := NewSnapshotTransaction(c, m, func(string) ([]string, error) { return []string{"app", "db"}, nil })
 	_, err := tx.Create()
-	wantKind(t, err, errs.RuntimeError, "mounted by containers: app, db")
+	wantKind(t, err, errs.Failed, "mounted by containers: app, db")
 	path, _ := statePath(c, "demo")
 	for _, argv := range fake.Argvs() {
 		if argv[0] == "btrfs" && argv[2] == "snapshot" {
@@ -199,7 +199,7 @@ func TestPlainAndMissingOptionalSourcesAreSkipped(t *testing.T) {
 		t.Fatal(overrides, err, fake.Argvs())
 	}
 	m["sources"].(map[string]any)["paths"] = []any{map[string]any{"id": "gone", "path": "gone"}}
-	if _, err := NewSnapshotTransaction(c, m, nil).Create(); !errs.Is(err, errs.FileNotFoundError) {
+	if _, err := NewSnapshotTransaction(c, m, nil).Create(); !errs.Is(err, errs.NotFound) {
 		t.Fatal(err)
 	}
 	if entries, _ := os.ReadDir(root + "/state"); len(entries) != 0 {
@@ -218,7 +218,7 @@ func TestReadyJournalOnNonBtrfsIsRefused(t *testing.T) {
 	path := writeJournal(t, c, testState(raw))
 	before, _ := os.ReadFile(path)
 	err := CleanupSnapshotState(c, "demo")
-	wantKind(t, err, errs.RuntimeError, "path is not a Btrfs subvolume")
+	wantKind(t, err, errs.Failed, "path is not a Btrfs subvolume")
 	argvs := fake.Argvs()
 	if len(argvs) != 3 || argvs[2][len(argvs[2])-1] != raw["snapshot_path"] {
 		t.Fatal(argvs)
@@ -233,7 +233,7 @@ func TestReadyJournalWithMissingSnapshotIsRefused(t *testing.T) {
 	fake, _ := install(t, root)
 	path := writeJournal(t, c, testState(testEntry(root, phaseReady)))
 	err := CleanupSnapshotState(c, "demo")
-	wantKind(t, err, errs.RuntimeError, "recorded snapshot is missing")
+	wantKind(t, err, errs.Failed, "recorded snapshot is missing")
 	if len(fake.Calls) != 0 || !exists(path) {
 		t.Fatal(fake.Argvs())
 	}
@@ -247,7 +247,7 @@ func TestSnapshotStillPresentAfterDeleteIsRefused(t *testing.T) {
 	makeSnapshot(t, world, raw)
 	path := writeJournal(t, c, testState(raw))
 	err := CleanupSnapshotState(c, "demo")
-	wantKind(t, err, errs.RuntimeError, "still exists after deletion")
+	wantKind(t, err, errs.Failed, "still exists after deletion")
 	if !exists(path) {
 		t.Fatal("journal removed")
 	}
@@ -264,7 +264,7 @@ func TestCleanupKeepsRemainingEntriesAndStopsAtFirstRefusal(t *testing.T) {
 	world.subvolumes[kept["snapshot_path"].(string)] = subvolume{ID: 301, UUID: snapshotUUIDValue, ParentUUID: sourceUUIDValue, ReadOnly: true}
 	path := writeJournal(t, c, testState(gone, kept))
 	err := CleanupSnapshotState(c, "demo")
-	wantKind(t, err, errs.RuntimeError, "snapshot subvolume ID")
+	wantKind(t, err, errs.Failed, "snapshot subvolume ID")
 	for _, argv := range fake.Argvs() {
 		if argv[0] == "btrfs" && argv[2] == "delete" {
 			t.Fatal("deleted a mismatching snapshot")
@@ -283,7 +283,7 @@ func TestWorkspaceWithWrongModeIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := validateCleanupIdentity(e, false)
-	wantKind(t, err, errs.RuntimeError, "workspace or snapshot path is invalid")
+	wantKind(t, err, errs.Failed, "workspace or snapshot path is invalid")
 	geteuidBefore := geteuid
 	geteuid = func() int { return 0 } // as root, a non-root owner is refused
 	t.Cleanup(func() { geteuid = geteuidBefore })
@@ -292,6 +292,6 @@ func TestWorkspaceWithWrongModeIsRefused(t *testing.T) {
 	}
 	if os.Geteuid() != 0 {
 		_, _, err = validateCleanupIdentity(e, false)
-		wantKind(t, err, errs.RuntimeError, "workspace or snapshot path is invalid")
+		wantKind(t, err, errs.Failed, "workspace or snapshot path is invalid")
 	}
 }

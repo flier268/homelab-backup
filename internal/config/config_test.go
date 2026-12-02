@@ -74,7 +74,7 @@ func mockLoad(data map[string]any) {
 
 func wantDie(t *testing.T, err error) {
 	t.Helper()
-	if !errs.Is(err, errs.SystemExit) {
+	if !errs.Is(err, errs.ExitRequest) {
 		t.Fatalf("want SystemExit, got %v", err)
 	}
 }
@@ -397,7 +397,7 @@ func TestPrimaryRootsMustBePairwiseSeparate(t *testing.T) {
 				}
 				mockLoad(data)
 				_, err := Cfg()
-				if !errs.Is(err, errs.SystemExit) {
+				if !errs.Is(err, errs.ExitRequest) {
 					t.Errorf("%s %s %s accepted", left, right, relation)
 				}
 			}
@@ -424,7 +424,7 @@ func TestDestructiveRootsMustNotOverlapControlPaths(t *testing.T) {
 				}
 				mockLoad(data)
 				_, err := Cfg()
-				if !errs.Is(err, errs.SystemExit) {
+				if !errs.Is(err, errs.ExitRequest) {
 					t.Errorf("%s %s %s accepted", destructive, protected, relation)
 				}
 			}

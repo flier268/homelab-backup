@@ -65,7 +65,7 @@ func estimateOpenSource(fd int, st unix.Stat_t, displayPath string) (int64, erro
 		return max(int64(len(target)), allocated), err
 	case unix.S_IFDIR:
 	default:
-		return 0, errs.Value("unsupported payload object: %s", displayPath)
+		return 0, errs.Invalidf("unsupported payload object: %s", displayPath)
 	}
 	total := max(4096, allocated)
 	names, err := listNames(fd)
@@ -99,7 +99,7 @@ func estimateOpenSource(fd int, st unix.Stat_t, displayPath string) (int64, erro
 				return 0, &os.PathError{Op: "fstat", Path: child, Err: err}
 			}
 			if current.Mode&unix.S_IFMT != before.Mode&unix.S_IFMT {
-				return 0, errs.Runtime("path source changed during size estimation: %s", child)
+				return 0, errs.Failedf("path source changed during size estimation: %s", child)
 			}
 			return estimateOpenSource(childFD, current, child)
 		}()
@@ -120,7 +120,7 @@ var (
 // item count and total file size from "rsync --stats".
 func parseFilteredSizeStats(output string, source map[string]any) (count, size int64, err error) {
 	files, total := createdFiles.FindStringSubmatch(output), totalFileSize.FindStringSubmatch(output)
-	invalid := errs.Runtime("invalid filtered size estimate for path source %s", errs.Quote(str(source["id"])))
+	invalid := errs.Failedf("invalid filtered size estimate for path source %s", errs.Quote(str(source["id"])))
 	if files == nil || total == nil {
 		return 0, 0, invalid
 	}
@@ -167,9 +167,9 @@ func EstimatePathSource(c types.GlobalConfig, m types.ServiceManifest, source ma
 		}
 	}
 	fd, st, err := openDataPath(src)
-	if errs.Is(err, errs.FileNotFoundError) {
+	if errs.Is(err, errs.NotFound) {
 		if required(source) {
-			return 0, errs.Value("missing source %s", src)
+			return 0, errs.Invalidf("missing source %s", src)
 		}
 		return 0, nil
 	}
@@ -211,7 +211,7 @@ func parseDuSize(result runner.Result, name string) (int64, error) {
 			return n, nil
 		}
 	}
-	return 0, errs.Runtime("invalid size estimate for Docker volume: %s", name)
+	return 0, errs.Failedf("invalid size estimate for Docker volume: %s", name)
 }
 
 // EstimateVolumeSource returns the larger of du's
@@ -228,7 +228,7 @@ func EstimateVolumeSource(c types.GlobalConfig, source map[string]any, name stri
 	}
 	if !exists {
 		if required(source) {
-			return 0, errs.Runtime("Docker volume does not exist or is inaccessible: %s", name)
+			return 0, errs.Failedf("Docker volume does not exist or is inaccessible: %s", name)
 		}
 		return 0, nil
 	}

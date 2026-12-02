@@ -179,3 +179,10 @@ func TestLocalTimezoneFallsBackToFixedOffset(t *testing.T) {
 		t.Error("local timezone is not cached")
 	}
 }
+
+// The external name is the BACKUPCTL_FAILURE_TYPE contract (see package errs).
+func TestCronInvalidExternalName(t *testing.T) {
+	if got := CronInvalid.Name(); got != "CronSimError" {
+		t.Fatalf("external name %q, want CronSimError", got)
+	}
+}

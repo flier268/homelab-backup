@@ -67,7 +67,7 @@ var (
 var (
 	restoreIDRE  = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]{9}$`)
 	snapshotIDRE = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
-	eofError     = errs.NewKind("EOFError", errs.Exception)
+	endOfInput   = errs.NewKind("EOFError", errs.Recoverable)
 	lineReader   *bufio.Reader
 	lineSource   io.Reader
 	pendingLine  chan lineRead
@@ -107,7 +107,7 @@ type DeleteSnapshotArgs struct {
 }
 
 // readLine reads one line from stdin without its newline; EOF is an
-// eofError.
+// endOfInput.
 func readLine() (string, error) {
 	if lineSource != stdin {
 		lineSource, lineReader, pendingLine = stdin, bufio.NewReader(stdin), nil
@@ -130,7 +130,7 @@ func readLine() (string, error) {
 	line, err := read.line, read.err
 	if err != nil && (line == "" || err != io.EOF) {
 		if err == io.EOF {
-			return "", errs.New(eofError, "EOF when reading a line")
+			return "", errs.New(endOfInput, "EOF when reading a line")
 		}
 		return "", errs.FromOS(err)
 	}
@@ -183,17 +183,17 @@ func repositorySnapshots(c types.GlobalConfig, filters ...string) ([]map[string]
 	}
 	var data any
 	if err := json.Unmarshal([]byte(output), &data); err != nil {
-		return nil, errs.Runtime("invalid JSON from restic snapshots: %v", err)
+		return nil, errs.Failedf("invalid JSON from restic snapshots: %v", err)
 	}
 	items, ok := data.([]any)
 	if !ok {
-		return nil, errs.Runtime("invalid JSON structure from restic snapshots")
+		return nil, errs.Failedf("invalid JSON structure from restic snapshots")
 	}
 	snapshots := make([]map[string]any, 0, len(items))
 	for _, item := range items {
 		snapshot, ok := item.(map[string]any)
 		if !ok {
-			return nil, errs.Runtime("invalid JSON structure from restic snapshots")
+			return nil, errs.Failedf("invalid JSON structure from restic snapshots")
 		}
 		snapshots = append(snapshots, snapshot)
 	}
@@ -220,7 +220,7 @@ func RepositoryServices(c types.GlobalConfig) ([]string, error) {
 				continue
 			}
 			if !manifest.ValidServiceName(tag[8:]) {
-				return nil, errs.Runtime("invalid service tag in repository: %s", errs.Quote(tag))
+				return nil, errs.Failedf("invalid service tag in repository: %s", errs.Quote(tag))
 			}
 			services = append(services, tag[8:])
 		}
@@ -295,7 +295,7 @@ func CmdDeleteSnapshot(c types.GlobalConfig, args DeleteSnapshotArgs) error {
 		context := fmt.Sprintf("Snapshot %s for %s was deleted, but repository prune failed", snapshot, args.Service)
 		if ce, ok := runner.AsCommandError(err); ok {
 			runner.PrintCommandFailure(ce, context)
-		} else if errs.Is(err, errs.Exception) {
+		} else if errs.Is(err, errs.Recoverable) {
 			fmt.Fprintf(stdio.Err, "ERROR: %s: %s\n", context, err)
 		}
 		return err
@@ -320,13 +320,13 @@ func EstimateRestoreSize(c types.GlobalConfig, service, snapshot string) (int64,
 	dec.UseNumber()
 	var stats any
 	if err := dec.Decode(&stats); err != nil {
-		return 0, errs.Runtime("invalid JSON from restic restore size: %v", err)
+		return 0, errs.Failedf("invalid JSON from restic restore size: %v", err)
 	}
 	object, _ := stats.(map[string]any)
 	number, ok := object["total_size"].(json.Number)
 	size, err := strconv.ParseInt(string(number), 10, 64)
 	if !ok || err != nil || size < 0 {
-		return 0, errs.Runtime("invalid restore size returned by restic stats")
+		return 0, errs.Failedf("invalid restore size returned by restic stats")
 	}
 	return size, nil
 }
@@ -364,7 +364,7 @@ func CheckRestoreSpace(c types.GlobalConfig, service, snapshot string, allowLowS
 			return err
 		}
 	}
-	return errs.Runtime("insufficient restore space; free additional space or explicitly use --allow-low-space")
+	return errs.Failedf("insufficient restore space; free additional space or explicitly use --allow-low-space")
 }
 
 // selectServicesInteractively is a line prompt for choosing services:
@@ -393,7 +393,7 @@ func selectServicesInteractively(services []string) ([]string, bool, error) {
 		}
 		fmt.Fprint(stdio.Out, "Numbers toggle, a toggles all, Enter confirms, q cancels: ")
 		line, err := readLine()
-		if errs.Is(err, eofError) {
+		if errs.Is(err, endOfInput) {
 			return nil, false, nil
 		}
 		if err != nil {
@@ -437,7 +437,7 @@ func restoredManifestPath(root string) string { return joinPath(root, "_meta", "
 func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string) (types.ServiceManifest, error) {
 	source := restoredManifestPath(root)
 	if !manifest.ValidServiceName(service) {
-		return nil, errs.Value("invalid service name from repository: %s", errs.Quote(service))
+		return nil, errs.Invalidf("invalid service name from repository: %s", errs.Quote(service))
 	}
 	local, err := manifest.FindManifest(c, service, true)
 	if err != nil {
@@ -468,7 +468,7 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	if inside, err := security.PathContains(servicesRoot, serviceDir); err != nil {
 		return nil, err
 	} else if !inside {
-		return nil, errs.Value("restored service directory escapes services_root: %s", serviceDir)
+		return nil, errs.Invalidf("restored service directory escapes services_root: %s", serviceDir)
 	}
 	target := joinPath(serviceDir, "backup.yaml")
 	_, statErr := os.Stat(target)
@@ -490,25 +490,25 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 		manifestSource = source
 	}
 	text, err := security.ReadControlText(manifestSource, security.ControlFileOptions{AllowUnprotected: true})
-	if errs.Is(err, errs.FileNotFoundError) {
-		return nil, errs.Errorf(errs.RuntimeError, "restored snapshot does not contain %s; cannot reconstruct backup manifest: %w", manifestSource, err)
+	if errs.Is(err, errs.NotFound) {
+		return nil, errs.Errorf(errs.Failed, "restored snapshot does not contain %s; cannot reconstruct backup manifest: %w", manifestSource, err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	value, err := config.ParseYAML(text)
 	if err != nil {
-		return nil, errs.Errorf(errs.ValueError, "%s: invalid manifest YAML: %w", manifestSource, err)
+		return nil, errs.Errorf(errs.Invalid, "%s: invalid manifest YAML: %w", manifestSource, err)
 	}
 	m, ok := value.(map[string]any)
 	if !ok {
-		return nil, errs.Value("%s: manifest must be a mapping", manifestSource)
+		return nil, errs.Invalidf("%s: manifest must be a mapping", manifestSource)
 	}
 	m["_path"] = target
 	m["_dir"] = serviceDir
 	m["_relative_dir"] = relativeDir
 	if m["service"] != service {
-		return nil, errs.Value("%s: service is %s, expected %s", target, reprAny(m["service"]), errs.Quote(service))
+		return nil, errs.Invalidf("%s: service is %s, expected %s", target, reprAny(m["service"]), errs.Quote(service))
 	}
 	if err := manifest.ValidateManifest(m); err != nil {
 		return nil, err
@@ -526,7 +526,7 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 // the directory.
 func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLowSpace bool) (types.ServiceManifest, string, error) {
 	if !manifest.ValidServiceName(service) {
-		return nil, "", errs.Value("invalid service name from repository: %s", errs.Quote(service))
+		return nil, "", errs.Invalidf("invalid service name from repository: %s", errs.Quote(service))
 	}
 	if err := checkRestoreSpaceFn(c, service, snapshot, allowLowSpace); err != nil {
 		return nil, "", err
@@ -561,7 +561,7 @@ func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLow
 
 // parseRestoreTarget splits a SERVICE/RESTORE_ID target.
 func parseRestoreTarget(value string) ([2]string, error) {
-	invalid := errs.Value("invalid restore target %s; expected SERVICE/RESTORE_ID", errs.Quote(value))
+	invalid := errs.Invalidf("invalid restore target %s; expected SERVICE/RESTORE_ID", errs.Quote(value))
 	parts := strings.Split(joinPath(value), "/")
 	if strings.HasPrefix(value, "/") || value == "" || len(parts) != 2 {
 		return [2]string{}, invalid
@@ -601,7 +601,7 @@ func allRestoreTargets(restoreRoot string) ([][2]string, error) {
 	for _, service := range services {
 		serviceRoot := joinPath(restoreRoot, service)
 		if !manifest.ValidServiceName(service) {
-			return nil, errs.Value("invalid service directory in restore root: %s", serviceRoot)
+			return nil, errs.Invalidf("invalid service directory in restore root: %s", serviceRoot)
 		}
 		if _, err := security.ValidateControlRoot(serviceRoot, false); err != nil {
 			return nil, err
@@ -613,7 +613,7 @@ func allRestoreTargets(restoreRoot string) ([][2]string, error) {
 		for _, id := range ids {
 			target := joinPath(serviceRoot, id)
 			if !restoreIDRE.MatchString(id) {
-				return nil, errs.Value("invalid restore directory: %s", target)
+				return nil, errs.Invalidf("invalid restore directory: %s", target)
 			}
 			if _, err := security.ValidateControlRoot(target, false); err != nil {
 				return nil, err
@@ -657,7 +657,7 @@ func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 		targets = unique(targets)
 	}
 	if err != nil {
-		if errs.Is(err, errs.OSError) || errs.Is(err, errs.ValueError) || errs.Is(err, errs.RuntimeError) {
+		if errs.Is(err, errs.OS) || errs.Is(err, errs.Invalid) || errs.Is(err, errs.Failed) {
 			return errs.Die(err.Error())
 		}
 		return err
@@ -678,7 +678,7 @@ func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 		if err == nil {
 			removed++
 			fmt.Fprintf(stdio.Out, "Removed restore: %s\n", label)
-		} else if errs.Is(err, errs.Exception) {
+		} else if errs.Is(err, errs.Recoverable) {
 			failures.RecordException(label, err, runner.RecordOptions{Message: "ERROR: cannot remove restore " + label + ": {error}"})
 		} else {
 			l.Release()
@@ -799,7 +799,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 
 // restoreSelected is the locked part of CmdRestore. Failures of one
 // service are recorded in failures; it returns only errors outside
-// errs.Exception, which end the command.
+// errs.Recoverable, which end the command.
 func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, snapshot, policy string,
 	restored *[]restoredItem, failures *runner.FailureSummary) error {
 	l, err := acquire(c)
@@ -836,7 +836,7 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 				return err
 			}
 			if err := clearControlLeaf(root); err != nil {
-				if !errs.Is(err, errs.Exception) {
+				if !errs.Is(err, errs.Recoverable) {
 					return err
 				}
 				failures.RecordException(label+" cleanup", err, runner.RecordOptions{
@@ -852,7 +852,7 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 		if err == nil {
 			continue
 		}
-		if !errs.Is(err, errs.Exception) {
+		if !errs.Is(err, errs.Recoverable) {
 			return err
 		}
 		failures.RecordException(service, err, runner.RecordOptions{
@@ -867,7 +867,7 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 // restore_root/SERVICE/RESTORE_ID, each level a valid control root.
 func validatedApplyWorkspace(c types.GlobalConfig, service, value string) (string, error) {
 	if !manifest.ValidServiceName(service) {
-		return "", errs.Value("invalid service name: %s", errs.Quote(service))
+		return "", errs.Invalidf("invalid service name: %s", errs.Quote(service))
 	}
 	restoreRoot, err := security.LexicalAbsolute(str(c["restore_root"]))
 	if err != nil {
@@ -879,11 +879,11 @@ func validatedApplyWorkspace(c types.GlobalConfig, service, value string) (strin
 	}
 	restoreID := baseName(candidate)
 	if !restoreIDRE.MatchString(restoreID) {
-		return "", errs.Value("invalid restore directory %s; expected %s/RESTORE_ID", errs.Quote(value), joinPath(restoreRoot, service))
+		return "", errs.Invalidf("invalid restore directory %s; expected %s/RESTORE_ID", errs.Quote(value), joinPath(restoreRoot, service))
 	}
 	expected := joinPath(restoreRoot, service, restoreID)
 	if candidate != expected {
-		return "", errs.Value("restore directory must be under configured restore root: %s", expected)
+		return "", errs.Invalidf("restore directory must be under configured restore root: %s", expected)
 	}
 	for _, path := range []string{restoreRoot, parentDir(expected), candidate} {
 		if _, err := security.ValidateControlRoot(path, false); err != nil {
