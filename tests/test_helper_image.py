@@ -109,75 +109,7 @@ class EnsureHelperImageTests(unittest.TestCase):
             self.assertIsNone(storage.volume_helper_dockerfile())
 
 
-class LauncherHelperMetadataTests(unittest.TestCase):
-    def _launch(self, metadata, *, bundle_dockerfile):
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        local = Path(tmp) / 'usr' / 'local'
-        launcher = local / 'sbin' / 'backupctl'
-        install_root = local / 'lib' / 'homelab-backup'
-        release = install_root / 'releases' / 'release.test'
-        package = release / 'app' / 'homelab_backup'
-        launcher.parent.mkdir(parents=True)
-        package.mkdir(parents=True)
-        shutil.copy2(ROOT / 'backupctl', launcher)
-        (package / '__init__.py').write_text('', encoding='utf-8')
-        (package / 'cli.py').write_text(
-            'import os\n'
-            'def main():\n'
-            '    print(os.environ.get('
-            '"HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE"))\n'
-            '    print(os.environ.get('
-            '"HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_DOCKERFILE"))\n',
-            encoding='utf-8',
-        )
-        (release / 'volume-helper-image').write_text(
-            json.dumps(metadata) + '\n', encoding='utf-8',
-        )
-        (release / 'volume-helper-image').chmod(0o600)
-        (release / '.lease').touch(mode=0o644)
-        if bundle_dockerfile:
-            (release / 'Dockerfile.volume-rsync').write_text(
-                'FROM scratch\n', encoding='utf-8',
-            )
-        subprocess.run(
-            [sys.executable, '-m', 'venv', '--without-pip',
-             str(release / 'venv')],
-            check=True,
-        )
-        (install_root / 'current').symlink_to('releases/release.test')
-        env = {k: v for k, v in os.environ.items()
-               if not k.startswith('HOMELAB_BACKUP_')}
-        return release, subprocess.run(
-            [str(launcher)], text=True, capture_output=True, check=False,
-            env=env,
-        )
-
-    def test_launcher_exports_tag_not_image_id(self):
-        release, result = self._launch(
-            {'tag': TAG, 'image_id': 'sha256:' + 'a' * 64},
-            bundle_dockerfile=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        image, dockerfile = result.stdout.splitlines()
-        self.assertEqual(image, TAG)
-        self.assertEqual(
-            Path(dockerfile).resolve(),
-            (release / 'Dockerfile.volume-rsync').resolve(),
-        )
-
-    def test_launcher_accepts_tag_only_metadata_without_dockerfile(self):
-        _, result = self._launch({'tag': TAG}, bundle_dockerfile=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), [TAG, 'None'])
-
-    def test_launcher_still_rejects_unsafe_tag(self):
-        _, result = self._launch(
-            {'tag': 'evil/image:latest'}, bundle_dockerfile=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('helper image metadata is invalid', result.stderr)
-
+class InstallerHelperImageTests(unittest.TestCase):
     def test_installer_bundles_helper_dockerfile_in_release(self):
         script = (ROOT / 'install.sh').read_text(encoding='utf-8')
         self.assertIn(

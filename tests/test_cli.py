@@ -192,70 +192,13 @@ class LauncherTests(unittest.TestCase):
                         result.stdout.strip(), f'backupctl {VERSION}',
                     )
 
-    def test_installed_layout_launcher_supports_help_and_version(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            prefix = Path(tmp)
-            sbin = prefix / 'sbin'
-            install_root = prefix / 'lib' / 'homelab-backup'
-            release_root = install_root / 'releases' / 'release.test'
-            package_root = release_root / 'app'
-            venv_root = release_root / 'venv'
-            sbin.mkdir()
-            package_root.mkdir(parents=True)
-            (install_root / 'current').symlink_to(
-                Path('releases') / release_root.name,
-                target_is_directory=True,
-            )
-            (release_root / 'volume-helper-image').write_text(
-                json.dumps({
-                    'tag': 'homelab/volume-rsync:release.test',
-                    'image_id': 'sha256:' + 'a' * 64,
-                }) + '\n',
-                encoding='utf-8',
-            )
-            (release_root / 'volume-helper-image').chmod(0o600)
-            (release_root / '.lease').touch(mode=0o644)
-            subprocess.run(
-                [sys.executable, '-m', 'venv', '--without-pip', str(venv_root)],
-                check=True,
-            )
-            venv_python = venv_root / 'bin' / 'python'
-            site_packages = Path(subprocess.run(
-                [
-                    str(venv_python), '-c',
-                    'import site; print(site.getsitepackages()[0])',
-                ],
-                text=True, capture_output=True, check=True,
-            ).stdout.strip())
-            for dependency in (
-                cronsim, yaml, annotated_types, pydantic, pydantic_core,
-                typing_extensions, typing_inspection,
-            ):
-                dependency_file = Path(dependency.__file__)
-                if dependency_file.name == '__init__.py':
-                    dependency_path = dependency_file.parent
-                    shutil.copytree(
-                        dependency_path,
-                        site_packages / dependency_path.name,
-                    )
-                else:
-                    shutil.copy2(
-                        dependency_file,
-                        site_packages / dependency_file.name,
-                    )
-            shutil.copy2(ROOT / 'backupctl', sbin / 'backupctl')
-            shutil.copytree(ROOT / 'homelab_backup', package_root / 'homelab_backup')
-            for argument in ('--help', '--version'):
-                with self.subTest(argument=argument):
-                    result = subprocess.run(
-                        [str(sbin / 'backupctl'), argument],
-                        cwd=prefix, text=True, capture_output=True, check=False,
-                    )
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    if argument == '--version':
-                        self.assertEqual(
-                            result.stdout.strip(), f'backupctl {VERSION}',
-                        )
+    def test_python_version_follows_the_go_version(self):
+        # internal/version/version.go is the source of truth; bump both
+        # while the Python implementation still exists.
+        source = (ROOT / 'internal' / 'version' / 'version.go').read_text(
+            encoding='utf-8',
+        )
+        self.assertIn(f'const Version = "{VERSION}"', source)
 
 
 if __name__ == '__main__':

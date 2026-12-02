@@ -3,8 +3,9 @@
 #
 #   scripts/go-test.sh                 gofmt check, go vet ./... and go test ./...
 #   scripts/go-test.sh ARGS...         go test ARGS...   (e.g. -run TestRun -v ./internal/runner)
-#   scripts/go-test.sh build           static linux/amd64 and linux/arm64 binaries in dist/
+#   scripts/go-test.sh build [DIR]     static linux/amd64 and linux/arm64 binaries in dist/ (or DIR)
 #   scripts/go-test.sh fmt             gofmt -w the Go sources in place
+#   scripts/go-test.sh deps            go get -u ./... && go mod tidy; updates go.mod and go.sum
 #
 # Exits non-zero when formatting, vet, tests or the build fail.
 #
@@ -93,7 +94,7 @@ build)
         GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
             go build -ldflags="-s -w" -o "$out/backupctl-linux-$arch" ./cmd/backupctl >&2
     done
-    tar -c -C "$out" -f - .
+    tar -c -C "$out" -f - backupctl-linux-amd64 backupctl-linux-arm64
     ;;
 fmt)
     # stdout carries a tar of the reformatted files.
@@ -106,6 +107,15 @@ fmt)
     if [ -n "$changed" ]; then
         tar -c -f - $changed
     fi
+    ;;
+deps)
+    # Update every module dependency to its latest version; stdout carries
+    # a tar of go.mod and go.sum.
+    echo "+ go get -u ./..." >&2
+    go get -u ./... >&2
+    echo "+ go mod tidy" >&2
+    go mod tidy >&2
+    tar -c -f - go.mod go.sum
     ;;
 *)
     echo "unknown mode: $mode" >&2
@@ -123,21 +133,30 @@ run_container() {
 ensure_image
 
 case "${1:-}" in
-build | fmt)
+build | fmt | deps)
     mode="$1"
     shift
+    out_dir="$repo_root/dist"
+    if [ "$mode" = build ] && [ "$#" -eq 1 ]; then
+        out_dir="$1"
+        shift
+    fi
     if [ "$#" -ne 0 ]; then
-        echo "usage: $0 $mode" >&2
+        if [ "$mode" = build ]; then
+            echo "usage: $0 build [OUTPUT_DIR]" >&2
+        else
+            echo "usage: $0 $mode" >&2
+        fi
         exit 2
     fi
     archive="$(mktemp)"
     trap 'rm -f "$archive"' EXIT
     send_tree | run_container "$mode" >"$archive"
     if [ "$mode" = build ]; then
-        mkdir -p "$repo_root/dist"
-        tar -x -C "$repo_root/dist" -f "$archive"
+        mkdir -p "$out_dir"
+        tar -x --no-same-owner -C "$out_dir" -f "$archive"
         for arch in amd64 arm64; do
-            echo "wrote dist/backupctl-linux-$arch" >&2
+            echo "wrote $out_dir/backupctl-linux-$arch" >&2
         done
     elif [ -s "$archive" ]; then
         tar -x -C "$repo_root" -f "$archive"
