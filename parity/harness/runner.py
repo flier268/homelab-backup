@@ -29,7 +29,7 @@ REPO = os.path.dirname(PARITY)
 sys.path.insert(0, HERE)
 
 from fake import _copy_tree as copy_tree, tree  # noqa: E402
-from normalize import (JSON_DOCUMENT_RE, canonical_json, normalize_text,
+from normalize import (JSON_DOCUMENT_RE, canonical_json, env_item, normalize_text,
                        render_line, subjects)  # noqa: E402
 
 SCENARIO_DIR = os.path.join(PARITY, 'scenarios')
@@ -642,7 +642,7 @@ def collect(scenario, result, before):
             identity += f" groups={','.join(str(g) for g in call['groups'])}"
         out.append(f'    id: {identity}')
         for item in call.get('env') or []:
-            out.append(f'    env: {item}')
+            out.append(f'    env: {env_item(item)}')
         for item in call.get('fds') or []:
             out.append(f'    fd: {item}')
         if call.get('effect_error'):

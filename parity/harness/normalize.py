@@ -91,6 +91,21 @@ AGE_FIELDS = frozenset({'held_seconds', 'last_success_age_seconds'})
 JSON_DOCUMENT_RE = re.compile(r'(?:^|/)(?:state|_meta)/[^/]+\.json$')
 
 
+# Environment variables handed to children whose value is free text:
+# compared as present-and-empty vs present-and-non-empty.
+# BACKUPCTL_FAILURE_TYPE is deliberately not here (scripts branch on it).
+FREE_TEXT_ENV = frozenset({'BACKUPCTL_FAILURE_REASON'})
+
+
+def env_item(item):
+    """The compared form of one fake-log env diff item (+KEY=value / -KEY)."""
+    if item.startswith('+') and '=' in item:
+        key, value = item[1:].split('=', 1)
+        if key in FREE_TEXT_ENV:
+            return f'+{key}=' + ('<TEXT>' if value else '')
+    return item
+
+
 def subjects(line, vocabulary):
     """Sorted, de-duplicated subject keys mentioned in a free-form line."""
     found = set(UNIT_RE.findall(line))

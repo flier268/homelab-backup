@@ -99,7 +99,7 @@ exit: 1
     id: 0:0 groups=0
     env: +BACKUPCTL_ACTION_PHASE=on_failure
     env: +BACKUPCTL_FAILURE_PHASE=restic
-    env: +BACKUPCTL_FAILURE_REASON=command failed with exit code 3
+    env: +BACKUPCTL_FAILURE_REASON=<TEXT>
     env: +BACKUPCTL_FAILURE_SECONDARY=
     env: +BACKUPCTL_FAILURE_SERVICE=demo
     env: +BACKUPCTL_FAILURE_TYPE=CommandError

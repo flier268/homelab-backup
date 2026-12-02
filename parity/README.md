@@ -78,7 +78,7 @@ every rule here is either "exact" or a documented reduction.
 | What | Compared as |
 |---|---|
 | Exit code | Exact. |
-| Fake-tool calls | Exact, after the normalisation rules: argv, order, cwd, uid:gid and groups, env diff, fd targets, recorded trees. |
+| Fake-tool calls | Exact, after the normalisation rules: argv, order, cwd, uid:gid and groups, env diff, fd targets, recorded trees. The one exception is `BACKUPCTL_FAILURE_REASON` (free text for `on_failure` actions): it becomes `+BACKUPCTL_FAILURE_REASON=<TEXT>`, or stays `+BACKUPCTL_FAILURE_REASON=` when empty. `BACKUPCTL_FAILURE_TYPE` stays exact, because scripts may branch on the Python class name. |
 | `+ ` echo lines | Exact, after the normalisation rules. |
 | `ALERT:` `SKIP:` `WARNING:` `ERROR:` lines | `PREFIX: [subjects]`. The prefix, the number of lines and their order per stream are compared. The text after the prefix is reduced to its subject keys. |
 | `  - ` summary items | `  - [subjects]`. Presence, count, order and subjects. |
@@ -371,3 +371,6 @@ did not apply.
 | reworded `ERROR:` messages (`die()` and per-service backup failure) | no diff | 176 pass; the raw stderr of 52 scenarios shows the new wording |
 | all `json.dumps` output with sorted keys | no diff | 176 pass |
 | different `last_error` text | no diff | 176 pass |
+| `BACKUPCTL_FAILURE_TYPE` gets an `X` suffix | diff | 3 fail |
+| `BACKUPCTL_FAILURE_REASON` emptied | diff | 3 fail (`=<TEXT>` → `=`) |
+| `BACKUPCTL_FAILURE_REASON` reworded (`why: ` prefix) | no diff | 176 pass |

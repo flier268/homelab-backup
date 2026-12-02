@@ -16,7 +16,7 @@ exit: 1
     id: 0:0 groups=0
     env: +BACKUPCTL_ACTION_PHASE=on_failure
     env: +BACKUPCTL_FAILURE_PHASE=staging
-    env: +BACKUPCTL_FAILURE_REASON=action 'slow' timed out after 1 seconds
+    env: +BACKUPCTL_FAILURE_REASON=<TEXT>
     env: +BACKUPCTL_FAILURE_SECONDARY=
     env: +BACKUPCTL_FAILURE_SERVICE=demo
     env: +BACKUPCTL_FAILURE_TYPE=ActionTimeoutError

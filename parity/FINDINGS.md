@@ -47,7 +47,9 @@ compares.
    `WARNING: notification delivery failed: HTTPError`. `last_error` and the
    message lines are compared only as text present or absent (subjects for
    messages). `BACKUPCTL_FAILURE_TYPE` reaches failure actions through the
-   environment, and env diffs are compared exactly.
+   environment and is compared exactly: scripts may branch on it, so the
+   port keeps the Python class names. `BACKUPCTL_FAILURE_REASON` is compared
+   only as empty or non-empty.
 8. **Library text**: urllib's `HTTP Error 404: Not Found`, cronsim's
    `Bad day-of-month`, PyYAML parser messages in config and manifest errors.
    This appears only in message text and fixture error text, and neither is
