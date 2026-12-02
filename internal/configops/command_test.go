@@ -239,6 +239,17 @@ func fakeAge(t *testing.T, body string) string {
 	return dir
 }
 
+// nonRootInvoker skips as root: the command takes the invoking user from the
+// owner of the working directory, which must be a non-root user for key
+// rotation and Git mode. The unprivileged runs (scripts/go-test.sh and the
+// VM's tester run) cover these cases.
+func nonRootInvoker(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a non-root invoking user; covered by the unprivileged run")
+	}
+}
+
 func exitCode(err error) int {
 	var exit *errs.ExitError
 	if errors.As(err, &exit) {
@@ -437,6 +448,7 @@ func TestRestoreRecoversFromAnInvalidLiveConfig(t *testing.T) {
 
 func TestRestoreCommandLine(t *testing.T) {
 	s := newSandbox(t)
+	fakeAge(t, "exit 1\n")
 	archive := filepath.Join(t.TempDir(), "a.zip.age")
 	writeFile(t, archive, "x")
 	for _, c := range []struct {
@@ -803,12 +815,31 @@ func TestRotationCopyRejectsOversizedCiphertext(t *testing.T) {
 // re-encrypted for the new key and atomically replaced.
 func TestKeyRotationRejectsWrongKeyAndPreservesArchive(t *testing.T) {
 	s := newSandbox(t)
-	requireTools(t, "runuser")
 	oldKey, newKey, wrongKey := sshKey(t), sshKey(t), sshKey(t)
 	plain := filepath.Join(t.TempDir(), "configs.zip")
 	bundleZip(t, plain, 1, nil)
 	archive := filepath.Join(s.cwd, "configs.zip.age")
+	// handOver gives the archive to its owner: the test's own user, or as
+	// root (the VM) nobody, whose steps run through runuser.
+	handOver := func() {}
+	if os.Geteuid() == 0 {
+		u := nobody(t)
+		helperSelf(t)
+		patch(t, &runtimeDir, shmDir(t))
+		dir := shmDir(t)
+		if err := os.Chown(dir, u.uid, u.gid); err != nil {
+			t.Fatal(err)
+		}
+		archive = filepath.Join(dir, "configs.zip.age")
+		t.Setenv("SUDO_USER", u.name)
+		handOver = func() {
+			if err := os.Chown(archive, u.uid, u.gid); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	ageEncrypt(t, oldKey, plain, archive)
+	handOver()
 	original := readText(t, archive)
 	asked := 0
 	patch(t, &readRecipient, func() (string, error) { asked++; return publicKey(t, newKey), nil })
@@ -842,7 +873,11 @@ func TestKeyRotationRejectsWrongKeyAndPreservesArchive(t *testing.T) {
 	// An archive with unexpected members is refused before re-encryption.
 	bad := filepath.Join(t.TempDir(), "bad.zip")
 	bundleZip(t, bad, 1, map[string]string{"configs/extra": "x"})
+	if err := os.Remove(archive); err != nil {
+		t.Fatal(err)
+	}
 	ageEncrypt(t, newKey, bad, archive)
+	handOver()
 	before := readText(t, archive)
 	asked = 0
 	s.input(readText(t, newKey))
@@ -856,6 +891,7 @@ func TestKeyRotationRejectsWrongKeyAndPreservesArchive(t *testing.T) {
 
 func TestKeyRotationRequiresANonRootOwner(t *testing.T) {
 	newSandbox(t)
+	fakeAge(t, "exit 1\n")
 	t.Setenv("SUDO_USER", "root")
 	if err := Backup([]string{"--rotate", "/nonexistent"}); err == nil || !strings.Contains(err.Error(), "key rotation requires a non-root invoking user") {
 		t.Fatalf("rotation = %v", err)
@@ -937,6 +973,7 @@ func TestConfigGitCommandsAlwaysRunAsANonRootUser(t *testing.T) {
 // Replaces TestPrivateGitConfirmationPrecedesAutomaticForceAdd: anything
 // but PRIVATE cancels before a key is asked for or anything is staged.
 func TestPrivateGitConfirmationPrecedesAutomaticForceAdd(t *testing.T) {
+	nonRootInvoker(t)
 	s := newSandbox(t)
 	gitRepoAt(t, s.cwd)
 	fakeAge(t, "exit 1\n")
@@ -957,6 +994,7 @@ func TestPrivateGitConfirmationPrecedesAutomaticForceAdd(t *testing.T) {
 
 // The Git mode commits only the encrypted archive.
 func TestGitBackupCommitsOnlyTheEncryptedArchive(t *testing.T) {
+	nonRootInvoker(t)
 	s := newSandbox(t)
 	gitRepoAt(t, s.cwd)
 	key := sshKey(t)
@@ -983,6 +1021,7 @@ func TestGitBackupCommitsOnlyTheEncryptedArchive(t *testing.T) {
 // Replaces TestGitStagesOnlyTheEncryptedArchive (the staging half):
 // unrelated staged changes are refused, not committed along.
 func TestGitBackupRefusesUnrelatedStagedChanges(t *testing.T) {
+	nonRootInvoker(t)
 	s := newSandbox(t)
 	gitRepoAt(t, s.cwd)
 	writeFile(t, filepath.Join(s.cwd, "notes.txt"), "x")
@@ -1100,6 +1139,10 @@ func shmDir(t *testing.T) string {
 		t.Skipf("requires a writable /dev/shm: %v", err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	// Like /run: the output user must be able to traverse it.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
