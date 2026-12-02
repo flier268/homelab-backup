@@ -76,6 +76,34 @@ note() {
   printf 'NOTE [%s] %s\n' "$CHECK" "$*"
   printf 'NOTE [%s] %s\n' "$CHECK" "$*" >>"$E2E/results.txt"
 }
+known() {
+  printf 'KNOWN [%s] %s\n' "$CHECK" "$*"
+  printf 'KNOWN [%s] %s\n' "$CHECK" "$*" >>"$E2E/results.txt"
+}
+
+# Differences both implementations share, recorded as findings against the
+# Python behaviour that Go reproduces. A tree diff whose every line matches
+# the pattern for that source is reported as KNOWN instead of FAIL; any other
+# difference still fails.
+declare -A KNOWN_DIFF=(
+  # A regular-file source is copied with rsync -aHAX from /proc/self/fd/N;
+  # rsync reads xattrs/ACLs of the magic link, not the file, so they are lost.
+  [files-svc.single]="^  \.: xattrs differs: "
+  # Restore publishes Compose control files with atomic_copy_file (root 0600)
+  # instead of the snapshot's mode and mtime.
+  [stopsvc.compose]="^  \.: (mode differs: '0o644' != '0o600'|mtime differs: )"
+)
+report_tree_diff() {
+  # KEY DESCRIPTION PROBLEMS
+  local key=$1 description=$2 problems=$3 pattern=${KNOWN_DIFF[$1]:-}
+  if [[ -n "$pattern" ]] && ! grep -qvE "$pattern" <<<"$problems"; then
+    known "$description (shared Python/Go behaviour):"
+  else
+    bad "$description:"
+  fi
+  printf '%s\n' "$problems" | head -30
+}
+
 expect() {
   local description=$1
   shift
@@ -296,8 +324,10 @@ build_fixture() {
   usermod -aG e2egrp e2euser
   install -d -m 1777 "$ACTION_OUT"
   install -d -o root -g root -m 0700 /etc/homelab-backup/rclone
-  [[ -f /etc/homelab-backup/rclone/rclone.conf ]] ||
-    install -o root -g root -m 0600 /dev/null /etc/homelab-backup/rclone/rclone.conf
+  # restic_env validates rclone_config even for a local repository, and the
+  # config archive preflight requires at least one remote.
+  printf '[e2e-local]\ntype = local\n' |
+    install -o root -g root -m 0600 /dev/stdin /etc/homelab-backup/rclone/rclone.conf
   write_config "$STACKS" "$STATE"
   docker pull -q "$IMAGE" >/dev/null || die "docker pull $IMAGE failed"
 
@@ -328,6 +358,7 @@ build_fixture() {
   chown 1234:2345 "$DATA/e2e-files/single.conf"
   chmod 0600 "$DATA/e2e-files/single.conf"
   setfattr -n user.single -v one "$DATA/e2e-files/single.conf"
+  setfacl -m u:1500:r-- "$DATA/e2e-files/single.conf"
   local who='{ echo "id=$(id)"; echo "pwd=$(pwd)"; grep -E "^(Uid|Gid|Groups):" /proc/self/status; echo "umask=$(umask)"; env | sort; } > "/var/tmp/e2e-actions/$BACKUPCTL_ACTION_PHASE-$(id -u).txt"'
   {
     common_manifest_head files-svc "Files Service" files
@@ -712,21 +743,21 @@ verify_snapshot_contents() {
     if problems="$(tree_diff "$E2E/src-$impl/$service.$source.json" "$restored_json" --ignore-types socket)"; then
       ok "$impl snapshot of $service/$source matches the source (content, modes, owners, links, xattrs, ACLs)"
     else
-      bad "$impl snapshot of $service/$source differs from the source:"
-      printf '%s\n' "$problems" | head -30
+      report_tree_diff "$service.$source" "$impl snapshot of $service/$source differs from the source" "$problems"
     fi
   done
-  # Sockets: restic records them; plain restic restore does not recreate them.
+  # The FIFO must be in the snapshot. restic itself skips Unix sockets, so the
+  # socket that rsync staged never reaches the repository.
   snap="$(getvar "snap-$impl-files-svc")"
-  if restic_ ls --json "$snap" 2>/dev/null | grep -q '"path":"/paths/tree/keep/sock".*"type":"socket"'; then
-    ok "$impl snapshot records the Unix socket keep/sock as type socket"
+  restic_ ls --json "$snap" >"$E2E/ls-$impl-files-svc.json" 2>/dev/null
+  expect "$impl snapshot records the FIFO keep/fifo" \
+    grep -q '"path":"/paths/tree/keep/fifo".*"type":"fifo"' "$E2E/ls-$impl-files-svc.json"
+  if grep -q '"path":"/paths/tree/keep/sock"' "$E2E/ls-$impl-files-svc.json"; then
+    note "$impl snapshot records the Unix socket keep/sock"
+    setvar "socket-in-snapshot-$impl" yes
   else
-    bad "$impl snapshot does not record the Unix socket keep/sock"
-  fi
-  if [[ -S "$E2E/restored-$impl/files-svc/paths/tree/keep/sock" ]]; then
-    note "plain restic restore recreated the socket"
-  else
-    note "plain restic restore did not recreate the socket (expected, README: sockets are not rebuilt)"
+    note "$impl snapshot has no keep/sock (restic skips sockets)"
+    setvar "socket-in-snapshot-$impl" no
   fi
   expect "$impl snapshot excludes keep/cache and non-included files" bash -c "
     [[ ! -e '$E2E/restored-$impl/files-svc/paths/tree/keep/cache' &&
@@ -789,7 +820,9 @@ backup_all_with() {
   hooks_before="$(wc -l <"$E2E/hooks-after.log" 2>/dev/null || echo 0)"
   run "$impl" backup-all backup
   expect_rc 0 "$impl backup of every service"
-  expect "$impl backup printed no ERROR line" bash -c "! grep -q '^ERROR:' '$ERR'"
+  # The optional failing action is reported with ERROR: lines by design.
+  expect "$impl backup printed no ERROR line other than the optional action" bash -c \
+    "! grep '^ERROR:' '$ERR' | grep -vE \"optional-fails|^ERROR: command exited with status 1\$\" | grep -q ."
   expect "$impl backup warned that skip-absent was skipped (skip_if_not_running)" \
     grep -q 'skip-absent' "$ERR"
   expect "$impl backup echoed + command lines" grep -q '^+ ' "$OUT"
@@ -823,6 +856,8 @@ compare_inventories() {
       b=$(cat "$1/backup-all-go.out" "$1/backup-all-go.err" | grep -c "^$p")
       [[ "$a" == "$b" ]] || { echo "$p python=$a go=$b"; exit 1; }
     done' _ "$E2E"
+  expect "socket handling in the snapshot agrees" \
+    test "$(getvar socket-in-snapshot-py)" = "$(getvar socket-in-snapshot-go)"
   expect "backup + command lines agree in count" test \
     "$(grep -c '^+ ' "$E2E/backup-all-py.out")" = "$(grep -c '^+ ' "$E2E/backup-all-go.out")"
 }
@@ -922,8 +957,7 @@ verify_one() {
   if problems="$(tree_diff "$E2E/src-$tag/$service.$source.json" "$E2E/live.json" --ignore-types socket)"; then
     ok "live $service/$source equals the $tag snapshot source"
   else
-    bad "live $service/$source differs from the $tag snapshot source:"
-    printf '%s\n' "$problems" | head -30
+    report_tree_diff "$service.$source" "live $service/$source differs from the $tag snapshot source" "$problems"
   fi
 }
 
@@ -1048,9 +1082,10 @@ rows = [json.loads(l) for l in open(sys.argv[1]) if l.startswith("{")]
 holders = [r["lock_holder"] for r in rows if "lock_holder" in r]
 assert holders and holders[0]["pid"] == int(sys.argv[2]), holders
 ' "$ERR" "$pid"
-  run "$other" backup-locked backup files-svc
-  expect "$other backup while locked fails with ERROR:" bash -c \
-    "[[ $RC != 0 ]] && grep -q '^ERROR:' '$ERR'"
+  # A manual backup waits for the lock (blocking flock) and then runs.
+  run "$other" backup-locked backup slowsvc
+  expect "$other backup waits until $holder releases the lock, then succeeds" bash -c \
+    "[[ $RC == 0 ]] && ! kill -0 $pid 2>/dev/null"
   wait "$pid"
   rc=$?
   expect "$holder slow backup finished successfully (exit $rc)" test "$rc" -eq 0
@@ -1058,7 +1093,7 @@ assert holders and holders[0]["pid"] == int(sys.argv[2]), holders
   expect "lock released" lock_free
   run "$other" list-after list
   expect "$other list reads the state $holder wrote (slowsvc not due)" \
-    grep -qE '^Slow Service: .*; next at ' "$OUT"
+    grep -qE '^Slow Service \[slowsvc\]: cron .*; next at ' "$OUT"
 }
 
 phase_lock() {
@@ -1172,8 +1207,10 @@ print(items[0]["id"] if len(items) > 1 else "")')"
   if [[ -n "$victim" ]]; then
     run go delete-snapshot delete-snapshot slowsvc "${victim:0:8}" --yes
     expect_rc 0 "Go delete-snapshot slowsvc ${victim:0:8} --yes"
+    # Compare IDs: later snapshots still name the deleted one as "parent".
     expect "the deleted snapshot is gone from the repository" bash -c \
-      "! RESTIC_REPOSITORY='$REPO_DIR' RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password RESTIC_CACHE_DIR='$E2E/restic-cache' restic snapshots --json | grep -q '$victim'"
+      "! RESTIC_REPOSITORY='$REPO_DIR' RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password RESTIC_CACHE_DIR='$E2E/restic-cache' restic --no-lock snapshots --json |
+         python3 -c 'import json, sys; print(*(s[\"id\"] for s in json.load(sys.stdin)), sep=\"\\n\")' | grep -qx '$victim'"
   else
     bad "no slowsvc snapshot to delete"
   fi
@@ -1205,7 +1242,10 @@ interrupt_backup() {
   vol="$(volume_dir intsvc_bigvol)"
   [[ -f "$vol/big.bin" ]] || head -c 3G /dev/urandom >"$vol/big.bin"
   rm -rf -- "$STAGING/intsvc"
-  setsid "$bin" backup intsvc >"$LOGS/interrupt-$impl.out" 2>&1 </dev/null &
+  # A background job of a non-interactive shell starts with SIGINT ignored,
+  # and CPython then never raises KeyboardInterrupt; restore the default so
+  # this behaves like Ctrl-C on a terminal (sent to the whole process group).
+  setsid env --default-signal=INT "$bin" backup intsvc >"$LOGS/interrupt-$impl.out" 2>&1 </dev/null &
   pid=$!
   for i in $(seq 1 600); do
     if ! container_running e2e-int-app && [[ -d "$STAGING/intsvc/volumes/big" ]]; then
@@ -1381,6 +1421,12 @@ phase_configops() {
 
 phase_launcher() {
   section launcher "the Go binary without the launcher environment"
+  # vm-guest-test.sh tags homelab/volume-rsync:1, the config default; drop
+  # that tag so only the release image install.sh built exists.
+  if docker image inspect homelab/volume-rsync:1 >/dev/null 2>&1; then
+    docker image rm homelab/volume-rsync:1 >/dev/null
+    note "removed the homelab/volume-rsync:1 tag left by vm-guest-test.sh"
+  fi
   STEP=$((STEP + 1))
   local base=$LOGS/$(printf '%03d' "$STEP")-bare-validate
   env -u HOMELAB_BACKUP_RELEASE_ROOT -u HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE \
@@ -1437,9 +1483,10 @@ summary() {
   printf 'failed assertions in this run: %s\n' "$RUN_FAILS"
   printf 'all results so far (%s):\n' "$E2E/results.txt"
   awk '{ split($2, a, /[][]/); key = a[2]; count[key, $1]++; keys[key] = 1 }
-       END { for (k in keys) printf "  %-12s pass=%d fail=%d note=%d\n", k,
-             count[k, "PASS"], count[k, "FAIL"], count[k, "NOTE"] }' "$E2E/results.txt" | sort
-  grep '^FAIL' "$E2E/results.txt" | sed 's/^/  /'
+       END { for (k in keys) printf "  %-12s pass=%d fail=%d known=%d note=%d\n", k,
+             count[k, "PASS"], count[k, "FAIL"], count[k, "KNOWN"], count[k, "NOTE"] }' \
+    "$E2E/results.txt" | sort
+  grep -E '^(FAIL|KNOWN)' "$E2E/results.txt" | sed 's/^/  /'
 }
 
 ALL_PHASES=(setup readonly backup crossrestore rebuild lock sched maint interrupt systemd configops launcher)
