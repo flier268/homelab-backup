@@ -298,17 +298,31 @@ func (c *command) parse(argv []string) (*args, error) {
 	usage := c.usage()
 	prog := "backupctl " + c.name
 	a := &args{cmd: c.name, options: map[string]string{}, values: map[string][]string{}}
-	var free []string
+	// chunks are the runs of positional arguments between options. Like
+	// argparse, each run is matched against the positionals still open, so
+	// "restore a --yes b" is an error (services took "a" and is done) while
+	// "delete-snapshot demo --yes 01234567" is fine.
+	var chunks [][]string
 	var extra []string
 	onlyPositionals := false
+	lastWasPositional := false
 	for i := 0; i < len(argv); i++ {
 		arg := argv[i]
 		if onlyPositionals || !strings.HasPrefix(arg, "-") || arg == "-" {
-			free = append(free, arg)
+			if !lastWasPositional {
+				chunks = append(chunks, nil)
+			}
+			chunks[len(chunks)-1] = append(chunks[len(chunks)-1], arg)
+			lastWasPositional = true
 			continue
 		}
+		lastWasPositional = false
 		if arg == "--" {
 			onlyPositionals = true
+			lastWasPositional = true
+			if len(chunks) == 0 {
+				chunks = append(chunks, nil)
+			}
 			continue
 		}
 		if arg == "-h" {
@@ -359,32 +373,29 @@ func (c *command) parse(argv []string) (*args, error) {
 			return nil, usageError(usage, prog, "argument --%s: not allowed with argument --%s", seen[1], seen[0])
 		}
 	}
+	open := c.positionals
+	for _, chunk := range chunks {
+		for len(chunk) > 0 && len(open) > 0 {
+			p := open[0]
+			open = open[1:]
+			n := 1
+			if p.nargs == "*" {
+				n = len(chunk)
+			}
+			a.values[p.name] = chunk[:n]
+			chunk = chunk[n:]
+		}
+		extra = append(extra, chunk...)
+	}
 	var missing []string
-	for _, p := range c.positionals {
-		switch p.nargs {
-		case "1":
-			if len(free) == 0 {
-				missing = append(missing, p.name)
-				continue
-			}
-			a.values[p.name] = free[:1]
-			free = free[1:]
-		case "?":
-			if len(free) > 0 {
-				a.values[p.name] = free[:1]
-				free = free[1:]
-			}
-		case "*":
-			if len(free) > 0 {
-				a.values[p.name] = free
-				free = nil
-			}
+	for _, p := range open {
+		if p.nargs == "1" {
+			missing = append(missing, p.name)
 		}
 	}
 	if len(missing) > 0 {
 		return nil, usageError(usage, prog, "the following arguments are required: %s", strings.Join(missing, ", "))
 	}
-	extra = append(extra, free...)
 	if len(extra) > 0 {
 		return nil, usageError(mainUsage(), "backupctl", "unrecognized arguments: %s", strings.Join(extra, " "))
 	}

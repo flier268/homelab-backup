@@ -252,10 +252,15 @@ func exitStatus(err error, full bool) int {
 	}
 	fmt.Fprintf(stdio.Err, "ERROR: %s\n", errs.FormatRemediable(errs.KindOf(err).Name(), err))
 	if full {
-		fmt.Fprintln(stdio.Err, "Run with BACKUPCTL_DEBUG=1 to display a Python traceback.")
+		fmt.Fprintln(stdio.Err, "Run with BACKUPCTL_DEBUG=1 to display the error chain.")
 	}
 	if os.Getenv("BACKUPCTL_DEBUG") == "1" {
-		fmt.Fprintf(stdio.Err, "%+v\n", err)
+		for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+			fmt.Fprintf(stdio.Err, "  caused by: %v\n", e)
+		}
+		for _, note := range errs.Notes(err) {
+			fmt.Fprintf(stdio.Err, "  note: %s\n", note)
+		}
 	}
 	return 1
 }

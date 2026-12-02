@@ -109,12 +109,32 @@ func TestUsageErrorsExitTwoWithoutAnErrorLine(t *testing.T) {
 		{"restore", "--restore-manifest", "--keep-manifest"},
 		{"snapshots", "a", "b"}, {"backup", "--allow-low-space=yes"}, {"check", "--dry-run"},
 		{"status", "-x"}, {"maintenance", "--no-wait", "--dry", "--x"}, {"restore", "--a"},
+		{"restore", "a", "--yes", "b"}, {"snapshots", "x", "--yes", "y"}, {"delete-snapshot", "a", "b", "--yes", "c"},
 	} {
 		out, errOut := capture(t)
 		code := Main(argv)
 		if code != 2 || out.Len() != 0 || strings.Contains(errOut.String(), "ERROR:") || !strings.Contains(errOut.String(), "usage:") {
 			t.Errorf("%q: exit %d, %q %q", argv, code, out.String(), errOut.String())
 		}
+	}
+}
+
+// argparse matches each run of positionals between options against the
+// positionals still open (checked against the container's Python 3.12).
+func TestPositionalsAcrossOptions(t *testing.T) {
+	a := mustParse(t, "delete-snapshot", "demo", "--yes", "01234567")
+	if a.one("service") != "demo" || a.one("snapshot") != "01234567" || !a.flag("yes") {
+		t.Fatal(a)
+	}
+	a = mustParse(t, "restore", "--yes", "a", "b")
+	if !reflect.DeepEqual(a.list("services"), []string{"a", "b"}) {
+		t.Fatal(a)
+	}
+	if a := mustParse(t, "snapshots", "--", "-odd"); a.one("service") != "-odd" {
+		t.Fatal(a)
+	}
+	if a := mustParse(t, "snapshots"); a.one("service") != "" {
+		t.Fatal(a)
 	}
 }
 
