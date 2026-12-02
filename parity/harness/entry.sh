@@ -30,7 +30,10 @@ install -m 0755 "$H/fake.py" /usr/local/bin/parity-action
 # trusted through the system store (used by both Python urllib and Go).
 if [ ! -f /opt/parity/ca.crt ]; then
     cd /opt/parity
+    # Python 3.13+ verifies with VERIFY_X509_STRICT, which rejects a CA
+    # certificate without a key usage extension.
     openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj '/CN=parity CA' \
+        -addext 'keyUsage=critical,keyCertSign,cRLSign' \
         -keyout ca.key -out ca.crt >/dev/null 2>&1
     openssl req -newkey rsa:2048 -nodes -subj '/CN=hc-ping.com' \
         -keyout leaf.key -out leaf.csr >/dev/null 2>&1

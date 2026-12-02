@@ -324,11 +324,16 @@ class DeploymentScriptTests(unittest.TestCase):
         workflow = (
             ROOT / '.github' / 'workflows' / 'ci-release.yml'
         ).read_text(encoding='utf-8')
+        builder = (
+            ROOT / 'scripts' / 'build-release-archive.sh'
+        ).read_text(encoding='utf-8')
         attributes = (
             ROOT / '.gitattributes'
         ).read_text(encoding='utf-8').splitlines()
 
-        self.assertIn('git -c tar.umask=0022 archive', workflow)
+        self.assertIn('scripts/build-release-archive.sh', workflow)
+        self.assertIn('git -c tar.umask=0022 archive', builder)
+        self.assertNotIn('python', workflow.split('  release:', 1)[1].lower())
         self.assertEqual(attributes, [
             '/.codegraph export-ignore',
             '/.github export-ignore',
@@ -510,18 +515,17 @@ class DeploymentScriptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             resolutions = Path(tmp) / 'resolutions'
             command = (
-                'CONFIG_OPS_PYTHON=""; CONFIG_OPS_MODULE=""; '
+                'CONFIG_OPS_BINARY=""; '
                 'resolve_config_ops_runtime() { '
-                '  [[ -z "$CONFIG_OPS_PYTHON" ]] || return 0; '
+                '  [[ -z "$CONFIG_OPS_BINARY" ]] || return 0; '
                 f'  printf x >> {shlex.quote(str(resolutions))}; '
-                '  CONFIG_OPS_PYTHON=/pinned/python; '
-                '  CONFIG_OPS_MODULE=/pinned/module; '
+                '  CONFIG_OPS_BINARY=/pinned/backupctl; '
                 '}; '
                 'configured_lock_file() { '
                 '  resolve_config_ops_runtime; printf "/tmp/config.lock\\n"; '
                 '}; '
                 'acquire_global_operation_lock() { '
-                '  [[ "$CONFIG_OPS_PYTHON" == /pinned/python ]]; '
+                '  [[ "$CONFIG_OPS_BINARY" == /pinned/backupctl ]]; '
                 '}; '
                 'acquire_consistent_global_operation_lock'
             )
@@ -537,11 +541,57 @@ class DeploymentScriptTests(unittest.TestCase):
             script = (ROOT / name).read_text(encoding='utf-8')
             self.assertIn('source "$ROOT_DIR/config-ops-runtime.sh"', script)
         self.assertIn('resolve_config_ops_runtime', adapter)
-        self.assertIn('[[ -z "$CONFIG_OPS_PYTHON" ]] || return 0', adapter)
+        self.assertIn('[[ -z "$CONFIG_OPS_BINARY" ]] || return 0', adapter)
         self.assertIn(
             'readlink -f -- /usr/local/lib/homelab-backup/current', adapter,
         )
         self.assertIn('flock -s "$lease_fd"', adapter)
+        self.assertIn('CONFIG_OPS_BINARY="$release/backupctl"', adapter)
+        self.assertIn('$CONFIG_OPS_SOURCE_DIR/dist/backupctl-linux-amd64', adapter)
+
+    def test_config_scripts_need_no_python(self):
+        for name in (
+            'backup-configs.sh', 'restore-configs.sh', 'config-ops-runtime.sh',
+            'install.sh', 'uninstall.sh',
+        ):
+            script = (ROOT / name).read_text(encoding='utf-8')
+            code = '\n'.join(
+                line for line in script.splitlines()
+                if not line.lstrip().startswith('#')
+            )
+            with self.subTest(script=name):
+                self.assertNotIn('python', code.lower())
+                self.assertNotIn('<<\'PY\'', code)
+
+    def test_helper_metadata_parser_reads_every_written_format(self):
+        tag = 'homelab/volume-rsync:release.AbC123'
+        samples = {
+            '{"tag":"%s","image_id":"sha256:%s"}\n' % (tag, 'a' * 64): tag,
+            '{"tag": "%s", "image_id": "sha256:%s"}\n' % (tag, 'b' * 64): tag,
+            '{"image_id": "sha256:%s", "tag": "%s"}' % ('c' * 64, tag): tag,
+            '%s\n' % tag: tag,
+            '{"tag": 1}\n': None,
+            '{"image_id": "x"}\n': None,
+        }
+        for name in ('install.sh', 'uninstall.sh'):
+            script = (ROOT / name).read_text(encoding='utf-8')
+            function = script.split('helper_tag_from_metadata() {', 1)[1]
+            function = 'helper_tag_from_metadata() {' + function.split('\n}\n', 1)[0] + '\n}\n'
+            with tempfile.TemporaryDirectory() as tmp:
+                for raw, expected in samples.items():
+                    metadata = Path(tmp) / 'volume-helper-image'
+                    metadata.write_text(raw, encoding='utf-8')
+                    result = subprocess.run(
+                        ['bash', '-c', function + 'helper_tag_from_metadata "$1"',
+                         'bash', str(metadata)],
+                        text=True, capture_output=True, check=False,
+                    )
+                    with self.subTest(script=name, raw=raw):
+                        if expected is None:
+                            self.assertNotEqual(result.returncode, 0)
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stdout, expected + '\n')
 
     def test_installer_anchors_relative_sources_to_its_own_directory(self):
         script = (ROOT / 'install.sh').read_text(encoding='utf-8')
@@ -589,20 +639,44 @@ class DeploymentScriptTests(unittest.TestCase):
         self.assertIn('CURRENT_ROOT="$LIB_ROOT/current"', script)
         self.assertIn('RELEASE_NEXT=', script)
         self.assertIn(
-            'homelab_backup/*.py "$RELEASE_NEXT/app/homelab_backup/"',
+            'install -m 0755 "$BINARY" "$RELEASE_NEXT/backupctl"',
             script,
         )
         self.assertIn(
             'install -m 0644 GUIDE.html "$RELEASE_NEXT/GUIDE.html"',
             script,
         )
-        self.assertIn('homelab_backup.config_ops', script)
+        self.assertIn('BINARY="$ROOT_DIR/dist/backupctl-linux-$GOARCH"', script)
+        self.assertIn('scripts/go-test.sh build "$BUILD_DIR"', script)
 
-    def test_installer_atomically_publishes_app_and_venv_as_one_release(self):
+    def test_installer_maps_only_supported_architectures(self):
         script = (ROOT / 'install.sh').read_text(encoding='utf-8')
-        venv = script.index('python3 -m venv "$RELEASE_NEXT/venv"')
+        mapping = script.split('case "$(uname -m)" in', 1)[1].split('esac', 1)[0]
+        self.assertIn('x86_64) GOARCH=amd64 ;;', mapping)
+        self.assertIn('aarch64) GOARCH=arm64 ;;', mapping)
+        self.assertIn('unsupported architecture', mapping)
+        self.assertLess(
+            script.index('unsupported architecture'), script.index('apt-get update'),
+        )
+
+    def test_installer_checks_binary_version_against_source(self):
+        script = (ROOT / 'install.sh').read_text(encoding='utf-8')
+        self.assertIn('internal/version/version.go', script)
+        check = script.index('"$BINARY_VERSION" != "backupctl $EXPECTED_VERSION"')
+        release_check = script.index(
+            '"$("$RELEASE_NEXT/backupctl" --version)" != "backupctl $EXPECTED_VERSION"',
+        )
+        metadata = script.index('> "$RELEASE_NEXT/volume-helper-image"')
+        publish = script.index('mv -Tf -- "$CURRENT_NEXT" "$CURRENT_ROOT"')
+        self.assertLess(check, metadata)
+        self.assertLess(metadata, release_check)
+        self.assertLess(release_check, publish)
+
+    def test_installer_atomically_publishes_binary_as_one_release(self):
+        script = (ROOT / 'install.sh').read_text(encoding='utf-8')
+        venv = script.index('install -m 0644 /dev/null "$RELEASE_NEXT/.lease"')
         app = script.index(
-            'homelab_backup/*.py "$RELEASE_NEXT/app/homelab_backup/"',
+            'install -m 0755 "$BINARY" "$RELEASE_NEXT/backupctl"',
         )
         guide = script.index(
             'install -m 0644 GUIDE.html "$RELEASE_NEXT/GUIDE.html"',
@@ -621,11 +695,7 @@ class DeploymentScriptTests(unittest.TestCase):
         self.assertLess(helper, publish)
         self.assertLess(units, publish)
         self.assertLess(publish_launcher, publish)
-        self.assertIn(
-            '"$RELEASE_NEXT/venv/bin/python" -m pip install',
-            script,
-        )
-        self.assertNotIn('python3 -m venv --upgrade', script)
+        self.assertNotIn('venv', script)
         self.assertIn(
             'docker run --rm --network none "$HELPER_IMAGE_ID" rsync --version',
             script,
@@ -633,8 +703,10 @@ class DeploymentScriptTests(unittest.TestCase):
 
     def test_installer_does_not_replace_launcher_before_release_is_ready(self):
         script = (ROOT / 'install.sh').read_text(encoding='utf-8')
+        # The launcher is a symlink to the new release's own binary (not to
+        # current), so it can be switched before current.
         stage_launcher = script.index(
-            'install -m 0755 backupctl "$LAUNCHER_NEXT"',
+            'ln -s -- "$RELEASES_ROOT/$RELEASE_NAME/backupctl" "$LAUNCHER_NEXT"',
         )
         helper_test = script.index(
             'docker run --rm --network none "$HELPER_IMAGE_ID" rsync --version',
@@ -659,73 +731,6 @@ class DeploymentScriptTests(unittest.TestCase):
             '"$RELEASE_NEXT/volume-helper-image"',
             script,
         )
-
-    def test_installed_launcher_pins_release_across_python_reexec(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            local = Path(tmp) / 'usr' / 'local'
-            launcher = local / 'sbin' / 'backupctl'
-            install_root = local / 'lib' / 'homelab-backup'
-            releases = install_root / 'releases'
-            release_a = releases / 'release.A'
-            release_b = releases / 'release.B'
-            launcher.parent.mkdir(parents=True)
-            releases.mkdir(parents=True)
-            shutil.copy2(ROOT / 'backupctl', launcher)
-            for release, label in ((release_a, 'A'), (release_b, 'B')):
-                package = release / 'app' / 'homelab_backup'
-                package.mkdir(parents=True)
-                (package / '__init__.py').write_text('', encoding='utf-8')
-                (package / 'cli.py').write_text(
-                    'import os\n'
-                    'from pathlib import Path\n'
-                    'def main():\n'
-                    '    release = Path(__file__).resolve().parents[2].name\n'
-                    '    helper = os.environ.get('
-                    '"HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE")\n'
-                    '    print(f"{release}|{helper}")\n',
-                    encoding='utf-8',
-                )
-                (release / 'volume-helper-image').write_text(
-                    json.dumps({
-                        'tag': f'homelab/volume-rsync:release.{label}',
-                        'image_id': 'sha256:' + label.lower() * 64,
-                    }) + '\n',
-                    encoding='utf-8',
-                )
-                (release / 'volume-helper-image').chmod(0o600)
-                (release / '.lease').touch(mode=0o644)
-            subprocess.run(
-                [sys.executable, '-m', 'venv', str(release_a / 'venv')],
-                check=True,
-            )
-            python = release_a / 'venv' / 'bin' / 'python'
-            python_real = python.with_name('python-real')
-            python.rename(python_real)
-            python.write_text(
-                '#!/bin/sh\n'
-                f'ln -sfn releases/release.B {shlex.quote(str(install_root / "current"))}\n'
-                'exec "$(dirname "$0")/python-real" "$@"\n',
-                encoding='utf-8',
-            )
-            python.chmod(0o755)
-            (install_root / 'current').symlink_to('releases/release.A')
-
-            result = subprocess.run(
-                [str(launcher)],
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                result.stdout.strip(),
-                'release.A|homelab/volume-rsync:release.A',
-            )
-            self.assertEqual(
-                os.readlink(install_root / 'current'),
-                'releases/release.B',
-            )
 
     def test_installer_rolls_back_shared_assets_before_discarding_release(self):
         script = (ROOT / 'install.sh').read_text(encoding='utf-8')
@@ -792,7 +797,7 @@ class DeploymentScriptTests(unittest.TestCase):
         dockerfile = (ROOT / 'Dockerfile.volume-rsync').read_text(
             encoding='utf-8',
         )
-        self.assertRegex(dockerfile, r'FROM alpine:3\.22@sha256:[0-9a-f]{64}')
+        self.assertRegex(dockerfile, r'FROM alpine:3\.24@sha256:[0-9a-f]{64}')
         # major.minor pins: Alpine drops superseded exact package revisions.
         for package in ('acl', 'attr', 'coreutils', 'rsync'):
             self.assertRegex(dockerfile, rf'\b{package}~[0-9]+\.[0-9]+\s')
@@ -816,31 +821,14 @@ class DeploymentScriptTests(unittest.TestCase):
         self.assertLess(exclusive, removal)
         self.assertIn('active process', pruning[exclusive:removal])
 
-    def test_installer_uses_locked_application_dependencies(self):
+    def test_installer_installs_no_python_runtime(self):
         script = (ROOT / 'install.sh').read_text(encoding='utf-8')
-        requirements_input = (ROOT / 'requirements.in').read_text(encoding='utf-8')
-        requirements = (ROOT / 'requirements.txt').read_text(encoding='utf-8')
-        self.assertIn('python3-venv', script)
-        self.assertIn(' age', script)
-        self.assertNotIn(' minisign', script)
-        self.assertIn("sys.version_info < (3, 10)", script)
-        self.assertIn('python3 -m venv "$RELEASE_NEXT/venv"', script)
-        self.assertIn(
-            '"$RELEASE_NEXT/venv/bin/python" -m pip install',
-            script,
-        )
-        self.assertIn('--require-hashes', script)
-        self.assertNotIn('--target', script)
-        self.assertEqual(
-            requirements_input.splitlines(),
-            ['cronsim', 'pydantic>=2.12,<3', 'PyYAML'],
-        )
-        self.assertIn('cronsim==2.7', requirements)
-        self.assertIn('pydantic==2.13.4', requirements)
-        self.assertIn('pyyaml==6.0.3', requirements.lower())
-        self.assertIn('--hash=sha256:', requirements)
-        pyyaml_lock = requirements.lower().split('pyyaml==6.0.3', 1)[1]
-        self.assertGreaterEqual(pyyaml_lock.count('--hash=sha256:'), 60)
+        packages = script.split('apt-get install -y', 1)[1].split('\n', 1)[0]
+        self.assertIn(' age', packages)
+        self.assertNotIn(' minisign', packages)
+        self.assertNotIn('python3', packages)
+        self.assertNotIn('pip install', script)
+        self.assertNotIn('requirements.txt', script)
 
     def test_config_archive_is_encrypted_before_leaving_runtime_tmpfs(self):
         script = (ROOT / 'backup-configs.sh').read_text(encoding='utf-8')
@@ -901,7 +889,19 @@ class DeploymentScriptTests(unittest.TestCase):
         for name in ('backup-configs.sh', 'restore-configs.sh'):
             script = (ROOT / name).read_text(encoding='utf-8')
             self.assertIn('ulimit -f 131072', script)
-            self.assertIn('16 * 1024 * 1024', script)
+        # The member cap moved with the ZIP handling into config-ops.
+        self.assertIn(
+            'run_config_ops validate-archive',
+            (ROOT / 'backup-configs.sh').read_text(encoding='utf-8'),
+        )
+        self.assertIn(
+            'run_config_ops extract-archive',
+            (ROOT / 'restore-configs.sh').read_text(encoding='utf-8'),
+        )
+        archive = (ROOT / 'internal' / 'configops' / 'archive.go').read_text(
+            encoding='utf-8',
+        )
+        self.assertIn('memberLimit = 16 * mib', archive)
 
     def test_config_key_rotation_decrypts_validates_and_atomically_reencrypts(self):
         script = (ROOT / 'backup-configs.sh').read_text(encoding='utf-8')

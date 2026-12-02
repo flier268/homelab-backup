@@ -78,6 +78,24 @@ elif [[ -e "$LIB_ROOT" || -L "$LIB_ROOT" ]]; then
   exit 1
 fi
 
+# Print the helper image tag recorded in a release's volume-helper-image
+# (the same parser as install.sh): the JSON object every installer wrote, or
+# the bare tag of releases installed before image-ID pinning. This must not
+# run backupctl: every release lease is held exclusively by now, and the
+# installed binary would wait for a shared one.
+helper_tag_from_metadata() {
+  local raw
+  raw="$(<"$1")" || return 1
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if [[ "$raw" == \{* ]]; then
+    [[ "$raw" =~ (^\{|,)[[:space:]]*\"tag\"[[:space:]]*:[[:space:]]*\"([^\"\\]*)\" ]] || return 1
+    printf '%s\n' "${BASH_REMATCH[2]}"
+  else
+    printf '%s\n' "$raw"
+  fi
+}
+
 unit_is_installed() {
   [[ -e "$UNIT_ROOT/$1" || -L "$UNIT_ROOT/$1" ]]
 }
@@ -133,14 +151,7 @@ HELPER_IMAGES=()
 if [[ -d "$RELEASES_ROOT" ]]; then
   for metadata in "$RELEASES_ROOT"/release.*/volume-helper-image; do
     [[ -f "$metadata" && ! -L "$metadata" ]] || continue
-    if ! helper_image="$(python3 -c '
-import json, sys
-raw = open(sys.argv[1], encoding="utf-8").read().strip()
-if raw.startswith("{"):
-    print(json.loads(raw)["tag"])
-else:
-    print(raw)
-' "$metadata")"; then
+    if ! helper_image="$(helper_tag_from_metadata "$metadata")"; then
       echo "WARNING: invalid helper image metadata; image was not removed: $metadata" >&2
       continue
     fi

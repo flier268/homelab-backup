@@ -15,6 +15,12 @@ const usage = `usage: config-ops lock-path CONFIG
        config-ops publish-archive SOURCE ARCHIVE {create,replace} [--fail-after-publish]
        config-ops publish-bundle SOURCE_ROOT TARGET_ROOT [--owner-uid N] [--owner-gid N]
                                  [--fail-after] [--fail-after-commit]
+       config-ops copy-archive INPUT MAX_BYTES        (to stdout)
+       config-ops copy-untrusted INPUT OUTPUT MAX_BYTES
+       config-ops remove-archive ARCHIVE
+       config-ops create-archive SOURCE_ROOT ZIP
+       config-ops validate-archive ZIP
+       config-ops extract-archive ZIP DESTINATION
 `
 
 func usageError(format string, args ...any) error {
@@ -37,6 +43,22 @@ var commands = map[string]command{
 	"publish-bundle": {2, map[string]bool{
 		"--owner-uid": true, "--owner-gid": true, "--fail-after": false, "--fail-after-commit": false,
 	}},
+	// Replacements for the scripts' inline python3 snippets (archive.go).
+	"copy-archive":     {2, nil},
+	"copy-untrusted":   {3, nil},
+	"remove-archive":   {1, nil},
+	"create-archive":   {2, nil},
+	"validate-archive": {1, nil},
+	"extract-archive":  {2, nil},
+}
+
+// byteLimit parses a MAX_BYTES argument.
+func byteLimit(value string) (int64, error) {
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < 0 {
+		return 0, usageError("invalid byte limit: %q", value)
+	}
+	return n, nil
 }
 
 // Main runs one config_ops command line (the arguments after
@@ -107,6 +129,26 @@ func Main(args []string) error {
 			return usageError("argument mode: invalid choice: %q (choose from 'create', 'replace')", m)
 		}
 		return PublishArchive(positional[0], positional[1], positional[2], set["--fail-after-publish"] != "")
+	case "copy-archive":
+		limit, err := byteLimit(positional[1])
+		if err != nil {
+			return err
+		}
+		return CopyArchive(positional[0], stdio.Out, limit)
+	case "copy-untrusted":
+		limit, err := byteLimit(positional[2])
+		if err != nil {
+			return err
+		}
+		return CopyUntrusted(positional[0], positional[1], limit)
+	case "remove-archive":
+		return RemoveArchive(positional[0])
+	case "create-archive":
+		return CreateArchive(positional[0], positional[1])
+	case "validate-archive":
+		return ValidateArchive(positional[0])
+	case "extract-archive":
+		return ExtractArchive(positional[0], positional[1])
 	}
 	return PublishBundle(positional[0], positional[1], BundleOptions{
 		OwnerUID: ids[0], OwnerGID: ids[1],

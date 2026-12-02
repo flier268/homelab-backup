@@ -26,7 +26,9 @@ class DocsContractTests(unittest.TestCase):
             ROOT / '.github' / 'workflows' / 'ci-release.yml'
         ).read_text(encoding='utf-8')
 
-        self.assertEqual(package['packageManager'], 'pnpm@11.9.0')
+        self.assertRegex(package['packageManager'], r'^pnpm@\d+\.\d+\.\d+$')
+        # CI installs the pnpm version packageManager declares.
+        self.assertIn('package_json_file: docs/package.json', workflow)
         self.assertTrue((docs_root / 'pnpm-lock.yaml').is_file())
         self.assertFalse((docs_root / 'package-lock.json').exists())
         self.assertIn('cache: pnpm', workflow)

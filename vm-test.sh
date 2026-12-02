@@ -32,8 +32,10 @@ Commands:
   stop      Ask the guest to power off; use the QEMU monitor as fallback.
   reset     Stop the VM and remove only its writable disks and generated seed.
   e2e [PHASE...]
-            Start the VM if needed (no reset), copy the tree and the Go binary,
-            and run vm-guest-e2e.sh as root with the given phases (default all).
+            Start the VM if needed (no reset), copy the tree (with dist/) and
+            any release archive or old tree given below, and run
+            vm-guest-e2e.sh as root with the given phases (default all but
+            upgrade, which needs a clean VM: e2e-clean upgrade).
   e2e-clean [PHASE...]
             Recreate a clean VM, run e2e, then cleanly stop it.
 
@@ -44,7 +46,12 @@ Environment overrides:
   HOMELAB_VM_STATE_DIR     VM state directory (default: .vm-test)
   HOMELAB_VM_IMAGE_URL     Ubuntu cloud image URL
   HOMELAB_VM_CHECKSUM_URL  SHA256SUMS URL matching the image
-  HOMELAB_VM_GO_BINARY     Go binary for e2e (default: dist/backupctl-linux-amd64)
+  HOMELAB_VM_E2E_MODE      e2e mode: compare (Go against this checkout's Python, the
+                           default) or go (Go only)
+  HOMELAB_VM_RELEASE_ARCHIVE
+                           Release archive (scripts/build-release-archive.sh) that e2e
+                           installs instead of the copied tree (which needs dist/)
+  HOMELAB_VM_OLD_TREE      Tarball of an older Python-based tree for the upgrade phase
 EOF
 }
 
@@ -232,24 +239,39 @@ run_tests_in_vm() {
   guest_ssh 'cd /home/tester/homelab-backup && sudo ./vm-guest-test.sh' || return
 }
 
+copy_file_to_guest() {
+  # copy_file_to_guest LOCAL NAME: copy LOCAL to /home/tester/NAME.
+  rsync -a \
+    -e "ssh -i $SSH_KEY -p $SSH_PORT -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" \
+    "$1" "tester@127.0.0.1:/home/tester/$2"
+}
+
 run_e2e_in_vm() {
-  local binary="${HOMELAB_VM_GO_BINARY:-$ROOT_DIR/dist/backupctl-linux-amd64}"
-  [[ -f "$binary" ]] || {
-    printf 'ERROR: Go binary not found: %s (run scripts/go-test.sh build)\n' "$binary" >&2
-    return 1
+  local mode="${HOMELAB_VM_E2E_MODE:-compare}" env_args phases="" phase
+  [[ "$mode" == compare || "$mode" == go ]] || {
+    printf 'ERROR: HOMELAB_VM_E2E_MODE must be compare or go\n' >&2
+    return 2
   }
-  local phases="" phase
+  env_args="HOMELAB_E2E_MODE=$mode"
+  if [[ -z "${HOMELAB_VM_RELEASE_ARCHIVE:-}" && ! -f "$ROOT_DIR/dist/backupctl-linux-amd64" ]]; then
+    printf 'ERROR: dist/backupctl-linux-amd64 not found (run scripts/go-test.sh build) and no HOMELAB_VM_RELEASE_ARCHIVE given\n' >&2
+    return 1
+  fi
   for phase in "$@"; do
     [[ "$phase" =~ ^[a-z]+$ ]] || { printf 'ERROR: invalid phase: %s\n' "$phase" >&2; return 2; }
     phases+=" $phase"
   done
   pid_is_running || start_vm || return
   copy_project || return
-  rsync -a \
-    -e "ssh -i $SSH_KEY -p $SSH_PORT -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" \
-    "$binary" tester@127.0.0.1:/home/tester/homelab-backup/backupctl-go.e2e \
-    || return
-  guest_ssh "cd /home/tester/homelab-backup && sudo HOMELAB_E2E_GO_BINARY=/home/tester/homelab-backup/backupctl-go.e2e ./vm-guest-e2e.sh$phases" || return
+  if [[ -n "${HOMELAB_VM_RELEASE_ARCHIVE:-}" ]]; then
+    copy_file_to_guest "$HOMELAB_VM_RELEASE_ARCHIVE" e2e-release.tar.gz || return
+    env_args+=" HOMELAB_E2E_RELEASE_ARCHIVE=/home/tester/e2e-release.tar.gz"
+  fi
+  if [[ -n "${HOMELAB_VM_OLD_TREE:-}" ]]; then
+    copy_file_to_guest "$HOMELAB_VM_OLD_TREE" e2e-old-tree.tar.gz || return
+    env_args+=" HOMELAB_E2E_OLD_TREE=/home/tester/e2e-old-tree.tar.gz"
+  fi
+  guest_ssh "cd /home/tester/homelab-backup && sudo $env_args ./vm-guest-e2e.sh$phases" || return
 }
 
 run_clean_e2e() {

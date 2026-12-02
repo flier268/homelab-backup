@@ -186,3 +186,37 @@ func TestNotAGzipArchive(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// The layout scripts/build-release-archive.sh produces: the git archive
+// tree plus GUIDE.html and the prebuilt binaries in dist/, which install.sh
+// runs, so they must stay executable.
+func TestReleaseArchiveLayoutWithBinaries(t *testing.T) {
+	root := "homelab-backup-9.9.9"
+	tmp := t.TempDir()
+	archive := filepath.Join(tmp, root+".tar.gz")
+	data := tarGz(t,
+		dir(root+"/"),
+		file(root+"/install.sh", "#!/bin/bash\n").withMode(0o755),
+		file(root+"/GUIDE.html", "<html>").withMode(0o644),
+		dir(root+"/dist/"),
+		file(root+"/dist/backupctl-linux-amd64", "ELF").withMode(0o755),
+		file(root+"/dist/backupctl-linux-arm64", "ELF").withMode(0o755),
+	)
+	if err := os.WriteFile(archive, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(tmp, "dest")
+	if err := os.Mkdir(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source, err := extract(archive, dest, root)
+	if err != nil || source != filepath.Join(dest, root) {
+		t.Fatalf("source %q, err %v", source, err)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		info, err := os.Stat(filepath.Join(source, "dist", "backupctl-linux-"+arch))
+		if err != nil || info.Mode().Perm() != 0o755 {
+			t.Fatalf("%s: %v %v", arch, info, err)
+		}
+	}
+}
