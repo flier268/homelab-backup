@@ -1673,20 +1673,22 @@ phase_launcher() {
   expect "a running backupctl holds a shared lease on its release" bash -c \
     "! flock -n -x '$release/.lease' true"
   expect "a second backupctl still runs meanwhile (shared lease)" "$GO" --version
-  expect "the running backupctl exported its release root" bash -c \
-    "tr '\0' '\n' </proc/$HOLDER_PID/environ | grep -qx 'HOMELAB_BACKUP_RELEASE_ROOT=$release'"
-  expect "the running backupctl exported the release's helper image tag $tag" bash -c \
-    "tr '\0' '\n' </proc/$HOLDER_PID/environ | grep -qx 'HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE=$tag'"
-  expect "the running backupctl exported the bundled helper Dockerfile" bash -c \
-    "tr '\0' '\n' </proc/$HOLDER_PID/environ | grep -qx 'HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_DOCKERFILE=$release/Dockerfile.volume-rsync'"
+  # Go's os.Setenv does not rewrite /proc/PID/environ, so the exported
+  # release variables are checked through their effect below: an inherited
+  # bogus tag, Dockerfile and root are overwritten, and the pruned helper is
+  # rebuilt under the release's own tag from its bundled Dockerfile.
   stop_lease_holder
   expect "the lease holder's backup succeeded (exit $HOLDER_RC)" test "$HOLDER_RC" -eq 0
   expect "the lease is free once it exits" flock -n -x "$release/.lease" true
 
   docker image rm "$tag" >/dev/null 2>&1
   expect "the release helper image $tag was pruned" bash -c "! docker image inspect '$tag' >/dev/null 2>&1"
-  run go backup-pruned-helper backup stopsvc
-  expect_rc 0 "backup stopsvc with a pruned helper image"
+  HOMELAB_BACKUP_RELEASE_ROOT=/nonexistent \
+  HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE=homelab/volume-rsync:release.bogus \
+  HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_DOCKERFILE=/nonexistent/Dockerfile \
+    run go backup-pruned-helper backup stopsvc
+  expect_rc 0 "backup stopsvc with a pruned helper image (inherited release variables are overwritten)"
+  expect "the inherited bogus helper tag was not used" bash -c "! grep -q 'release.bogus' '$ERR' '$OUT'"
   expect "backupctl announced the rebuild from the bundled Dockerfile" grep -q "WARNING: Docker helper image $tag is missing; rebuilding it" "$ERR"
   expect "the helper image $tag exists again" docker image inspect "$tag"
   expect "stopsvc container is running after the backup" wait_running e2e-stop-app
