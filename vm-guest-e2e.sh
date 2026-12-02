@@ -749,10 +749,15 @@ verify_snapshot_contents() {
   # The FIFO must be in the snapshot. restic itself skips Unix sockets, so the
   # socket that rsync staged never reaches the repository.
   snap="$(getvar "snap-$impl-files-svc")"
-  restic_ ls --json "$snap" >"$E2E/ls-$impl-files-svc.json" 2>/dev/null
+  restic_ ls --json "$snap" 2>/dev/null | python3 -c '
+import json, sys
+for line in sys.stdin:
+    node = json.loads(line)
+    if "path" in node:
+        print(node["path"], node.get("type"))' >"$E2E/ls-$impl-files-svc.txt"
   expect "$impl snapshot records the FIFO keep/fifo" \
-    grep -q '"path":"/paths/tree/keep/fifo".*"type":"fifo"' "$E2E/ls-$impl-files-svc.json"
-  if grep -q '"path":"/paths/tree/keep/sock"' "$E2E/ls-$impl-files-svc.json"; then
+    grep -qx '/paths/tree/keep/fifo fifo' "$E2E/ls-$impl-files-svc.txt"
+  if grep -q '^/paths/tree/keep/sock ' "$E2E/ls-$impl-files-svc.txt"; then
     note "$impl snapshot records the Unix socket keep/sock"
     setvar "socket-in-snapshot-$impl" yes
   else
@@ -1450,26 +1455,42 @@ phase_launcher() {
 GO_VERSION=1.27.4
 phase_gounit() {
   section gounit "Go unit tests as real root"
-  local goroot=/opt/e2e-go tree=/root/e2e-gotest rc
+  local goroot=/opt/e2e-go root_tree=/var/tmp/e2e-gotest-root user_tree=/var/tmp/e2e-gotest-tester rc
   if [[ ! -x "$goroot/go/bin/go" ]]; then
     mkdir -p "$goroot"
     curl -fsSL "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" | tar -xz -C "$goroot" ||
       { bad "could not download Go $GO_VERSION"; return; }
   fi
-  rm -rf -- "$tree"
-  mkdir -p "$tree"
-  tar -C "$ROOT_DIR" --exclude=./dist --exclude=./docs/node_modules -cf - go.mod go.sum cmd internal |
-    tar -C "$tree" -xf -
-  (cd "$tree" && GOTOOLCHAIN=local GOFLAGS=-trimpath HOME=/root \
+  # Whole tree: some tests read homelab_backup/, parity/ and other repo files.
+  rm -rf -- "$root_tree" "$user_tree"
+  mkdir -p "$root_tree" "$user_tree"
+  local tree
+  for tree in "$root_tree" "$user_tree"; do
+    tar -C "$ROOT_DIR" --exclude=./dist --exclude=./docs/node_modules \
+      --exclude=./backupctl-go.e2e -cf - . | tar -C "$tree" -xf -
+  done
+  chmod 0700 "$root_tree"
+  chown -R tester:tester "$user_tree"
+  # The tests put control directories under t.TempDir(). As root every
+  # ancestor must be root-owned and not group/world writable, so /tmp (1777)
+  # is refused; give root a TMPDIR under /root. t.TempDir() subdirectories
+  # follow the umask, so use 022 as scripts/go-test.sh's container does
+  # (Ubuntu users default to 002, which makes them group-writable).
+  local root_tmp user_tmp
+  root_tmp="$(mktemp -d /root/e2e-gotmp.XXXXXX)"
+  (cd "$root_tree" && umask 022 && GOTOOLCHAIN=local GOFLAGS=-trimpath HOME=/root TMPDIR="$root_tmp" \
     "$goroot/go/bin/go" test -count=1 -v ./... >"$E2E/gounit-root.log" 2>&1)
   rc=$?
-  grep -E '^(ok|FAIL|---)' "$E2E/gounit-root.log" | grep -vE '^--- (PASS|SKIP)' | tail -n 40
+  grep -E '^(ok|FAIL|---)' "$E2E/gounit-root.log" | grep -vE '^--- (PASS|SKIP)' | tail -n 60
   expect "go test ./... as root passes (exit $rc; log $E2E/gounit-root.log)" test "$rc" -eq 0
-  chown -R tester:tester "$tree"
-  (cd "$tree" && sudo -u tester env GOTOOLCHAIN=local GOFLAGS=-trimpath HOME=/home/tester \
+  user_tmp="$(sudo -u tester mktemp -d)"
+  (cd "$user_tree" && sudo -u tester bash -c 'umask 022 && exec "$@"' _ \
+    env GOTOOLCHAIN=local GOFLAGS=-trimpath HOME=/home/tester TMPDIR="$user_tmp" \
     "$goroot/go/bin/go" test -count=1 -v ./... >"$E2E/gounit-tester.log" 2>&1)
   rc=$?
-  expect "go test ./... as tester passes (exit $rc)" test "$rc" -eq 0
+  rm -rf -- "$root_tmp" "$user_tmp"
+  grep -E '^(FAIL|---)' "$E2E/gounit-tester.log" | grep -vE '^--- (PASS|SKIP)' | tail -n 30
+  expect "go test ./... as tester passes (exit $rc; log $E2E/gounit-tester.log)" test "$rc" -eq 0
   note "skips as root: $(grep -c -- '--- SKIP' "$E2E/gounit-root.log"); as tester: $(grep -c -- '--- SKIP' "$E2E/gounit-tester.log")"
   diff <(grep -- '--- SKIP' "$E2E/gounit-root.log" | sed 's/ (.*//' | sort) \
        <(grep -- '--- SKIP' "$E2E/gounit-tester.log" | sed 's/ (.*//' | sort) >"$E2E/gounit-skip.diff"

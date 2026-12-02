@@ -196,6 +196,19 @@ func TestConfigFixtures(t *testing.T) {
 				if err := os.Chmod(target, mode); err != nil {
 					t.Fatal(err)
 				}
+				if c.Input.FileOwner != "" && os.Geteuid() == 0 {
+					// Only root can give the fixture file another owner; as
+					// non-root these cases are skipped above.
+					owner, group, _ := strings.Cut(c.Input.FileOwner, ":")
+					uid, uidErr := strconv.Atoi(owner)
+					gid, gidErr := strconv.Atoi(group)
+					if uidErr != nil || gidErr != nil {
+						t.Fatalf("bad file_owner %q", c.Input.FileOwner)
+					}
+					if err := os.Chown(target, uid, gid); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if c.Input.Symlink {
 					if err := os.Symlink(target, path); err != nil {
 						t.Fatal(err)
