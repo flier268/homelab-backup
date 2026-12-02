@@ -46,19 +46,24 @@ sudo -u tester "$VENV/bin/python" -m py_compile \
   "$ROOT_DIR/backupctl" "$ROOT_DIR"/homelab_backup/*.py
 bash -n \
   "$ROOT_DIR/install.sh" \
+  "$ROOT_DIR/uninstall.sh" \
   "$ROOT_DIR/backup-configs.sh" \
   "$ROOT_DIR/restore-configs.sh" \
   "$ROOT_DIR/config-ops-runtime.sh"
 shellcheck \
   "$ROOT_DIR/install.sh" \
+  "$ROOT_DIR/uninstall.sh" \
   "$ROOT_DIR/backup-configs.sh" \
   "$ROOT_DIR/restore-configs.sh" \
   "$ROOT_DIR/config-ops-runtime.sh"
 
 cd -- "$ROOT_DIR"
-# The shell-script tests run config-ops-runtime.sh, which falls back to the
-# python3 on PATH when no release or $ROOT_DIR/.venv exists; CI's
-# setup-python provides one with the locked dependencies, so do the same.
+# The shell-script tests run config-ops-runtime.sh, which runs the Go
+# binary's config-ops from dist/ when no release is installed.
+[[ -x "$ROOT_DIR/dist/backupctl-linux-amd64" ]] || {
+  printf 'ERROR: dist/backupctl-linux-amd64 is missing; run scripts/go-test.sh build first.\n' >&2
+  exit 1
+}
 sudo -u tester env PATH="$VENV/bin:$PATH" \
   "$VENV/bin/python" -m unittest discover -s tests -v
 
