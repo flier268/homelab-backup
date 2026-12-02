@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -318,5 +319,6 @@ func SnapshotStateServices(c types.GlobalConfig) ([]string, error) {
 			services = append(services, match[1])
 		}
 	}
+	slices.Sort(services) // by service name, not by file name
 	return services, nil
 }

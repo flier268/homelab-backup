@@ -147,13 +147,14 @@ func TestSnapshotStateServices(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	for _, name := range []string{".zeta.btrfs-snapshots.json", ".alpha.btrfs-snapshots.json",
+		".app.btrfs-snapshots.json", ".app-db.btrfs-snapshots.json",
 		"alpha.json", ".-bad.btrfs-snapshots.json", ".x.btrfs-snapshots.json.tmp"} {
 		if err := os.WriteFile(root+"/state/"+name, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err = SnapshotStateServices(c)
-	if err != nil || !reflect.DeepEqual(got, []string{"alpha", "zeta"}) {
+	if err != nil || !reflect.DeepEqual(got, []string{"alpha", "app", "app-db", "zeta"}) {
 		t.Fatal(got, err)
 	}
 	if err := os.Chmod(root+"/state", 0o777); err != nil {
