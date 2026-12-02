@@ -71,7 +71,7 @@ docker build -q -t "$IMAGE" "$stage/context" >/dev/null 2>&1 || \
     docker build -t "$IMAGE" "$stage/context" >&2
 
 btrfs_volume="parity-btrfs-$$"
-# shellcheck disable=SC2329 # invoked by the EXIT trap
+# shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap (code by shellcheck version)
 cleanup() {
     rm -rf "$stage"
     docker volume rm -f "$btrfs_volume" >/dev/null 2>&1 || true
