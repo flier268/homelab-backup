@@ -374,9 +374,6 @@ func TestDocumentedServiceExamplesAreRuntimeValid(t *testing.T) {
 	}
 	files = append(files, "../../docs/tests/fixtures/backup.yaml")
 	for _, file := range files {
-		if _, err := os.Stat(file); err != nil {
-			continue
-		}
 		v, err := config.LoadYAML(file, false)
 		if err != nil {
 			t.Errorf("%s: %v", file, err)

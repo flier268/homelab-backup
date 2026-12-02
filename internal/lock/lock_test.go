@@ -78,6 +78,26 @@ func TestGlobalLockIsReentrantForCommandLevelLocking(t *testing.T) {
 	}
 }
 
+// Ports tests/test_maintenance.py test_global_lock_creates_custom_private_parent.
+func TestGlobalLockCreatesCustomPrivateParent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "custom", "locks", "backupctl.lock")
+	l, err := Acquire(path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Release()
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("lock file: %v %v", info, err)
+	}
+	info, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o700 {
+		t.Fatalf("lock parent mode %o, want 700", mode)
+	}
+}
+
 func TestReleaseClearsHolderLine(t *testing.T) {
 	path := lockPath(t)
 	l, err := Acquire(path, Options{})

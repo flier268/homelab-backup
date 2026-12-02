@@ -30,19 +30,15 @@ jobs:
       - name: Check Python syntax
         run: python3 -m py_compile backupctl homelab_backup/*.py
 
+      # Every tracked shell script: the installer and config scripts, the
+      # release and test tooling (scripts/, parity/) and the VM scripts.
       - name: Check shell syntax
         run: |
-          bash -n install.sh
-          bash -n uninstall.sh
-          bash -n backup-configs.sh
-          bash -n restore-configs.sh
-          bash -n config-ops-runtime.sh
-          bash -n scripts/build-release-archive.sh
+          git ls-files -z '*.sh' | xargs -0 -n 1 bash -n
 
       - name: Run ShellCheck
-        run: >-
-          shellcheck install.sh uninstall.sh backup-configs.sh restore-configs.sh
-          config-ops-runtime.sh scripts/build-release-archive.sh
+        run: |
+          git ls-files -z '*.sh' | xargs -0 shellcheck
 
   # Python unit tests; removed together with the Python implementation.
   tests:
@@ -89,8 +85,11 @@ jobs:
         uses: actions/checkout@v7
 
       # scripts/go-test.sh runs the pinned Go image as an unprivileged user,
-      # with the same tools (rsync, acl, attr) as on developer machines, so CI
-      # and local runs cannot drift apart.
+      # with the same tools as on developer machines (rsync, acl, attr, and
+      # age, ssh-keygen, runuser and systemd-analyze for internal/shelltest,
+      # which runs the shell scripts and checks the units, Dockerfile and docs
+      # contract), so CI and local runs cannot drift apart. Tests that need
+      # root, Docker or Btrfs skip here and run in the VM (TESTING.md).
       - name: Format check, vet and test
         run: scripts/go-test.sh
 
