@@ -403,6 +403,17 @@ EOF
     die 'the Python sentinel did not report its canary; its checks would prove nothing'
   printf 'Python sentinel active on %s (log %s); canary detected\n' "$real" "$SENTINEL/log"
 }
+# python_sentinel_off: remove the wrapper again, so that dpkg can replace the
+# interpreter (the old Python release's install.sh in the upgrade phase
+# upgrades python3.12); the next python_sentinel_on copies it afresh.
+python_sentinel_off() {
+  local real
+  real="$(readlink -f -- /usr/bin/python3)" || die 'cannot resolve /usr/bin/python3'
+  while findmnt --noheadings --target "$real" --output TARGET 2>/dev/null | grep -qx "$real"; do
+    umount "$real" || die "cannot remove the Python sentinel from $real"
+  done
+  rm -f -- "$SENTINEL/real-python"
+}
 python_sentinel_mark() { wc -l <"$SENTINEL/log" 2>/dev/null || echo 0; }
 # python_sentinel_hits MARK: the log blocks since MARK (a line count) in
 # which a project process started Python.
@@ -1883,6 +1894,9 @@ phase_upgrade() {
   rm -rf -- "$old"
   install -d -o tester -g tester -m 0755 "$old"
   sudo -u tester tar -xzf "$OLD_TREE" -C "$old" || die "cannot extract $OLD_TREE"
+  # The old install.sh upgrades python3.12 with apt; dpkg cannot replace the
+  # interpreter under the sentinel's bind mount. It comes back at the mark.
+  python_sentinel_off
   if grep -q 'rsync~3\.4' "$old/Dockerfile.volume-rsync"; then
     sed -i 's/rsync~3\.4/rsync~3.5/' "$old/Dockerfile.volume-rsync"
     note "applied the one-line helper fix rsync~3.4 -> rsync~3.5 to the old tree"
@@ -1925,6 +1939,9 @@ phase_upgrade() {
   # From here on only the Go release and its scripts run (the Python holder
   # above started its interpreter before this mark).
   local sentinel_mark
+  if [[ "$MODE" == go ]]; then
+    python_sentinel_on
+  fi
   sentinel_mark="$(python_sentinel_mark)"
   prepare_source_tree
   install_release "install.sh over the Python release"
