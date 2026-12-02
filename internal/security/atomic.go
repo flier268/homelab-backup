@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 
@@ -21,7 +22,20 @@ type AtomicCopyOptions struct {
 	// OnPublish is called with the published file's identity right after
 	// the target name appears and before the parent directory is fsynced.
 	OnPublish func(FileIdentity) error
+	// ProtectedSourceMode publishes the file with the opened source's
+	// permission bits masked by ProtectedControlMode and with the source's
+	// modification time, instead of 0600 and the current time. Both are
+	// applied to the temporary file before it is published, so the target
+	// name never shows other metadata. Owner and group are the process's
+	// effective IDs (root:root for a root restore), even in a setgid
+	// directory.
+	ProtectedSourceMode bool
 }
+
+// ProtectedControlMode is the mask ProtectedSourceMode applies: no group or
+// other write (control file validation refuses those) and no setuid,
+// setgid or sticky bit.
+const ProtectedControlMode = 0o755
 
 // AtomicCopyFile ports security.atomic_copy_file: copy source (a regular
 // file, checked with lstat and then opened by path, as in Python) to a 0600
@@ -43,8 +57,26 @@ func AtomicCopyFile(source, target string, opts AtomicCopyOptions) (FileIdentity
 			return err
 		}
 		defer input.Close()
-		_, err = io.Copy(fdWriter(fd), struct{ io.Reader }{input})
-		return err
+		if _, err := io.Copy(fdWriter(fd), struct{ io.Reader }{input}); err != nil || !opts.ProtectedSourceMode {
+			return err
+		}
+		// After the last write, which would update the mtime again.
+		src, err := fstat(int(input.Fd()))
+		if err != nil {
+			return err
+		}
+		// The group too: a setgid parent would otherwise lend its group to
+		// a file that may now be group-readable.
+		if err := retry(func() error { return unix.Fchown(fd, os.Geteuid(), os.Getegid()) }); err != nil {
+			return pathError("chown", target, err)
+		}
+		if err := retry(func() error { return unix.Fchmod(fd, src.Mode&ProtectedControlMode) }); err != nil {
+			return pathError("chmod", target, err)
+		}
+		times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, src.Mtim}
+		return pathError("utime", target, retry(func() error {
+			return unix.UtimesNanoAt(unix.AT_FDCWD, "/proc/self/fd/"+strconv.Itoa(fd), times, 0)
+		}))
 	}, func(id FileIdentity) error {
 		identity = id
 		if opts.OnPublish != nil {

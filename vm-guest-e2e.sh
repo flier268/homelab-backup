@@ -95,34 +95,27 @@ note() {
   printf 'NOTE [%s] %s\n' "$CHECK" "$*"
   printf 'NOTE [%s] %s\n' "$CHECK" "$*" >>"$E2E/results.txt"
 }
-known() {
-  printf 'KNOWN [%s] %s\n' "$CHECK" "$*"
-  printf 'KNOWN [%s] %s\n' "$CHECK" "$*" >>"$E2E/results.txt"
+report_tree_diff() {
+  # DESCRIPTION PROBLEMS
+  bad "$1:"
+  printf '%s\n' "$2" | head -30
 }
 
-# Differences both implementations share, recorded as findings against the
-# Python behaviour that Go reproduces. A tree diff whose every line matches
-# the pattern for that source is reported as KNOWN instead of FAIL; any other
-# difference still fails.
-declare -A KNOWN_DIFF=(
-  # A regular-file source is copied with
-  # rsync -aHAX --numeric-ids --copy-unsafe-links /proc/self/fd/N DST.
-  # With --copy-unsafe-links rsync 3.2.8 keeps the ACL but drops the file's
-  # user.* xattrs (verified: the same copy without that flag keeps them).
-  [files-svc.single]="^  \.: xattrs differs: "
-  # Restore publishes Compose control files with atomic_copy_file (root 0600)
-  # instead of the snapshot's mode and mtime.
-  [stopsvc.compose]="^  \.: (mode differs: '0o644' != '0o600'|mtime differs: )"
-)
-report_tree_diff() {
-  # KEY DESCRIPTION PROBLEMS
-  local description=$2 problems=$3 pattern=${KNOWN_DIFF[$1]:-}
-  if [[ -n "$pattern" ]] && ! grep -qvE "$pattern" <<<"$problems"; then
-    known "$description (shared Python/Go behaviour):"
-  else
-    bad "$description:"
-  fi
-  printf '%s\n' "$problems" | head -30
+# xattr_is PATH NAME VALUE: PATH (not followed) has xattr NAME = VALUE.
+xattr_is() {
+  [[ "$(getfattr --absolute-names --no-dereference --only-values -n "$2" -- "$1" 2>/dev/null)" == "$3" ]]
+}
+# single_conf_attrs_ok PATH: the files-svc single-file source fixture's
+# xattrs in every namespace and its ACL entry survived.
+single_conf_attrs_ok() {
+  xattr_is "$1" user.single one && xattr_is "$1" trusted.single root-only &&
+    xattr_is "$1" security.e2e single &&
+    getfacl --absolute-names --no-effective --numeric -cp -- "$1" 2>/dev/null | grep -qx 'user:1500:r--'
+}
+# compose_meta_ok: the stopsvc Compose file is root:root 0644 with the
+# fixture's mtime (setup), not 0600 with the time of the restore.
+compose_meta_ok() {
+  [[ "$(stat -c '%u:%g %a %Y' -- "$STACKS/stopsvc/compose.yaml")" == "0:0 644 $(date -d '2020-01-02 03:04:05' +%s)" ]]
 }
 
 expect() {
@@ -554,6 +547,8 @@ build_fixture() {
   chown 1234:2345 "$DATA/e2e-files/single.conf"
   chmod 0600 "$DATA/e2e-files/single.conf"
   setfattr -n user.single -v one "$DATA/e2e-files/single.conf"
+  setfattr -n trusted.single -v root-only "$DATA/e2e-files/single.conf"
+  setfattr -n security.e2e -v single "$DATA/e2e-files/single.conf"
   setfacl -m u:1500:r-- "$DATA/e2e-files/single.conf"
   # shellcheck disable=SC2016 # expanded by the action's shell
   local who='{ echo "id=$(id)"; echo "pwd=$(pwd)"; grep -E "^(Uid|Gid|Groups):" /proc/self/status; echo "umask=$(umask)"; env | sort; } > "/var/tmp/e2e-actions/$BACKUPCTL_ACTION_PHASE-$(id -u).txt"'
@@ -636,6 +631,9 @@ services:
 volumes:
   appdata: {}
 EOF
+  # An old mtime, so a restore that publishes the Compose file with the
+  # current time cannot match it by accident.
+  touch -d '2020-01-02 03:04:05' "$STACKS/stopsvc/compose.yaml"
 
   # hookssvc: hooks mode; the before hook dumps from a running container.
   {
@@ -928,7 +926,7 @@ verify_snapshot_contents() {
     if problems="$(tree_diff "$E2E/src-$impl/$service.$source.json" "$restored_json" --ignore-types socket)"; then
       ok "$impl snapshot of $service/$source matches the source (content, modes, owners, links, xattrs, ACLs)"
     else
-      report_tree_diff "$service.$source" "$impl snapshot of $service/$source differs from the source" "$problems"
+      report_tree_diff "$impl snapshot of $service/$source differs from the source" "$problems"
     fi
   done
   # The FIFO must be in the snapshot. restic itself skips Unix sockets, so the
@@ -1081,10 +1079,14 @@ d = json.load(open(sys.argv[1]))
 assert d["consistency"]["guarantee"] == "quiesced-copy", d["consistency"]
 ' "$inv/stopsvc/_meta/inventory.json"
   done
-  # The KNOWN pattern for this source accepts xattr differences, so make sure
-  # Go loses exactly what Python loses and nothing more.
-  expect "py and go snapshots of files-svc/single are identical (KNOWN difference is shared)" \
+  expect "py and go snapshots of files-svc/single are identical" \
     tree_diff "$E2E/restored-py/files-svc.single.json" "$E2E/restored-go/files-svc.single.json"
+  # A single-file source is staged through a pinned descriptor; rsync alone
+  # dropped its xattrs there (it reads them from the /proc/self/fd link).
+  for impl in py go; do
+    expect "$impl snapshot of files-svc/single keeps user.*, trusted.*, security.* xattrs and the ACL (plain restic restore)" \
+      single_conf_attrs_ok "$E2E/restored-$impl/files-svc/paths/single/single.conf"
+  done
   expect "socket handling in the snapshot agrees" \
     test "$(getvar socket-in-snapshot-py)" = "$(getvar socket-in-snapshot-go)"
   expect "backup + command lines agree in count" test \
@@ -1155,6 +1157,9 @@ mutate_files_svc() {
   rm -f -- "$tree/keep/sub/hard2" "$tree/keep/link"
   printf 'extra\n' >"$tree/keep/extra.txt"
   printf 'changed single\n' >"$DATA/e2e-files/single.conf"
+  setfattr -x user.single "$DATA/e2e-files/single.conf"
+  setfattr -x trusted.single "$DATA/e2e-files/single.conf"
+  setfacl -b "$DATA/e2e-files/single.conf"
 }
 
 verify_live_against() {
@@ -1166,6 +1171,7 @@ verify_live_against() {
       stopsvc)
         tree "$STACKS/stopsvc/compose.yaml" >"$E2E/live.json"
         verify_one "$tag" stopsvc compose
+        expect "restored stopsvc compose.yaml is root:root 0644 with the snapshot's mtime" compose_meta_ok
         tree "$DATA/e2e-stop/bind" >"$E2E/live.json"
         verify_one "$tag" stopsvc bind
         tree "$(volume_dir stopsvc_appdata)" >"$E2E/live.json"
@@ -1176,6 +1182,8 @@ verify_live_against() {
         verify_one "$tag" files-svc tree
         tree "$DATA/e2e-files/single.conf" >"$E2E/live.json"
         verify_one "$tag" files-svc single
+        expect "restored files-svc single.conf has its user.*, trusted.*, security.* xattrs and ACL back" \
+          single_conf_attrs_ok "$DATA/e2e-files/single.conf"
         ;;
     esac
   done
@@ -1186,7 +1194,7 @@ verify_one() {
   if problems="$(tree_diff "$E2E/src-$tag/$service.$source.json" "$E2E/live.json" --ignore-types socket)"; then
     ok "live $service/$source equals the $tag snapshot source"
   else
-    report_tree_diff "$service.$source" "live $service/$source differs from the $tag snapshot source" "$problems"
+    report_tree_diff "live $service/$source differs from the $tag snapshot source" "$problems"
   fi
 }
 
@@ -2043,10 +2051,10 @@ summary() {
   printf 'failed assertions in this run: %s\n' "$RUN_FAILS"
   printf 'all results so far (%s):\n' "$E2E/results.txt"
   awk '{ split($2, a, /[][]/); key = a[2]; count[key, $1]++; keys[key] = 1 }
-       END { for (k in keys) printf "  %-12s pass=%d fail=%d known=%d note=%d\n", k,
-             count[k, "PASS"], count[k, "FAIL"], count[k, "KNOWN"], count[k, "NOTE"] }' \
+       END { for (k in keys) printf "  %-12s pass=%d fail=%d note=%d\n", k,
+             count[k, "PASS"], count[k, "FAIL"], count[k, "NOTE"] }' \
     "$E2E/results.txt" | sort
-  grep -E '^(FAIL|KNOWN)' "$E2E/results.txt" | sed 's/^/  /'
+  grep -E '^FAIL' "$E2E/results.txt" | sed 's/^/  /'
 }
 
 ALL_PHASES=(setup readonly backup crossrestore rebuild lock sched maint interrupt systemd configops launcher uninstall)

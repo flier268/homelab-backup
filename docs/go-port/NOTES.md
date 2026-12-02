@@ -207,3 +207,54 @@ here instead.
   patches that one line in the old tree.
 - **`uninstall.sh` refused because a lease is held** has already stopped
   and disabled the timers. This is the existing behaviour and is kept.
+
+## Behaviour fixes after 1.1.0
+
+Both defects were inherited from the Python implementation and found by the
+VM end-to-end test, which recorded them as `KNOWN` until these fixes.
+
+- **Single-file path sources keep their xattrs.** The file is still staged
+  with `rsync -aHAX --numeric-ids --copy-unsafe-links /proc/self/fd/N DST`
+  from the pinned descriptor. rsync lists and reads xattrs with
+  `llistxattr`/`lgetxattr` on the file-list name, which for this source is
+  the `/proc/self/fd/N` magic link, so it read the link's own empty set,
+  while content, stat and the ACL follow the link. Every non-ACL xattr was
+  lost: `user.*`, and as root `trusted.*` and `security.*`. This was
+  observed with rsync 3.2.8 (Ubuntu 24.04), 3.5.0 (Debian trixie) and
+  3.5.2 (the helper image), and
+  with `-L` or an ordinary symlink as well. A directory source is
+  unaffected, because rsync names the files inside it by real path.
+  `storage.copyFileXattrs` now copies the xattrs after rsync with
+  `flistxattr`/`fgetxattr` on the pinned descriptor, onto the staged file
+  rsync just created in the private stage (`lsetxattr`, no link following).
+  It copies the names rsync `-X` copies for a file inside a directory:
+  - everything but `system.*` as root (POSIX ACLs are `system.*` and come
+    from `-A`);
+  - `user.*` only without root;
+  - never rsync's `user.rsync.%*` records.
+
+  No path is resolved again, so the pinning is unchanged and the argv is
+  unchanged. A source filesystem that cannot list xattrs (`ENOTSUP`, some
+  FUSE or CIFS mounts) has nothing to copy and backs up as before. Restore rsyncs the restored file by its real path, so the
+  attributes round-trip. Snapshots made before the fix simply lack those
+  xattrs and restore as before.
+- **Restored Compose control files keep the snapshot's mode and mtime.**
+  `restore.publishControl` is the one place that publishes control files.
+  It covers the deferred Compose and env file path sources in both
+  existing and rebuild restores, and `--restore-manifest`. It publishes the
+  Compose and env files with
+  `security.AtomicCopyOptions{ProtectedSourceMode: true}`. The temporary
+  file gets the opened source's mode masked with `0o755` (no group/other
+  write, which control file validation refuses, and no setuid/setgid/sticky)
+  and the source's mtime before it is renamed or linked into place. Owner
+  and group are set to the process's effective IDs (root:root), so a setgid
+  control directory cannot lend its group to a file that may now be
+  group-readable. The claimed identity is unchanged,
+  so the rebuild rollback still removes exactly the published files.
+  The manifest stays `0600` with the publication time, as before. The
+  snapshot's `_meta/backup.yaml` is written by staging's atomic copy (`0600`,
+  backup time), so it carries no metadata of the live manifest to keep, and
+  the manifest is the root of authorisation.
+- No parity golden changed. No scenario has a single-file source with
+  xattrs or a Compose file as a deferred path source, and
+  `restore-replace-manifest` publishes only the manifest.

@@ -159,5 +159,5 @@ holder 時拒絕、沒有時完整移除，最後重新安裝）。
 以新 archive 執行 `install.sh`，確認舊程序正常結束、timers 與 state 沿用、Go 版
 能讀取並還原舊版的 snapshot。
 
-每項斷言印出 `PASS`／`FAIL`；Go 沿用自 Python 實作、已記錄的行為印為 `KNOWN`。
+每項斷言印出 `PASS`／`FAIL`（另有不影響結果的 `NOTE`）。
 結果累積在 guest 的 `/var/tmp/e2e/results.txt`，任何 `FAIL` 都會讓腳本以非零結束。
