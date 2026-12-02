@@ -108,6 +108,12 @@ var checkoutScripts = []string{
 }
 
 func TestMain(m *testing.M) {
+	// The scripts take the invoking user from SUDO_USER. A test run under
+	// sudo (sudo -u tester go test in the VM) would otherwise hand them
+	// the user that ran sudo; tests that need SUDO_USER set it themselves.
+	for _, key := range []string{"SUDO_USER", "SUDO_UID", "SUDO_GID", "SUDO_COMMAND", "SUDO_HOME"} {
+		os.Unsetenv(key)
+	}
 	code := m.Run()
 	if checkoutDir != "" {
 		os.RemoveAll(checkoutDir)
