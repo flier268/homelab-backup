@@ -268,7 +268,16 @@ func TestInlineScriptUsesBashWithoutLoggingScriptBody(t *testing.T) {
 	if err := runOneAction(action, m, "restore", "after", nil); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/bin/bash", "-euo", "pipefail", "-c", ": secret-value"}; !reflect.DeepEqual((*started).Args, want) {
+	bash := "/bin/bash"
+	if os.Geteuid() == 0 {
+		// Root runs the validated canonical bash (/usr/bin/bash on merged-usr).
+		canonical, err := filepath.EvalSymlinks(bash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bash = canonical
+	}
+	if want := []string{bash, "-euo", "pipefail", "-c", ": secret-value"}; !reflect.DeepEqual((*started).Args, want) {
 		t.Fatal((*started).Args)
 	}
 	all := out.String() + errOut.String()
@@ -393,8 +402,19 @@ func TestRootExecutableChecks(t *testing.T) {
 	if err := os.WriteFile(tool, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if os.Geteuid() == 0 {
+		// As root t.TempDir() is root-owned; give it to nobody for this check.
+		if err := os.Chown(dir, 65534, 65534); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got, err := ActionExecutable([]string{tool}, "root"); got != "" || err != nil {
 		t.Fatal(got, err)
+	}
+	if os.Geteuid() == 0 {
+		if err := os.Chown(dir, 0, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// For another user any regular, non-symlink file will do.
 	if got, err := ActionExecutable([]string{dir + "/./tool"}, currentUser(t).Username); got != tool || err != nil {

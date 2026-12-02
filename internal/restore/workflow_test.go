@@ -158,7 +158,10 @@ func TestDataPathClaimRequiresOwnershipIdentityAndContent(t *testing.T) {
 	c.identity = security.FileIdentity{Dev: identity.Dev, Ino: identity.Ino + 1}
 	rollback() // another object
 	c.identity = identity
-	writeFile(t, target, "modified")
+	// A different size: the claim compares metadata only (size, mtime and
+	// ctime), and a same-size rewrite within one coarse kernel timestamp tick
+	// is indistinguishable on ext4.
+	writeFile(t, target, "modified after publication")
 	rollback() // content changed after publication
 	if !lexists(target) {
 		t.Fatal("removed a target that was not exactly what the restore left")

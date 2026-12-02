@@ -31,6 +31,11 @@ Commands:
   status    Show whether the VM is running.
   stop      Ask the guest to power off; use the QEMU monitor as fallback.
   reset     Stop the VM and remove only its writable disks and generated seed.
+  e2e [PHASE...]
+            Start the VM if needed (no reset), copy the tree and the Go binary,
+            and run vm-guest-e2e.sh as root with the given phases (default all).
+  e2e-clean [PHASE...]
+            Recreate a clean VM, run e2e, then cleanly stop it.
 
 Environment overrides:
   HOMELAB_VM_SSH_PORT      Host loopback SSH port (default: 22222)
@@ -39,6 +44,7 @@ Environment overrides:
   HOMELAB_VM_STATE_DIR     VM state directory (default: .vm-test)
   HOMELAB_VM_IMAGE_URL     Ubuntu cloud image URL
   HOMELAB_VM_CHECKSUM_URL  SHA256SUMS URL matching the image
+  HOMELAB_VM_GO_BINARY     Go binary for e2e (default: dist/backupctl-linux-amd64)
 EOF
 }
 
@@ -226,6 +232,38 @@ run_tests_in_vm() {
   guest_ssh 'cd /home/tester/homelab-backup && sudo ./vm-guest-test.sh' || return
 }
 
+run_e2e_in_vm() {
+  local binary="${HOMELAB_VM_GO_BINARY:-$ROOT_DIR/dist/backupctl-linux-amd64}"
+  [[ -f "$binary" ]] || {
+    printf 'ERROR: Go binary not found: %s (run scripts/go-test.sh build)\n' "$binary" >&2
+    return 1
+  }
+  local phases="" phase
+  for phase in "$@"; do
+    [[ "$phase" =~ ^[a-z]+$ ]] || { printf 'ERROR: invalid phase: %s\n' "$phase" >&2; return 2; }
+    phases+=" $phase"
+  done
+  pid_is_running || start_vm || return
+  copy_project || return
+  rsync -a \
+    -e "ssh -i $SSH_KEY -p $SSH_PORT -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" \
+    "$binary" tester@127.0.0.1:/home/tester/homelab-backup/backupctl-go.e2e \
+    || return
+  guest_ssh "cd /home/tester/homelab-backup && sudo HOMELAB_E2E_GO_BINARY=/home/tester/homelab-backup/backupctl-go.e2e ./vm-guest-e2e.sh$phases" || return
+}
+
+run_clean_e2e() {
+  reset_vm || return
+  start_vm || return
+  local test_status=0 stop_status=0
+  run_e2e_in_vm "$@" || test_status=$?
+  stop_vm || stop_status=$?
+  if ((test_status != 0)); then
+    return "$test_status"
+  fi
+  return "$stop_status"
+}
+
 stop_vm() {
   if ! pid_is_running; then
     printf 'VM is not running.\n'
@@ -279,6 +317,8 @@ case "$command_name" in
   prepare) prepare_vm ;;
   start) start_vm ;;
   test|all) run_clean_tests ;;
+  e2e) shift; run_e2e_in_vm "$@" ;;
+  e2e-clean) shift; run_clean_e2e "$@" ;;
   ssh)
     pid_is_running || start_vm
     exec ssh "${ssh_options[@]}" tester@127.0.0.1
