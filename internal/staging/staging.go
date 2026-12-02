@@ -27,7 +27,7 @@ var (
 	resolvedVolumeSources     = storage.ResolvedVolumeSources
 	ensureVolumeHelperImage   = storage.EnsureVolumeHelperImage
 	composeIdentity           = storage.ComposeIdentityOf
-	captureStage              = capture.Capture
+	captureStage              = capture.CaptureStage
 	runBeforeActions          = actions.RunBeforeActions
 	runAfterActions           = actions.RunAfterActions
 	runFinallyActions         = actions.RunFinallyActions

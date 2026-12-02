@@ -150,7 +150,7 @@ func TestHookMayCreateARequiredPathBeforeDynamicValidation(t *testing.T) {
 	captureStderr(t)
 	ctx := context(t, root, m)
 	must(t, os.MkdirAll(ctx.Stage, 0o700))
-	result, err := Capture(ctx)
+	result, err := CaptureStage(ctx)
 	must(t, err)
 	got, err := os.ReadFile(filepath.Join(ctx.Stage, "paths", "dump", "database.sql"))
 	if err != nil || string(got) != "dump" || len(result.Paths) != 1 || result.Paths[0].CaptureMethod != "quiesced-copy" {
@@ -162,7 +162,7 @@ func TestExternalModeDoesNotRunHooks(t *testing.T) {
 	root := t.TempDir()
 	calls := recordHooks(t, nil)
 	stubCopy(t, []storage.PathEntry{}, nil)
-	_, err := Capture(context(t, root, testManifest(t, root, nil)))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, nil)))
 	if err != nil || len(*calls) != 0 {
 		t.Fatal(err, *calls)
 	}
@@ -173,7 +173,7 @@ func TestAfterHookRunsWhenStagingFails(t *testing.T) {
 	calls := recordHooks(t, nil)
 	failure := errs.Runtime("sync failed")
 	stubCopy(t, nil, failure)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
 	if !errors.Is(err, failure) || !slices.Equal(*calls, []string{"before", "after"}) {
 		t.Fatal(err, *calls)
 	}
@@ -185,7 +185,7 @@ func TestAfterHookFailureDoesNotHideStagingFailure(t *testing.T) {
 	failure := errs.Runtime("sync failed")
 	stubCopy(t, nil, failure)
 	stderr := captureStderr(t)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
 	if !errors.Is(err, failure) || len(errs.Notes(err)) != 1 || !strings.HasPrefix(stderr.String(), "ERROR: ") {
 		t.Fatalf("%v %q %q", err, errs.Notes(err), stderr)
 	}
@@ -196,7 +196,7 @@ func TestAfterHookFailureIsReturnedWhenCaptureSucceeded(t *testing.T) {
 	after := errs.Runtime("after failed")
 	recordHooks(t, map[string]error{"after": after})
 	stubCopy(t, []storage.PathEntry{}, nil)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
 	if !errors.Is(err, after) {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestAfterHookRunsWhenBeforeHookFails(t *testing.T) {
 	before := errs.Runtime("before failed")
 	calls := recordHooks(t, map[string]error{"before": before})
 	syncs := stubCopy(t, nil, nil)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("hooks")})))
 	if !errors.Is(err, before) || !slices.Equal(*calls, []string{"before", "after"}) || len(*syncs) != 0 {
 		t.Fatal(err, *calls, *syncs)
 	}
@@ -225,7 +225,7 @@ func TestRestartFailureIsNotSuppressed(t *testing.T) {
 		}
 		return runner.Result{}, nil
 	}
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
 	if _, ok := runner.AsCommandError(err); !ok {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestRestartFailureDoesNotHideStagingFailure(t *testing.T) {
 		return runner.Result{}, nil
 	}
 	stderr := captureStderr(t)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
 	if !errors.Is(err, failure) || len(errs.Notes(err)) != 1 || !strings.HasPrefix(stderr.String(), "ERROR: ") {
 		t.Fatalf("%v %q", err, stderr)
 	}
@@ -261,7 +261,7 @@ func TestStopModeRestartsOnlyExistingTargetContainers(t *testing.T) {
 	})
 	fake := fakeServices(t, "app")
 	m := testManifest(t, root, map[string]any{"consistency": mode("stop")})
-	_, err := Capture(context(t, root, m))
+	_, err := CaptureStage(context(t, root, m))
 	must(t, err)
 	argvs := fake.Argvs()
 	if len(argvs) != 2 || !slices.Equal(stopped, []bool{true}) {
@@ -276,7 +276,7 @@ func TestStopModeRestartsOnlyExistingTargetContainers(t *testing.T) {
 
 	fake = fakeServices(t, "app", "worker")
 	m["consistency"] = map[string]any{"mode": "stop", "timeout": 45}
-	_, err = Capture(context(t, root, m))
+	_, err = CaptureStage(context(t, root, m))
 	must(t, err)
 	if got := fake.Argvs(); !slices.Equal(got[0][len(prefix):], []string{"stop", "-t", "45", "app", "worker"}) ||
 		!slices.Equal(got[1][len(prefix):], []string{"start", "app", "worker"}) {
@@ -288,7 +288,7 @@ func TestStopModeWithNothingRunningRestartsNothing(t *testing.T) {
 	root := t.TempDir()
 	stubCopy(t, []storage.PathEntry{}, nil)
 	fake := fakeServices(t)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
 	if err != nil || len(fake.Calls) != 0 {
 		t.Fatal(err, fake.Argvs())
 	}
@@ -300,7 +300,7 @@ func TestFailedStopStillRestartsTargets(t *testing.T) {
 	fake := fakeServices(t, "app")
 	stopErr := &runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1}
 	fake.Push(runner.Result{}, stopErr).Push(runner.Result{}, nil)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("stop")})))
 	if ce, ok := runner.AsCommandError(err); !ok || ce != stopErr || len(fake.Calls) != 2 || !isStart(fake.Calls[1].Argv) || len(*syncs) != 0 {
 		t.Fatal(err, fake.Argvs())
 	}
@@ -324,7 +324,7 @@ func TestInventoryUsesFinalSyncMetadataBeforeRestart(t *testing.T) {
 		}
 		return runner.Result{}, nil
 	}
-	result, err := Capture(context(t, root, m))
+	result, err := CaptureStage(context(t, root, m))
 	if err != nil || !reflect.DeepEqual(result.Paths, []storage.PathEntry{entry}) {
 		t.Fatal(err, result)
 	}
@@ -337,7 +337,7 @@ func TestQuiescedModesMarkEverySourceQuiesced(t *testing.T) {
 		fakeServices(t)
 		syncs := stubCopy(t, []storage.PathEntry{}, nil)
 		ctx := context(t, root, testManifest(t, root, map[string]any{"consistency": mode(name), "sources": pathSources("a", "b")}))
-		_, err := Capture(ctx)
+		_, err := CaptureStage(ctx)
 		must(t, err)
 		want := map[string]string{"a": "quiesced-copy", "b": "quiesced-copy"}
 		if len(*syncs) != 1 || !reflect.DeepEqual((*syncs)[0].opts.CaptureMethods, want) || (*syncs)[0].stage != ctx.Stage {
@@ -363,7 +363,7 @@ func TestLiveWriterIsBestEffort(t *testing.T) {
 		return []storage.VolumeEntry{}, nil
 	})
 	stderr := captureStderr(t)
-	_, err := Capture(ctx)
+	_, err := CaptureStage(ctx)
 	must(t, err)
 	opts := (*syncs)[0].opts
 	if !reflect.DeepEqual(opts.CaptureMethods, map[string]string{"data": "best-effort", "other": "quiesced-copy"}) ||
@@ -417,7 +417,7 @@ func TestSnapshotOverrideIsStagedAndCleanupRuns(t *testing.T) {
 	syncs := stubCopy(t, []storage.PathEntry{}, nil)
 	stderr := captureStderr(t)
 	m := testManifest(t, root, map[string]any{"consistency": mode("snapshot"), "sources": pathSources("data")})
-	_, err := Capture(context(t, root, m))
+	_, err := CaptureStage(context(t, root, m))
 	must(t, err)
 	opts := (*syncs)[0].opts
 	if !reflect.DeepEqual(opts.SourceOverrides, map[string]string{"data": physical}) ||
@@ -450,7 +450,7 @@ func TestSnapshotCleanupRunsWhenStagingFails(t *testing.T) {
 	failure := errs.Runtime("sync failed")
 	stubCopy(t, nil, failure)
 	captureStderr(t)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
 	if !errors.Is(err, failure) || !slices.Equal(*tx.events, []string{"create", "cleanup"}) {
 		t.Fatal(err, *tx.events)
 	}
@@ -462,7 +462,7 @@ func TestSnapshotCleanupRunsWhenCreateFails(t *testing.T) {
 	tx := &fakeTransaction{createErr: failure}
 	installTransaction(t, tx)
 	syncs := stubCopy(t, nil, nil)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
 	if !errors.Is(err, failure) || !slices.Equal(*tx.events, []string{"create", "cleanup"}) || len(*syncs) != 0 {
 		t.Fatal(err, *tx.events)
 	}
@@ -477,7 +477,7 @@ func TestSnapshotPayloadFailureStartsNoTransaction(t *testing.T) {
 	stubCopy(t, nil, nil)
 	failure := errs.Runtime("nested subvolume")
 	patch(t, &validatePathPayloads, func(types.GlobalConfig, types.ServiceManifest, bool) error { return failure })
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
 	if !errors.Is(err, failure) || len(*tx.events) != 0 {
 		t.Fatal(err, *tx.events)
 	}
@@ -492,7 +492,7 @@ func TestSnapshotCleanupFailurePreservesCaptureError(t *testing.T) {
 	failure := errs.Runtime("capture failed")
 	stubCopy(t, nil, failure)
 	captureStderr(t)
-	_, err := Capture(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
+	_, err := CaptureStage(context(t, root, testManifest(t, root, map[string]any{"consistency": mode("snapshot")})))
 	if !errors.Is(err, failure) || len(errs.Notes(err)) != 1 || !slices.Equal(*tx.events, []string{"create", "cleanup"}) {
 		t.Fatal(err, *tx.events)
 	}
@@ -517,7 +517,7 @@ func TestEachConsistencyModeDispatchesToExactlyOneHandler(t *testing.T) {
 			return want, nil
 		}
 		ctx := StageContext{Mode: name, Stage: t.TempDir()}
-		result, err := Capture(ctx)
+		result, err := CaptureStage(ctx)
 		modeHandlers[name] = previous
 		if err != nil || !reflect.DeepEqual(result, want) || len(got) != 1 || got[0].Stage != ctx.Stage {
 			t.Fatal(name, result, got)
@@ -526,7 +526,7 @@ func TestEachConsistencyModeDispatchesToExactlyOneHandler(t *testing.T) {
 }
 
 func TestUnsupportedModeIsARuntimeError(t *testing.T) {
-	_, err := Capture(StageContext{Mode: "bogus"})
+	_, err := CaptureStage(StageContext{Mode: "bogus"})
 	wantKind(t, err, errs.RuntimeError)
 }
 
@@ -549,7 +549,7 @@ func TestFilesModeIsBestEffortAndNeverCallsDocker(t *testing.T) {
 	})
 	ctx := context(t, root, testManifest(t, root, map[string]any{"consistency": mode("files"), "sources": pathSources("data")}))
 	ctx.Identity = nil
-	result, err := Capture(ctx)
+	result, err := CaptureStage(ctx)
 	if err != nil || result.Volumes == nil || len(result.Volumes) != 0 ||
 		!reflect.DeepEqual((*syncs)[0].opts.CaptureMethods, map[string]string{"data": "best-effort"}) {
 		t.Fatal(err, result, *syncs)
@@ -584,7 +584,7 @@ func TestSpaceIsCheckedBeforeAndDuringTheCopy(t *testing.T) {
 	})
 	ctx := context(t, root, testManifest(t, root, nil))
 	ctx.AllowLowSpace = true
-	_, err := Capture(ctx)
+	_, err := CaptureStage(ctx)
 	must(t, err)
 	if !slices.Equal(events, []string{"space", "paths", "space", "space", "volumes", "space", "space"}) ||
 		!slices.Equal(estimates, []int64{42, 0, 0, 0, 0}) {

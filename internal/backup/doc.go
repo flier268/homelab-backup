@@ -13,7 +13,7 @@
 // the others as notes, while the state still says "success".
 //
 // Python's BackupDependencies is replaced by package-level variables (see
-// seams.go). capture is imported for CheckBackupSpace, which Python's
+// run.go). capture is imported for CheckBackupSpace, which Python's
 // backup.py reaches through staging; lock and restic hold GlobalLock and
 // restic_env / clear_stale_restic_locks from common.py. stdio is also used
 // by the tests.

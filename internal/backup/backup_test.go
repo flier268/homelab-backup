@@ -557,6 +557,7 @@ type commandFixture struct {
 	config   types.GlobalConfig
 	manifest map[string]error
 	calls    []string
+	allowed  []bool
 	fail     map[string]error
 	events   []string
 }
@@ -570,9 +571,10 @@ func newCommand(t *testing.T) *commandFixture {
 		}
 		return types.ServiceManifest{"service": name}, nil
 	})
-	patch(t, &backupOne, func(_ types.GlobalConfig, m types.ServiceManifest, _ bool) error {
+	patch(t, &backupOne, func(_ types.GlobalConfig, m types.ServiceManifest, allowLowSpace bool) error {
 		name := m["service"].(string)
 		f.calls = append(f.calls, name)
+		f.allowed = append(f.allowed, allowLowSpace)
 		f.events = append(f.events, "backup")
 		return f.fail[name]
 	})
@@ -673,5 +675,14 @@ func TestInvalidManifestsAreSummarisedWhileOthersRun(t *testing.T) {
 	wantKind(t, CmdBackup(f.config, BackupArgs{}), errs.SystemExit)
 	if !slices.Equal(f.calls, []string{"alpha", "zeta"}) || !strings.Contains(stderr.String(), "  - /srv/broken/backup.yaml: ") {
 		t.Fatal(f.calls, stderr)
+	}
+}
+
+func TestAllowLowSpaceIsPassedToEveryService(t *testing.T) {
+	f := newCommand(t)
+	must(t, CmdBackup(f.config, BackupArgs{Services: []string{"one", "two"}, AllowLowSpace: true}))
+	must(t, CmdBackup(f.config, BackupArgs{Services: []string{"one"}}))
+	if !slices.Equal(f.allowed, []bool{true, true, false}) {
+		t.Fatal(f.allowed)
 	}
 }

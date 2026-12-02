@@ -219,7 +219,7 @@ func TestStagingServiceSymlinkIsRejectedWithoutTouchingTarget(t *testing.T) {
 // capture, storage and rsync (external mode would need Docker).
 func TestPathSourcesCanBeStaged(t *testing.T) {
 	f := setup(t)
-	patch(t, &captureStage, capture.Capture)
+	patch(t, &captureStage, capture.CaptureStage)
 	quiet(t)
 	source := filepath.Join(f.root, "demo", "data")
 	must(t, os.MkdirAll(source, 0o755))
