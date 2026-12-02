@@ -220,7 +220,8 @@ VM end-to-end test, which recorded them as `KNOWN` until these fixes.
   the `/proc/self/fd/N` magic link, so it read the link's own empty set,
   while content, stat and the ACL follow the link. Every non-ACL xattr was
   lost: `user.*`, and as root `trusted.*` and `security.*`. This was
-  observed with rsync 3.2.8 (Ubuntu 24.04) and 3.5.0 (Debian trixie), and
+  observed with rsync 3.2.8 (Ubuntu 24.04), 3.5.0 (Debian trixie) and
+  3.5.2 (the helper image), and
   with `-L` or an ordinary symlink as well. A directory source is
   unaffected, because rsync names the files inside it by real path.
   `storage.copyFileXattrs` now copies the xattrs after rsync with
