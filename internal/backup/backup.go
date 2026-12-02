@@ -1,0 +1,305 @@
+package backup
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/flier268/homelab-backup/internal/backupstate"
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/lock"
+	"github.com/flier268/homelab-backup/internal/manifest"
+	"github.com/flier268/homelab-backup/internal/runner"
+	"github.com/flier268/homelab-backup/internal/stdio"
+	"github.com/flier268/homelab-backup/internal/types"
+)
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// RetentionCmd ports retention_cmd: the restic forget command for m.
+func RetentionCmd(c types.GlobalConfig, m types.ServiceManifest, prune, dryRun bool) []string {
+	cmd := []string{"restic", "forget", "--host", str(c["host_id"]), "--tag", "service:" + str(m["service"]),
+		"--group-by", "host,tags"}
+	retention, _ := m["retention"].(map[string]any)
+	for _, flag := range manifest.RetentionFlags {
+		if value, ok := retention[flag[0]]; ok {
+			cmd = append(cmd, flag[1], fmt.Sprint(value))
+		}
+	}
+	if prune {
+		cmd = append(cmd, "--prune")
+	}
+	if dryRun {
+		cmd = append(cmd, "--dry-run")
+	}
+	return cmd
+}
+
+// workflow ports BackupWorkflow.
+type workflow struct {
+	c             types.GlobalConfig
+	m             types.ServiceManifest
+	allowLowSpace bool
+	service       string
+	label         string
+	started       time.Time
+	state         types.BackupState
+}
+
+// BackupOne ports backup_one: back up one service. The caller holds the
+// global lock.
+func BackupOne(c types.GlobalConfig, m types.ServiceManifest, allowLowSpace bool) error {
+	w := &workflow{c: c, m: m, allowLowSpace: allowLowSpace, service: str(m["service"]), label: manifest.ServiceLabel(m)}
+	return w.execute()
+}
+
+func (w *workflow) execute() error {
+	if err := manifest.ValidateManifest(w.m); err != nil {
+		return err
+	}
+	if err := w.markRunning(); err != nil {
+		return err
+	}
+	stage, err := w.prepareStage()
+	if err != nil {
+		return w.recordPrecommitFailure(err, "staging")
+	}
+	if err := w.commitSnapshot(stage); err != nil {
+		return w.recordPrecommitFailure(err, "restic")
+	}
+	var postcommit []error
+	for _, step := range []func() error{
+		func() error {
+			return w.postcommitStep(func() error { return removeStage(stage) }, "staging cleanup", "cleanup")
+		},
+		func() error {
+			return w.postcommitStep(func() error { _, err := runSuccessActions(w.m); return err }, "on_success actions", "on_success")
+		},
+		w.markSuccess,
+	} {
+		if err := step(); err != nil {
+			if !errs.Is(err, errs.Exception) {
+				return err
+			}
+			postcommit = append(postcommit, err)
+		}
+	}
+	if len(postcommit) == 0 {
+		return nil
+	}
+	primary := postcommit[0]
+	for _, secondary := range postcommit[1:] {
+		primary = errs.AddNote(primary, fmt.Sprintf("Additional post-commit failure: %s: %s",
+			errs.KindOf(secondary).Name(), secondary))
+	}
+	return primary
+}
+
+// failureActions returns the on_failure run for err as a cleanup action.
+func (w *workflow) failureActions(err error, phase string) func() error {
+	return func() error {
+		_, actionErr := runFailureActions(w.m, err, phase)
+		return actionErr
+	}
+}
+
+func (w *workflow) markRunning() error {
+	w.started = now()
+	state, err := loadState(w.c, w.service)
+	if err != nil {
+		return err
+	}
+	if state == nil {
+		state = types.BackupState{}
+	}
+	w.state = state
+	stamp := backupstate.FormatISO(w.started)
+	state["service"] = w.service
+	state["last_attempt_at"] = stamp
+	state["last_result"] = "running"
+	state["last_error"] = nil
+	if _, ok := state["first_seen_at"]; !ok {
+		state["first_seen_at"] = stamp
+	}
+	if err := saveState(w.c, w.service, state); err != nil {
+		if errs.Is(err, errs.Exception) {
+			runner.RunCleanup(&err, "on_failure actions", w.failureActions(err, "state"))
+		}
+		return err
+	}
+	return nil
+}
+
+func (w *workflow) prepareStage() (string, error) {
+	stage, err := stageService(w.c, w.m, w.allowLowSpace)
+	if err != nil {
+		return "", err
+	}
+	return stage, checkSpace(w.c, w.m, stage, 0, w.allowLowSpace)
+}
+
+func (w *workflow) commitSnapshot(stage string) error {
+	env, err := resticEnv(w.c)
+	if err != nil {
+		return err
+	}
+	_, err = run([]string{"restic", "backup", ".", "--host", str(w.c["host_id"]), "--tag", "service:" + w.service},
+		runner.Options{Dir: stage, Env: env})
+	return err
+}
+
+func (w *workflow) duration(finished time.Time) any {
+	return backupstate.DurationNumber(finished.Sub(w.started))
+}
+
+// recordPrecommitFailure ports _record_precommit_failure: on_failure
+// actions, removal of the partial stage and the failed state, none of which
+// replaces err.
+func (w *workflow) recordPrecommitFailure(err error, phase string) error {
+	if !errs.Is(err, errs.Exception) {
+		return err
+	}
+	runner.RunCleanup(&err, "on_failure actions", w.failureActions(err, phase))
+	if root := str(w.c["staging_root"]); root != "" {
+		partial := filepath.Join(root, w.service)
+		runner.RunCleanup(&err, "remove partial staging for "+w.label, func() error {
+			if _, statErr := os.Lstat(partial); statErr != nil {
+				if errors.Is(statErr, os.ErrNotExist) {
+					return nil
+				}
+				return errs.FromOS(statErr)
+			}
+			return removeStage(partial)
+		})
+	}
+	finished := now()
+	w.state["last_finished_at"] = backupstate.FormatISO(finished)
+	w.state["last_result"] = "failed"
+	w.state["last_duration_seconds"] = w.duration(finished)
+	w.state["last_error"] = err.Error()
+	runner.RunCleanup(&err, "save failed backup state for "+w.label, func() error {
+		return saveState(w.c, w.service, w.state)
+	})
+	return err
+}
+
+// postcommitStep runs one step after the restic commit; a failure is
+// reported and triggers the on_failure actions.
+func (w *workflow) postcommitStep(step func() error, what, phase string) error {
+	err := step()
+	if err == nil || !errs.Is(err, errs.Exception) {
+		return err
+	}
+	fmt.Fprintf(stdio.Err, "ERROR: Restic backup for %s completed, but %s failed: %v\n", w.label, what, err)
+	runner.RunCleanup(&err, "on_failure actions", w.failureActions(err, phase))
+	return err
+}
+
+// markSuccess ports _mark_success. Retention runs only in weekly
+// maintenance, so last_retention_error is left as maintenance recorded it.
+// Completion is the schedule watermark: cron occurrences reached while this
+// backup ran are skipped rather than queued.
+func (w *workflow) markSuccess() error {
+	return w.postcommitStep(func() error {
+		finished := now()
+		stamp := backupstate.FormatISO(finished)
+		w.state["last_success_at"] = stamp
+		w.state["last_finished_at"] = stamp
+		w.state["last_result"] = "success"
+		w.state["last_duration_seconds"] = w.duration(finished)
+		w.state["last_error"] = nil
+		return saveState(w.c, w.service, w.state)
+	}, "state update", "state")
+}
+
+// BackupArgs are the arguments of "backupctl backup".
+type BackupArgs struct {
+	Services      []string
+	AllowLowSpace bool
+}
+
+// CmdBackup ports cmd_backup: back up the named services (or every enabled
+// one) under the global lock. One service failing does not stop the
+// others; the failures are summarised at the end (SystemExit 1).
+func CmdBackup(c types.GlobalConfig, args BackupArgs) error {
+	var failures runner.FailureSummary
+	var ms []types.ServiceManifest
+	if len(args.Services) > 0 {
+		seen := map[string]bool{}
+		for _, name := range args.Services {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			m, err := loadManifest(c, name)
+			if err != nil {
+				if !errs.Is(err, errs.Exception) {
+					return err
+				}
+				failures.RecordException(name, err, runner.RecordOptions{
+					Message:      "ERROR: cannot load service " + name + ": {error}",
+					SummaryError: "manifest loading failed: " + err.Error(),
+				})
+				continue
+			}
+			ms = append(ms, m)
+		}
+	} else {
+		var err error
+		ms, err = loadManifests(c, false, func(path string, err error) {
+			failures.RecordException(path, err, runner.RecordOptions{
+				Message:      "ERROR: cannot load manifest " + path + ": {error}",
+				SummaryError: "manifest loading failed: " + err.Error(),
+			})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if err := backupLocked(c, ms, args.AllowLowSpace, &failures); err != nil {
+		return err
+	}
+	return failures.RaiseIfAny("BACKUP FAILURES")
+}
+
+func backupLocked(c types.GlobalConfig, ms []types.ServiceManifest, allowLowSpace bool, failures *runner.FailureSummary) error {
+	held, err := lock.Acquire(str(c["lock_file"]), lock.Options{})
+	if errors.Is(err, lock.ErrBusy) {
+		return errs.Die("another backupctl process is running")
+	}
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	if len(ms) > 0 {
+		clearStaleResticLocks(c)
+	}
+	for _, m := range ms {
+		label := manifest.ServiceLabel(m)
+		if err := backupOne(c, m, allowLowSpace); err != nil {
+			if !errs.Is(err, errs.Exception) {
+				return err
+			}
+			failures.RecordException(label, err, runner.RecordOptions{
+				Message:        "ERROR: backup failed for " + label + ": {error}",
+				CommandContext: "Backup failed for " + label,
+			})
+		}
+	}
+	return nil
+}
+
+// CmdInit ports cmd_init: restic init.
+func CmdInit(c types.GlobalConfig) error {
+	env, err := resticEnv(c)
+	if err != nil {
+		return err
+	}
+	_, err = run([]string{"restic", "init"}, runner.Options{Env: env})
+	return err
+}
