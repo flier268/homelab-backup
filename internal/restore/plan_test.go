@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/inventory"
 	"github.com/flier268/homelab-backup/internal/runner"
@@ -298,4 +300,74 @@ func forbidDocker(t *testing.T) {
 	patch(t, &dockerProjectContainers, func(string, bool) ([]string, error) { fail("docker_project_containers"); return nil, nil })
 	patch(t, &dockerVolumeExists, func(string) (bool, error) { fail("docker_volume_exists"); return false, nil })
 	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error { fail("sync_volumes"); return nil })
+}
+
+func parsedManifest(t *testing.T, text string) map[string]any {
+	t.Helper()
+	value, err := config.ParseYAML(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return asMap(value)
+}
+
+// The projections are compared with reflect.DeepEqual in production, so
+// equivalent manifests parsed from YAML (and the Go defaults) must compare
+// equal without a JSON round-trip.
+func TestRestoreAuthorizationProjectionNormalizesDefaults(t *testing.T) {
+	base := "service: demo\n"
+	implicit := parsedManifest(t, base+"actions:\n  restore:\n    after:\n    - {name: import, script: echo trusted, run_as: root}\n")
+	explicit := parsedManifest(t, base+"actions:\n  restore:\n    after:\n    - {name: import, script: echo trusted, timeout: 30, required: true, run_as: root}\n")
+	changed := parsedManifest(t, base+"actions:\n  restore:\n    after:\n    - {name: import, script: echo changed, run_as: root}\n")
+	absent := parsedManifest(t, base)
+	emptyPhases := parsedManifest(t, base+"actions:\n  restore: {before: [], after: [], finally: [], on_success: [], on_failure: []}\n")
+	if !reflect.DeepEqual(RestoreAuthorizationProjection(implicit), RestoreAuthorizationProjection(explicit)) {
+		t.Fatal("action defaults are not normalised")
+	}
+	if !reflect.DeepEqual(RestoreAuthorizationProjection(absent), RestoreAuthorizationProjection(emptyPhases)) {
+		t.Fatal("empty phases are not normalised")
+	}
+	if reflect.DeepEqual(RestoreAuthorizationProjection(implicit), RestoreAuthorizationProjection(changed)) {
+		t.Fatal("a changed restore action is not part of the authorization")
+	}
+	noFilters := parsedManifest(t, base+"sources:\n  paths:\n  - {id: data, path: data}\n")
+	emptyFilters := parsedManifest(t, base+"sources:\n  paths:\n  - {id: data, path: data, include: [], exclude: []}\n")
+	if !reflect.DeepEqual(RestoreFilterProjection(noFilters), RestoreFilterProjection(emptyFilters)) {
+		t.Fatal("missing and empty filters differ")
+	}
+}
+
+// A requested snapshot manifest equivalent to the protected local one is
+// accepted when both are parsed separately; a changed action is refused.
+func TestRequestedSnapshotManifestEquivalentToLocalIsAuthorized(t *testing.T) {
+	base := t.TempDir()
+	head := "version: 1\nservice: demo\nschedule: {cron: 0 0 * * *}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"
+	localText := head + "actions:\n  restore:\n    after:\n    - {name: import, script: echo trusted, run_as: root}\n" +
+		"sources:\n  paths:\n  - {id: data, path: data}\n  volumes: []\n"
+	snapshotText := head + "actions:\n  restore:\n    before: []\n    after:\n    - {name: import, script: echo trusted, run_as: root, timeout: 30, required: true}\n" +
+		"sources:\n  paths:\n  - {id: data, path: data}\n  volumes: []\n"
+	serviceDir := filepath.Join(base, "demo")
+	local := parsedManifest(t, localText)
+	local["_path"], local["_dir"], local["_relative_dir"] = filepath.Join(serviceDir, "backup.yaml"), serviceDir, "demo"
+	snapshotPath := filepath.Join(base, "snapshot.yaml")
+	inv := pathInventory(dirEntry("data", "data"))
+	inv.Consistency = &inventory.ConsistencyMetadataModel{Mode: "files", Guarantee: "best-effort"}
+	patch(t, &loadManifest, func(types.GlobalConfig, string) (types.ServiceManifest, error) { return local, nil })
+	request := func(text string) map[string]any {
+		writeFile(t, snapshotPath, text)
+		requested := parsedManifest(t, text)
+		requested["_path"], requested["_dir"], requested["_relative_dir"] = local["_path"], serviceDir, "demo"
+		requested["_snapshot_manifest"] = snapshotPath
+		requested["_restore_manifest_requested"] = true
+		return requested
+	}
+	got, err := authorizeAgainstLocal(types.GlobalConfig{"services_root": base}, request(snapshotText), inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, types.ServiceManifest(local)) {
+		t.Fatalf("authorised by %v", got)
+	}
+	_, err = authorizeAgainstLocal(types.GlobalConfig{"services_root": base}, request(strings.Replace(snapshotText, "echo trusted", "echo changed", 1)), inv)
+	wantRuntime(t, err, "security settings differ")
 }
