@@ -26,7 +26,7 @@ jobs:
       - name: Install ShellCheck
         run: sudo apt-get update && sudo apt-get install --yes shellcheck
 
-      # Every tracked shell script: the installer and config scripts, the
+      # Every tracked shell script: the install.sh shim, the
       # release and test tooling (scripts/, parity/) and the VM scripts.
       - name: Check shell syntax
         run: |

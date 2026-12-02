@@ -117,9 +117,9 @@ git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed
 
 ### 端對端測試
 
-先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`，或以
-`HOMELAB_VM_RELEASE_ARCHIVE` 指定 `scripts/build-release-archive.sh` 產生的
-release archive，再執行：
+先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`（根目錄有
+`GUIDE.html` 時會嵌入），或以 `HOMELAB_VM_RELEASE_ARCHIVE` 指定
+`scripts/build-release-archive.sh` 產生的 release archive，再執行：
 
 ```bash
 ./vm-test.sh e2e-clean                 # 全新 VM、全部 phase，最後關機
@@ -131,17 +131,23 @@ HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz ./vm-test.sh e2e-cl
 HOMELAB_VM_OLD_TREE=/path/old-tree.tar.gz \
   HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz \
   ./vm-test.sh e2e-clean upgrade                       # 從 Python 版安裝升級
+HOMELAB_VM_OLD_TREE=/path/homelab-backup-1.1.0.tar.gz \
+  HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz \
+  ./vm-test.sh e2e-clean upgradego                     # 以 1.1.0 的 backupctl upgrade 升級
 ```
 
-`vm-guest-e2e.sh` 在 guest 內以 `install.sh` 安裝 Go 版：有 release archive 時
-從解開的 archive 安裝（使用其中的預建 binary），否則從複製進去的 checkout 與
-`dist/` 安裝，並檢查 release 目錄、`/usr/local/sbin/backupctl` symlink、lease 與
-helper image 標籤。安裝與之後的每個 Go 指令、config 腳本都在 PATH 最前面放一組
-`python3` tripwire：呼叫會被記錄，phase 結束時若有紀錄即判定 `FAIL`。
+`vm-guest-e2e.sh` 在 guest 內安裝 Go 版：沒有 release archive 時，把
+`dist/backupctl-linux-amd64` 單獨複製到空目錄，以 `./backupctl install` 安裝
+（單檔安裝，並確認目錄內只有該 binary）；有 release archive 時從解開的 archive
+執行其 `install.sh` shim。接著檢查 release 目錄、`/usr/local/sbin/backupctl`
+symlink、lease、helper image 標籤、嵌入的 `GUIDE.html`，以及 units 與 helper
+Dockerfile 和 `systemd/`、`Dockerfile.volume-rsync` 完全相同。安裝與之後的每個
+Go 指令都在 PATH 最前面放一組 `python3` tripwire：呼叫會被記錄，phase 結束時若有
+紀錄即判定 `FAIL`。
 
 整個執行期間 guest 的 `/usr/bin/python3.N` 會被一個記錄每次啟動與其 process
 ancestry 的 wrapper 取代（Python sentinel）；每個 phase 結束時，若有本專案的
-binary 或腳本直接或間接啟動 Python，即判定 `FAIL`。啟用時會先以一個 canary
+binary（含尚未改名的 `backupctl-linux-*`）或腳本直接或間接啟動 Python，即判定 `FAIL`。啟用時會先以一個 canary
 確認 sentinel 確實能偵測到。測試 driver 自己的輔助程式 `vm-e2e-helper.py`（樹
 比對）與 JSON 小工具使用 guest 系統的 `python3 -I`，不算在內。`upgrade` phase
 在舊 Python 版的 `install.sh` 執行期間暫時移除 sentinel（dpkg 無法替換被 bind
@@ -153,15 +159,27 @@ mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再�
 接著建立 files、stop、hooks、live、Btrfs snapshot 等真實 Docker Compose 服務與
 本機 restic repository，逐項驗證：唯讀指令、備份內容與 inventory、服務狀態、
 交叉還原與重建、鎖、排程、maintenance、`run_as` 身分、SIGINT、每個 systemd unit
-的 `systemctl start`、config 腳本（`backup-configs.sh`／`restore-configs.sh`，含被
-竄改的 archive 被拒）、launcher（重新安裝時執行中的 `backupctl` 持有 lease，其
-release 保留、helper image 被刪後自動重建），以及 `uninstall.sh`（有 lease
-holder 時拒絕、沒有時完整移除，最後重新安裝）。
+的 `systemctl start`、`backupctl config backup`／`restore`（timestamped archive、
+還原、`--rotate` 換 KEY 與錯誤 KEY、被竄改的 archive 被拒）、launcher（重新安裝時
+執行中的 `backupctl` 持有 lease，其 release 保留、helper image 被刪後自動重建），
+以及 `backupctl uninstall`（有 lease holder 時拒絕、沒有時完整移除並保留設定與
+資料，重新安裝後再以 `--purge` 移除本機設定、state 與 cache，但保留 `/srv` 與
+repository）。
 
 `upgrade` phase 不在預設清單：它先以 `HOMELAB_VM_OLD_TREE`（例如
 `git archive origin/master`）安裝舊的 Python 版並備份，在舊版 `backupctl` 執行中
 以新 archive 執行 `install.sh`，確認舊程序正常結束、timers 與 state 沿用、Go 版
 能讀取並還原舊版的 snapshot。
+
+`upgradego` phase 同樣不在預設清單：它以 `HOMELAB_VM_OLD_TREE` 指定的已發布 Go
+版 archive（1.1.0）執行其 `install.sh`、備份並以舊版 config 腳本建立加密設定，
+再讓 guest 的 `github.com` 指向本機的 `openssl s_server`（以一次性 CA 簽發的
+憑證，只有該次 `backupctl upgrade` 透過 `SSL_CERT_FILE` 信任），提供
+`HOMELAB_VM_RELEASE_ARCHIVE` 與單筆 `SHA256SUMS`，在舊版 `backupctl` 執行中執行
+1.1.0 的 `backupctl upgrade`。接著確認舊程序正常結束、舊 release 保留為
+`previous`、timers 與 state 沿用、新版能讀取並還原舊 snapshot、舊 archive 能以
+`backupctl config restore` 還原、新版 `upgrade` 回報已是最新，最後再以 archive 的
+`install.sh` 安裝一次並清除舊 release 與其 helper image。
 
 每項斷言印出 `PASS`／`FAIL`；Go 沿用自 Python 實作、已記錄的行為印為 `KNOWN`。
 結果累積在 guest 的 `/var/tmp/e2e/results.txt`，任何 `FAIL` 都會讓腳本以非零結束。

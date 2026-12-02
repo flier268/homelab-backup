@@ -35,7 +35,9 @@ Commands:
             Start the VM if needed (no reset), copy the tree (with dist/) and
             any release archive or old tree given below, and run
             vm-guest-e2e.sh as root with the given phases (default all but
-            upgrade, which needs a clean VM: e2e-clean upgrade).
+            upgrade and upgradego, which need a clean VM: e2e-clean upgradego).
+            Without a release archive the guest installs dist/backupctl-linux-amd64
+            alone with "./backupctl install".
   e2e-clean [PHASE...]
             Recreate a clean VM, run e2e, then cleanly stop it.
 
@@ -48,8 +50,10 @@ Environment overrides:
   HOMELAB_VM_CHECKSUM_URL  SHA256SUMS URL matching the image
   HOMELAB_VM_RELEASE_ARCHIVE
                            Release archive (scripts/build-release-archive.sh) that e2e
-                           installs instead of the copied tree (which needs dist/)
-  HOMELAB_VM_OLD_TREE      Tarball of an older Python-based tree for the upgrade phase
+                           installs through its install.sh instead of the bare binary
+                           (which needs dist/); upgradego upgrades to it
+  HOMELAB_VM_OLD_TREE      Tarball of an older Python-based tree for the upgrade phase,
+                           or the published Go release archive for upgradego
 EOF
 }
 
