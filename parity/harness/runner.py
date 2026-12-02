@@ -1,12 +1,13 @@
 """Black-box CLI parity runner (runs inside the parity container as root).
 
-    runner.py record [NAME...]                 record goldens from Python
+    runner.py record [--impl IMPL] [NAME...]   record goldens from IMPL
     runner.py verify [--impl IMPL] [NAME...]   compare IMPL against goldens
     runner.py list                             list scenarios
 
-IMPL is ``python`` (the in-tree ./backupctl launcher, the default) or an
-absolute path to any backupctl executable. backupctl is only ever executed;
-nothing here imports homelab_backup.
+IMPL is ``python`` (the in-tree ./backupctl launcher, the default; only
+while the Python implementation is in the tree) or an absolute path to any
+backupctl executable. backupctl is only ever executed; nothing here imports
+homelab_backup.
 """
 import argparse
 import copy
@@ -409,7 +410,11 @@ def write_rules(scenario, config):
 
 def implementation_command(impl):
     if impl == 'python':
-        return [os.path.join(REPO, 'backupctl')]
+        launcher = os.path.join(REPO, 'backupctl')
+        if not os.path.isdir(os.path.join(REPO, 'homelab_backup')) or not os.path.isfile(launcher):
+            raise SystemExit('the Python implementation (homelab_backup/, backupctl) is not in '
+                             'this tree; pass --impl /path/to/backupctl')
+        return [launcher]
     if not os.path.isabs(impl) or not os.access(impl, os.X_OK):
         raise SystemExit(f'implementation is not an executable absolute path: {impl}')
     return [impl]
@@ -722,9 +727,9 @@ def skip_reason(scenario):
     return None
 
 
-def mode_record(names):
+def mode_record(names, impl):
     scenarios = load_scenarios()
-    version = version_of('python')
+    version = version_of(impl)
     os.makedirs(GOLDEN_DIR, exist_ok=True)
     wanted = selected(scenarios, names)
     for scenario in wanted:
@@ -732,7 +737,7 @@ def mode_record(names):
         if reason:
             print(f'SKIPPED {scenario["name"]}: {reason}', file=sys.stderr)
             continue
-        text, raw = execute(scenario, 'python', version)
+        text, raw = execute(scenario, impl, version)
         if 'expect_exit' in scenario:
             exit_line = f"exit: {scenario['expect_exit']}\n"
             if exit_line not in text:
@@ -816,9 +821,7 @@ def main():
             print(f"{name}: {scenario.get('description', '')}")
         return 0
     if args.mode == 'record':
-        if args.impl != 'python':
-            raise SystemExit('record only runs against the Python implementation')
-        mode_record(args.names)
+        mode_record(args.names, args.impl)
         return 0
     return mode_verify(args.names, args.impl)
 

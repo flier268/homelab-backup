@@ -1,13 +1,39 @@
 # Parity harness
 
 This directory tests whether a `backupctl` implementation behaves like the
-Python one. It treats `backupctl` purely as an executable and has two parts:
+Python one did. It treats `backupctl` purely as an executable and has two
+parts:
 
 - **CLI scenarios** (`scenarios/*.yaml` → `golden/*.txt`). Each one runs a
   command line in a prepared sandbox, with fake external tools, and records
   what the command did.
 - **Golden fixtures** (`fixtures/*.json`). Table-driven cases for pure logic,
   computed by Python, that a Go test can load directly.
+
+## Frozen reference data
+
+The goldens and fixtures were recorded from the Python implementation. Go
+reproduces every golden byte for byte (`record --binary` from the Go binary
+writes identical files), and the Go tests load the fixtures directly. With
+the Python implementation gone they are the regression reference for the Go
+binary, maintained like this:
+
+- **Goldens.** `verify --binary` must keep reporting 0 failed. A deliberate
+  behaviour change is made by changing the code, re-recording the affected
+  scenarios from the Go binary with
+  `parity/run.sh record --binary dist/backupctl-linux-amd64 NAME...`,
+  reviewing the golden diff like code, and committing the code, the scenario
+  and the golden together. A diff you cannot explain is a regression, not a
+  golden to update. `expect_exit` and `expect_text` are still checked at
+  record time.
+- **Fixtures.** `fixtures/generate.py` imports `homelab_backup` and cannot
+  run any more; `fixtures` and `check-fixtures` stop with an error when the
+  Python implementation is absent. The JSON files are edited only by hand,
+  for a deliberate change, with the reason in the commit message.
+- `record` and `verify` without `--binary` run the Python implementation and
+  also stop with an error when it is absent. The harness itself
+  (`harness/*.py`) is still Python and runs only inside the throwaway
+  container, which installs its PyYAML from `requirements-harness.txt`.
 
 Everything runs in one throwaway container, `parity/Dockerfile`, as root.
 That way the sandbox can sit at the real paths backupctl insists on:
@@ -19,11 +45,12 @@ That way the sandbox can sit at the real paths backupctl insists on:
 
 | Command | What it does |
 |---|---|
-| `parity/run.sh record [NAME...]` | Record goldens from Python. |
-| `parity/run.sh verify [NAME...]` | Verify Python against the goldens. |
 | `parity/run.sh verify --binary PATH [NAME...]` | Verify any Linux binary. |
-| `parity/run.sh fixtures` | Regenerate `fixtures/*.json`. |
-| `parity/run.sh check-fixtures` | Regenerate the fixtures and diff them against the checked-in files. |
+| `parity/run.sh record --binary PATH [NAME...]` | Re-record goldens from a binary (see "Frozen reference data"). |
+| `parity/run.sh record [NAME...]` | Record goldens from Python (only while it is in the tree). |
+| `parity/run.sh verify [NAME...]` | Verify Python against the goldens (only while it is in the tree). |
+| `parity/run.sh fixtures` | Regenerate `fixtures/*.json` (only while Python is in the tree). |
+| `parity/run.sh check-fixtures` | Regenerate the fixtures and diff them against the checked-in files (only while Python is in the tree). |
 | `parity/run.sh list` | List the scenarios. |
 | `parity/run.sh shell` | Open a container shell. |
 
@@ -265,8 +292,9 @@ Scenario keys:
 | `capture` | Extra stdout/stderr regexes to compare, as `<capture I: REGEX> (GROUPS) [subjects]`. Put the part that carries behaviour in a capture group, for example `(DUE\|skip)`. |
 | `expect_exit`, `expect_text` | Checked at record time so a scenario cannot silently test the wrong thing. |
 
-Then run `parity/run.sh record NAME`, read the golden, and commit both
-files.
+Then run `parity/run.sh record --binary dist/backupctl-linux-amd64 NAME`
+(or `record NAME` while the Python implementation is still in the tree),
+read the golden, and commit both files.
 
 ## Golden fixtures
 
@@ -352,8 +380,11 @@ Waived counts: `config` 2 (`version-0o1`, `version-underscore`), `manifest`
    `meta.enforcement`.
 3. Neither the goldens nor the fixtures are edited to make a port pass. If
    a difference is not behaviour, change the comparison rule in
-   `harness/normalize.py` or `runner.py`, document it here, re-record from
-   Python and show that the mutation checks below still fail.
+   `harness/normalize.py` or `runner.py`, document it here, re-record (from
+   Python while it existed; now with `record --binary`) and show that the
+   mutation checks below still fail. The mutation checks were run against
+   the Python code; after its removal, repeat them with wrappers around the
+   Go binary or with a patched Go build.
 
 **Mutation checks.** A comparison rule is only trustworthy if it still
 catches real changes. These were run with `verify --binary` wrappers that
