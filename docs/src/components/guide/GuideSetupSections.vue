@@ -149,7 +149,8 @@ cd ~/Apps
 git clone https://github.com/flier268/homelab-backup.git
 cd homelab-backup
 sudo ./install.sh</code></pre>
-    <p>安裝器會建立版本化 release、Python venv、helper image、全域路徑與 systemd units，但不會立即啟用 timer。</p>
+    <p>從 Git checkout 安裝時，安裝器會用上一章的 Docker 在固定版本的 Go container 內建置 <code>backupctl</code>（第一次會下載 Go image）；也可以改用 GitHub Releases 的 archive，其中已附預建 binary，主機不需要 Python。</p>
+    <p>安裝器會建立版本化 release（<code>backupctl</code> binary 與 helper image）、全域路徑與 systemd units，但不會立即啟用 timer。</p>
     <div class="box warn">安裝期間不要關機；若因斷電中止，重新執行 <code>sudo ./install.sh</code>。</div>
     <h3>解除安裝</h3>
     <pre v-pre><code>sudo ./uninstall.sh
