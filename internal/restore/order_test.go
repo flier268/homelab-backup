@@ -8,15 +8,21 @@ package restore
 import (
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/storage"
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-func TestDockerExistingApplyStepOrder(t *testing.T) {
+// dockerExistingApply prepares the existing-mode apply of a stop-free
+// Compose service with one path and one volume, with recorders at the
+// Docker and rsync boundaries. composeFail and syncErr inject failures.
+func dockerExistingApply(t *testing.T, composeFail func(args []string) error, syncErr error) (types.GlobalConfig, types.ServiceManifest, string, *[]string) {
+	t.Helper()
 	quiet(t)
 	base := t.TempDir()
 	m := testManifest(t, base)
@@ -61,6 +67,11 @@ func TestDockerExistingApplyStepOrder(t *testing.T) {
 	})
 	patch(t, &composeRun, func(_ types.ServiceManifest, args []string, _ runner.Options, _ runner.Func) (runner.Result, error) {
 		record("compose " + strings.Join(args, " "))
+		if composeFail != nil {
+			if err := composeFail(args); err != nil {
+				return runner.Result{}, err
+			}
+		}
 		return runner.Result{}, nil
 	})
 	patch(t, &restorePathSourceFn, func(_ types.ServiceManifest, _ string, source map[string]any, _ *Inventory, _ pathRestoreOptions) error {
@@ -69,9 +80,13 @@ func TestDockerExistingApplyStepOrder(t *testing.T) {
 	})
 	patch(t, &syncVolumes, func(_ types.GlobalConfig, _ string, resolved []storage.ResolvedVolume) error {
 		record("volume helper " + resolved[0].Name)
-		return nil
+		return syncErr
 	})
-	c := types.GlobalConfig{"services_root": base}
+	return types.GlobalConfig{"services_root": base}, m, restored, &events
+}
+
+func TestDockerExistingApplyStepOrder(t *testing.T) {
+	c, m, restored, recorded := dockerExistingApply(t, nil, nil)
 	if err := ApplyOne(c, m, restored, true); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +103,49 @@ func TestDockerExistingApplyStepOrder(t *testing.T) {
 		"volume helper demo_db",
 		"compose up -d",
 	}
-	if !reflect.DeepEqual(events, want) {
-		t.Fatalf("events:\n got %q\nwant %q", events, want)
+	if !reflect.DeepEqual(*recorded, want) {
+		t.Fatalf("events:\n got %q\nwant %q", *recorded, want)
+	}
+}
+
+// Ports tests/test_restore_apply.py test_apply_reports_restart_failure: a
+// failing "compose up" after the data was restored is the error ApplyOne
+// returns, as the CommandError it is.
+func TestApplyReportsRestartFailure(t *testing.T) {
+	upErr := &runner.CommandError{Cmd: []string{"docker", "compose", "up", "-d"}, ReturnCode: 1}
+	c, m, restored, recorded := dockerExistingApply(t, func(args []string) error {
+		if len(args) > 0 && args[0] == "up" {
+			return upErr
+		}
+		return nil
+	}, nil)
+	err := ApplyOne(c, m, restored, true)
+	ce, ok := runner.AsCommandError(err)
+	if !ok || ce != upErr {
+		t.Fatalf("err = %v, want the compose up CommandError", err)
+	}
+	if !slices.Contains(*recorded, "volume helper demo_db") {
+		t.Fatalf("the data was not restored before the restart: %q", *recorded)
+	}
+}
+
+// Ports tests/test_restore_apply.py test_apply_failure_does_not_restart_services:
+// with --start, a data restore failure leaves the stopped services stopped
+// (no "compose up") and is the error returned.
+func TestApplyFailureDoesNotRestartServices(t *testing.T) {
+	c, m, restored, recorded := dockerExistingApply(t, nil, errs.Runtime("restore failed"))
+	err := ApplyOne(c, m, restored, true)
+	if !errs.Is(err, errs.RuntimeError) || !strings.Contains(err.Error(), "restore failed") {
+		t.Fatalf("err = %v", err)
+	}
+	stopped := false
+	for _, event := range *recorded {
+		stopped = stopped || strings.HasPrefix(event, "compose stop")
+		if strings.HasPrefix(event, "compose up") {
+			t.Fatalf("services were restarted after a failed restore: %q", *recorded)
+		}
+	}
+	if !stopped {
+		t.Fatalf("services were not stopped: %q", *recorded)
 	}
 }

@@ -10,6 +10,9 @@ package shelltest
 // working, and the installed versions are recorded.
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -76,6 +79,31 @@ var fuzzyPin = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]*~[0-9]+\.[0-9]+$`)
 func helperInstructions(t *testing.T) []instruction {
 	t.Helper()
 	return dockerfileInstructions(readRepo(t, "Dockerfile.volume-rsync"))
+}
+
+// Ports BindProbeRemovedTests.test_bind_probe_no_longer_exists_anywhere,
+// which searched the Python package: no product source mentions the
+// removed Docker bind probe.
+func TestBindProbeNoLongerExistsAnywhere(t *testing.T) {
+	for _, dir := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(repoRoot, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			lower := strings.ToLower(string(data))
+			if strings.Contains(lower, "bind_probe") || strings.Contains(lower, "bindprobe") {
+				t.Errorf("%s mentions the bind probe", path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestInstallerBundlesHelperDockerfileInRelease(t *testing.T) {

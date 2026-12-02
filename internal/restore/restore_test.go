@@ -509,6 +509,24 @@ func TestRestoreArgumentsAreRejectedBeforeDownload(t *testing.T) {
 	}
 }
 
+// Ports test_positional_services_cannot_be_combined_with_all: the
+// combination is refused before the repository is queried.
+func TestPositionalServicesCannotBeCombinedWithAll(t *testing.T) {
+	quiet(t)
+	commandSeams(t)
+	queried := 0
+	patch(t, &repositoryServicesFn, func(types.GlobalConfig) ([]string, error) {
+		queried++
+		return []string{"demo"}, nil
+	})
+	calls := recordRestoreOne(t, "/restore", nil)
+	err := CmdRestore(types.GlobalConfig{"host_id": "host"},
+		RestoreArgs{Services: []string{"demo"}, All: true, Yes: true, KeepManifest: true, Snapshot: "latest"})
+	if !isExit(err) || len(*calls) != 0 || queried != 0 {
+		t.Fatalf("err = %v, restores %v, repository queried %d times", err, *calls, queried)
+	}
+}
+
 func TestExplicitSnapshotIsResolvedBeforeDownload(t *testing.T) {
 	quiet(t)
 	commandSeams(t, "demo")
