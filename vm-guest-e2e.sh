@@ -110,7 +110,7 @@ xattr_is() {
 single_conf_attrs_ok() {
   xattr_is "$1" user.single one && xattr_is "$1" trusted.single root-only &&
     xattr_is "$1" security.e2e single &&
-    getfacl --absolute-names --no-effective -cp -- "$1" 2>/dev/null | grep -qx 'user:1500:r--'
+    getfacl --absolute-names --no-effective --numeric -cp -- "$1" 2>/dev/null | grep -qx 'user:1500:r--'
 }
 # compose_meta_ok: the stopsvc Compose file is root:root 0644 with the
 # fixture's mtime (setup), not 0600 with the time of the restore.
