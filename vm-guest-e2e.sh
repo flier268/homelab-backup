@@ -86,8 +86,9 @@ known() {
 # the pattern for that source is reported as KNOWN instead of FAIL; any other
 # difference still fails.
 declare -A KNOWN_DIFF=(
-  # A regular-file source is copied with rsync -aHAX from /proc/self/fd/N;
-  # rsync reads xattrs/ACLs of the magic link, not the file, so they are lost.
+  # A regular-file source is copied with rsync -aHAX from /proc/self/fd/N.
+  # ACLs survive (-A follows the link) but rsync -X reads xattrs with
+  # lgetxattr on the magic link itself, so the file's user.* xattrs are lost.
   [files-svc.single]="^  \.: xattrs differs: "
   # Restore publishes Compose control files with atomic_copy_file (root 0600)
   # instead of the snapshot's mode and mtime.
