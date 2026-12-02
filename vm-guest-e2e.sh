@@ -86,9 +86,10 @@ known() {
 # the pattern for that source is reported as KNOWN instead of FAIL; any other
 # difference still fails.
 declare -A KNOWN_DIFF=(
-  # A regular-file source is copied with rsync -aHAX from /proc/self/fd/N.
-  # ACLs survive (-A follows the link) but rsync -X reads xattrs with
-  # lgetxattr on the magic link itself, so the file's user.* xattrs are lost.
+  # A regular-file source is copied with
+  # rsync -aHAX --numeric-ids --copy-unsafe-links /proc/self/fd/N DST.
+  # With --copy-unsafe-links rsync 3.2.8 keeps the ACL but drops the file's
+  # user.* xattrs (verified: the same copy without that flag keeps them).
   [files-svc.single]="^  \.: xattrs differs: "
   # Restore publishes Compose control files with atomic_copy_file (root 0600)
   # instead of the snapshot's mode and mtime.
@@ -862,6 +863,43 @@ compare_inventories() {
       b=$(cat "$1/backup-all-go.out" "$1/backup-all-go.err" | grep -c "^$p")
       [[ "$a" == "$b" ]] || { echo "$p python=$a go=$b"; exit 1; }
     done' _ "$E2E"
+  # Agreement alone would also pass if both fell back to the same thing.
+  local impl inv
+  for impl in py go; do
+    inv=$E2E/restored-$impl
+    expect "$impl: snapsvc was captured from a read-only Btrfs snapshot" python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert [p["capture_method"] for p in d["paths"]] == ["btrfs-snapshot"], d["paths"]
+assert d["consistency"]["guarantee"] == "btrfs-snapshot", d["consistency"]
+' "$inv/snapsvc/_meta/inventory.json"
+    expect "$impl: backup ran btrfs subvolume snapshot -r and deleted it again" bash -c "
+      grep -qE '^\+ btrfs subvolume snapshot -r /proc/self/fd/[0-9]+ $BTRFS_ROOT/.homelab-backup-snapshots/snapsvc-' '$E2E/backup-all-$impl.out' &&
+      grep -qE '^\+ btrfs subvolume delete $BTRFS_ROOT/.homelab-backup-snapshots/snapsvc-' '$E2E/backup-all-$impl.out'"
+    expect "$impl: livesvc inventory names the writer container and is best-effort" python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["consistency"]["writers"] == [sys.argv[2]], d["consistency"]
+assert all(s["capture_method"] == "best-effort" and s["writers"] == [sys.argv[2]]
+           for s in d["paths"] + d["volumes"]), d
+assert d["consistency"]["guarantee"] == "best-effort"
+assert {"phase": "before", "name": "skip-absent", "result": "failed"} in d["consistency"]["optional_action_failures"]
+' "$inv/livesvc/_meta/inventory.json" "$(docker inspect -f '{{.Id}}' e2e-live-writer)"
+    expect "$impl: files-svc inventory records the optional action failure" python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert {"phase": "after", "name": "optional-fails", "result": "failed"} in d["consistency"]["optional_action_failures"], d
+' "$inv/files-svc/_meta/inventory.json"
+    expect "$impl: stopsvc inventory is quiesced-copy" python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["consistency"]["guarantee"] == "quiesced-copy", d["consistency"]
+' "$inv/stopsvc/_meta/inventory.json"
+  done
+  # The KNOWN pattern for this source accepts xattr differences, so make sure
+  # Go loses exactly what Python loses and nothing more.
+  expect "py and go snapshots of files-svc/single are identical (KNOWN difference is shared)" \
+    tree_diff "$E2E/restored-py/files-svc.single.json" "$E2E/restored-go/files-svc.single.json"
   expect "socket handling in the snapshot agrees" \
     test "$(getvar socket-in-snapshot-py)" = "$(getvar socket-in-snapshot-go)"
   expect "backup + command lines agree in count" test \
