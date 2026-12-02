@@ -1,7 +1,7 @@
 # Throwaway environment for the parity harness. Both implementations run in
 # exactly this image, as root, with the sandbox at real paths. Build context
 # is the repository root (requirements.txt is needed).
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       rsync acl attr openssl ca-certificates tzdata util-linux \
