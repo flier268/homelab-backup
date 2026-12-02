@@ -33,7 +33,14 @@ resolve_config_ops_runtime() {
   fi
 }
 
+# Test hook: when HOMELAB_BACKUP_CONFIG_OPS_BINARY names an executable (the
+# Go port of backupctl), run its hidden "config-ops" subcommand instead of
+# the Python module. Unset, nothing changes.
 run_config_ops() {
+  if [[ -n "${HOMELAB_BACKUP_CONFIG_OPS_BINARY:-}" ]]; then
+    "$HOMELAB_BACKUP_CONFIG_OPS_BINARY" config-ops "$@"
+    return
+  fi
   resolve_config_ops_runtime
   PYTHONPATH="$CONFIG_OPS_MODULE" \
     "$CONFIG_OPS_PYTHON" -m homelab_backup.config_ops "$@"
@@ -42,6 +49,14 @@ run_config_ops() {
 run_config_ops_as_user() {
   local user=$1 uid=$2
   shift 2
+  if [[ -n "${HOMELAB_BACKUP_CONFIG_OPS_BINARY:-}" ]]; then
+    if ((EUID == uid)); then
+      "$HOMELAB_BACKUP_CONFIG_OPS_BINARY" config-ops "$@"
+    else
+      runuser --user "$user" -- "$HOMELAB_BACKUP_CONFIG_OPS_BINARY" config-ops "$@"
+    fi
+    return
+  fi
   resolve_config_ops_runtime
   if ((EUID == uid)); then
     PYTHONPATH="$CONFIG_OPS_MODULE" \
