@@ -1,0 +1,4374 @@
+{
+ "meta": {
+  "area": "security",
+  "description": "pure security helpers: mountinfo parsing (synthetic files), lexical path handling, containment/overlap, containing mount and nested-mount detection from given records. Records are given as parsed MountRecord dicts (input.records) and as the mountinfo text they came from.",
+  "policy": "Messages are exact. lexical_absolute expands \"~\" using HOME, which was '/root' at generation time (input.home).",
+  "generator": "parity/fixtures/generate.py",
+  "versions": {
+   "backupctl": "1.0.11",
+   "python": "3.12.16",
+   "PyYAML": "6.0.3",
+   "PyYAML_libyaml": true,
+   "cronsim": "2.7",
+   "pydantic": "2.13.4",
+   "tzdata": "2026f",
+   "zoneinfo_source": "system /usr/share/zoneinfo (Debian tzdata)"
+  },
+  "format": "CASE = {id, function, input, expected}; see parity/README.md",
+  "expected": {
+   "ok=true": "result is compared exactly after tag decoding",
+   "match=exact": "error_type and error text must match byte for byte (error_type is the Python exception class; a Go port only needs the message, the type tells which family)",
+   "match=prefix": "the message embeds text from PyYAML, json, cronsim, pydantic or the OS; only error_prefix (composed by backupctl) must match, plus ok=false",
+   "match=outcome": "only ok=false must match"
+  },
+  "tags": {
+   "$datetime": "aware datetime: {\"$datetime\": UTC instant ISO-8601, \"zone\": IANA zone or fixed offset \"UTC+HH:MM\", \"local\": local ISO-8601 with offset (informational)}",
+   "$naive": "naive datetime: {\"$naive\": ISO-8601 without offset}",
+   "$date": "date: {\"$date\": \"YYYY-MM-DD\"} (PyYAML turns 2026-01-01 into a date)",
+   "$float": "float: {\"$float\": repr} so 1.0 stays distinct from 1 and nan/inf/-inf are representable",
+   "$map": "mapping with a non-string key: {\"$map\": [[key, value], ...]} (PyYAML turns on:/yes: keys into True, 1: into 1)",
+   "$tuple": "tuple: {\"$tuple\": [...]} (only where a tuple is returned)",
+   "$bytes": "bytes: {\"$bytes\": hex}",
+   "$set": "set: {\"$set\": sorted list}"
+  },
+  "enforcement": {
+   "level": "outcome",
+   "rule": "Enforce ok (accept/reject) and, when ok=true, the returned value. Do not compare error text, error_prefix or error_type; `match` is kept for information only. Skip every case that has a non-empty `waived` list.",
+   "waived": "A case is waived when any plain YAML scalar in its input text resolves differently under PyYAML (YAML 1.1) than under the YAML 1.2 core schema, except booleans spelled yes/no/on/off (enforced: they must be booleans). Duplicate keys (last wins) are enforced. Tags: yaml11-octal-int (010 is 8), yaml11-base60 (1:30 is 90), yaml11-underscore-number (1_000), yaml11-binary-int (0b11), yaml11-date (bare 2026-01-01), yaml12-number-string (08, 0o10, 1e3 are strings in PyYAML but numbers in YAML 1.2)."
+  },
+  "case_count": 87
+ },
+ "cases": [
+  {
+   "id": "mount-records-sample",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "mount_id": 22,
+       "parent_id": 1,
+       "device": "8:1",
+       "filesystem_root": "/",
+       "mount_point": "/",
+       "filesystem_type": "ext4",
+       "source": "/dev/sda1"
+      },
+      {
+       "mount_id": 23,
+       "parent_id": 22,
+       "device": "0:21",
+       "filesystem_root": "/",
+       "mount_point": "/proc",
+       "filesystem_type": "proc",
+       "source": "proc"
+      },
+      {
+       "mount_id": 30,
+       "parent_id": 22,
+       "device": "8:2",
+       "filesystem_root": "/",
+       "mount_point": "/srv",
+       "filesystem_type": "btrfs",
+       "source": "/dev/sdb"
+      },
+      {
+       "mount_id": 31,
+       "parent_id": 30,
+       "device": "8:2",
+       "filesystem_root": "/@data",
+       "mount_point": "/srv/data",
+       "filesystem_type": "btrfs",
+       "source": "/dev/sdb"
+      },
+      {
+       "mount_id": 40,
+       "parent_id": 22,
+       "device": "0:40",
+       "filesystem_root": "/",
+       "mount_point": "/mnt/with space",
+       "filesystem_type": "tmpfs",
+       "source": "tmp fs"
+      },
+      {
+       "mount_id": 41,
+       "parent_id": 22,
+       "device": "0:41",
+       "filesystem_root": "/",
+       "mount_point": "/mnt/tab\tx",
+       "filesystem_type": "tmpfs",
+       "source": "none"
+      },
+      {
+       "mount_id": 42,
+       "parent_id": 22,
+       "device": "0:42",
+       "filesystem_root": "/",
+       "mount_point": "/mnt/nl\nx",
+       "filesystem_type": "tmpfs",
+       "source": "none"
+      },
+      {
+       "mount_id": 43,
+       "parent_id": 22,
+       "device": "0:43",
+       "filesystem_root": "/",
+       "mount_point": "/mnt/back\\slash",
+       "filesystem_type": "tmpfs",
+       "source": "none"
+      },
+      {
+       "mount_id": 44,
+       "parent_id": 22,
+       "device": "0:44",
+       "filesystem_root": "/sub dir",
+       "mount_point": "/mnt/bind",
+       "filesystem_type": "ext4",
+       "source": "/dev/sda1"
+      },
+      {
+       "mount_id": 45,
+       "parent_id": 22,
+       "device": "0:45",
+       "filesystem_root": "/",
+       "mount_point": "/var/lib/docker",
+       "filesystem_type": "overlay",
+       "source": "overlay"
+      },
+      {
+       "mount_id": 46,
+       "parent_id": 45,
+       "device": "0:46",
+       "filesystem_root": "/",
+       "mount_point": "/var/lib/docker/x",
+       "filesystem_type": "overlay",
+       "source": "overlay"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-empty",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": []
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-blank-line",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot parse mounted filesystems: malformed /srv/parity-fixtures/mountinfo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-missing-separator",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw shared:1 ext4 /dev/sda1 rw\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot parse mounted filesystems: malformed /srv/parity-fixtures/mountinfo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-separator-at-end",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw -\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot parse mounted filesystems: malformed /srv/parity-fixtures/mountinfo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-non-numeric-id",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "x 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot parse mounted filesystems: malformed /srv/parity-fixtures/mountinfo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-many-optional-fields",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw a:1 b:2 c:3 - ext4 /dev/sda1 rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "mount_id": 22,
+       "parent_id": 1,
+       "device": "8:1",
+       "filesystem_root": "/",
+       "mount_point": "/",
+       "filesystem_type": "ext4",
+       "source": "/dev/sda1"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-no-super-options",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw - ext4 /dev/sda1\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "mount_id": 22,
+       "parent_id": 1,
+       "device": "8:1",
+       "filesystem_root": "/",
+       "mount_point": "/",
+       "filesystem_type": "ext4",
+       "source": "/dev/sda1"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-escaped-source",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / / rw - fuse.sshfs user@host:/a\\040b rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "mount_id": 22,
+       "parent_id": 1,
+       "device": "8:1",
+       "filesystem_root": "/",
+       "mount_point": "/",
+       "filesystem_type": "fuse.sshfs",
+       "source": "user@host:/a b"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-double-escape",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / /mnt/a\\134040b rw - tmpfs t rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "mount_id": 22,
+       "parent_id": 1,
+       "device": "8:1",
+       "filesystem_root": "/",
+       "mount_point": "/mnt/a\\040b",
+       "filesystem_type": "tmpfs",
+       "source": "t"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-unknown-escape-kept",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 / /mnt/a\\101b rw - tmpfs t rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      {
+       "mount_id": 22,
+       "parent_id": 1,
+       "device": "8:1",
+       "filesystem_root": "/",
+       "mount_point": "/mnt/a\\101b",
+       "filesystem_type": "tmpfs",
+       "source": "t"
+      }
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-too-few-fields",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "mountinfo": "22 1 8:1 /\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot parse mounted filesystems: malformed /srv/parity-fixtures/mountinfo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-records-unreadable",
+   "function": "homelab_backup.security.mount_records",
+   "input": {
+    "path": "/nonexistent/mountinfo"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot inspect mounted filesystems: [Errno 2] No such file or directory: '/nonexistent/mountinfo'",
+    "match": "prefix",
+    "error_prefix": "cannot inspect mounted filesystems: "
+   }
+  },
+  {
+   "id": "lexical-'/a/b'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/a/b",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/a/./b/'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/a/./b/",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/a/../b'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/a/../b",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'//a'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "//a",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "//a",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'///a'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "///a",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/../a'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/../a",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/a//b'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/a//b",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'a/b'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "a/b",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "path must be absolute: a/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-''",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "path must be absolute: .",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'.'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": ".",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "path must be absolute: .",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'~'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "~",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/root",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'~/x'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "~/x",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/root/x",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'~root/x'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "~root/x",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/root/x",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/a/b/..'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/a/b/..",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "lexical-'/a\\\\b'",
+   "function": "homelab_backup.security.lexical_absolute",
+   "input": {
+    "path": "/a\\b",
+    "home": "/root"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/a\\b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a-/a",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a",
+    "path": "/a"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a-/a",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a",
+    "right": "/a"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a-/a/b",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a",
+    "path": "/a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a-/a/b",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a",
+    "right": "/a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a/b-/a",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a/b",
+    "path": "/a"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a/b-/a",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a/b",
+    "right": "/a"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a-/ab",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a",
+    "path": "/ab"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a-/ab",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a",
+    "right": "/ab"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/-/x",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/",
+    "path": "/x"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/-/x",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/",
+    "right": "/x"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/x-/",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/x",
+    "path": "/"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/x-/",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/x",
+    "right": "/"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a/-/a/b",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a/",
+    "path": "/a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a/-/a/b",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a/",
+    "right": "/a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a/b/../c-/a/c/d",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a/b/../c",
+    "path": "/a/c/d"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a/b/../c-/a/c/d",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a/b/../c",
+    "right": "/a/c/d"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-//a-/a/b",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "//a",
+    "path": "/a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-//a-/a/b",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "//a",
+    "right": "/a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/a-a",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/a",
+    "path": "a"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "path must be absolute: a",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/a-a",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/a",
+    "right": "a"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "path must be absolute: a",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "path-contains-/srv/stacks-/srv/stacks-staging",
+   "function": "homelab_backup.security.path_contains",
+   "input": {
+    "root": "/srv/stacks",
+    "path": "/srv/stacks-staging"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "paths-overlap-/srv/stacks-/srv/stacks-staging",
+   "function": "homelab_backup.security.paths_overlap",
+   "input": {
+    "left": "/srv/stacks",
+    "right": "/srv/stacks-staging"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 22,
+     "parent_id": 1,
+     "device": "8:1",
+     "filesystem_root": "/",
+     "mount_point": "/",
+     "filesystem_type": "ext4",
+     "source": "/dev/sda1"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/srv'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/srv",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 30,
+     "parent_id": 22,
+     "device": "8:2",
+     "filesystem_root": "/",
+     "mount_point": "/srv",
+     "filesystem_type": "btrfs",
+     "source": "/dev/sdb"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/srv/data'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/srv/data",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 31,
+     "parent_id": 30,
+     "device": "8:2",
+     "filesystem_root": "/@data",
+     "mount_point": "/srv/data",
+     "filesystem_type": "btrfs",
+     "source": "/dev/sdb"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/srv/data/x'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/srv/data/x",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 31,
+     "parent_id": 30,
+     "device": "8:2",
+     "filesystem_root": "/@data",
+     "mount_point": "/srv/data",
+     "filesystem_type": "btrfs",
+     "source": "/dev/sdb"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/srv/database'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/srv/database",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 30,
+     "parent_id": 22,
+     "device": "8:2",
+     "filesystem_root": "/",
+     "mount_point": "/srv",
+     "filesystem_type": "btrfs",
+     "source": "/dev/sdb"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/proc/1'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/proc/1",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 23,
+     "parent_id": 22,
+     "device": "0:21",
+     "filesystem_root": "/",
+     "mount_point": "/proc",
+     "filesystem_type": "proc",
+     "source": "proc"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/mnt/with space/a'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/mnt/with space/a",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 40,
+     "parent_id": 22,
+     "device": "0:40",
+     "filesystem_root": "/",
+     "mount_point": "/mnt/with space",
+     "filesystem_type": "tmpfs",
+     "source": "tmp fs"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/mnt/tab\\tx'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/mnt/tab\tx",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 41,
+     "parent_id": 22,
+     "device": "0:41",
+     "filesystem_root": "/",
+     "mount_point": "/mnt/tab\tx",
+     "filesystem_type": "tmpfs",
+     "source": "none"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/mnt/back\\\\slash'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/mnt/back\\slash",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 43,
+     "parent_id": 22,
+     "device": "0:43",
+     "filesystem_root": "/",
+     "mount_point": "/mnt/back\\slash",
+     "filesystem_type": "tmpfs",
+     "source": "none"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/var/lib/docker/x/y'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/var/lib/docker/x/y",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 46,
+     "parent_id": 45,
+     "device": "0:46",
+     "filesystem_root": "/",
+     "mount_point": "/var/lib/docker/x",
+     "filesystem_type": "overlay",
+     "source": "overlay"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'/home/user'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/home/user",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 22,
+     "parent_id": 1,
+     "device": "8:1",
+     "filesystem_root": "/",
+     "mount_point": "/",
+     "filesystem_type": "ext4",
+     "source": "/dev/sda1"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-'relative'",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "relative",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ],
+    "mountinfo": "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n23 22 0:21 / /proc rw,nosuid - proc proc rw\n30 22 8:2 / /srv rw shared:5 master:2 - btrfs /dev/sdb rw,subvol=/\n31 30 8:2 /@data /srv/data rw - btrfs /dev/sdb rw,subvol=/@data\n40 22 0:40 / /mnt/with\\040space rw - tmpfs tmp\\040fs rw\n41 22 0:41 / /mnt/tab\\011x rw - tmpfs none rw\n42 22 0:42 / /mnt/nl\\012x rw - tmpfs none rw\n43 22 0:43 / /mnt/back\\134slash rw - tmpfs none rw\n44 22 0:44 /sub\\040dir /mnt/bind rw - ext4 /dev/sda1 rw\n45 22 0:45 / /var/lib/docker rw - overlay overlay rw\n46 45 0:46 / /var/lib/docker/x rw - overlay overlay rw\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "path must be absolute: relative",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "containing-mount-tie-highest-id",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/srv/x",
+    "records": [
+     {
+      "mount_id": 10,
+      "parent_id": 1,
+      "device": "0:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "a"
+     },
+     {
+      "mount_id": 20,
+      "parent_id": 10,
+      "device": "0:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "tmpfs",
+      "source": "b"
+     },
+     {
+      "mount_id": 15,
+      "parent_id": 10,
+      "device": "0:3",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "c"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 20,
+     "parent_id": 10,
+     "device": "0:2",
+     "filesystem_root": "/",
+     "mount_point": "/srv",
+     "filesystem_type": "tmpfs",
+     "source": "b"
+    },
+    "match": "exact"
+   },
+   "note": "same mount point twice (over-mount): the higher mount_id wins"
+  },
+  {
+   "id": "containing-mount-none",
+   "function": "homelab_backup.security.containing_mount",
+   "input": {
+    "path": "/etc",
+    "records": [
+     {
+      "mount_id": 20,
+      "parent_id": 10,
+      "device": "0:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "tmpfs",
+      "source": "b"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot determine filesystem for /etc",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/srv",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/srv",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /srv/data",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/srv",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/srv",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /srv/data",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/srv/data",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/srv/data",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 31,
+     "parent_id": 30,
+     "device": "8:2",
+     "filesystem_root": "/@data",
+     "mount_point": "/srv/data",
+     "filesystem_type": "btrfs",
+     "source": "/dev/sdb"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/srv/data",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/srv/data",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/mnt",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/mnt",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /mnt/back\\slash",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/mnt",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/mnt",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /mnt/back\\slash",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/var/lib",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/var/lib",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /var/lib/docker",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/var/lib",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/var/lib",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /var/lib/docker",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/var/lib/docker",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/var/lib/docker",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /var/lib/docker/x",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/var/lib/docker",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/var/lib/docker",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /var/lib/docker/x",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/var/lib/docker/x",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/var/lib/docker/x",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 46,
+     "parent_id": 45,
+     "device": "0:46",
+     "filesystem_root": "/",
+     "mount_point": "/var/lib/docker/x",
+     "filesystem_type": "overlay",
+     "source": "overlay"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/var/lib/docker/x",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/var/lib/docker/x",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/home",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/home",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "mount_id": 22,
+     "parent_id": 1,
+     "device": "8:1",
+     "filesystem_root": "/",
+     "mount_point": "/",
+     "filesystem_type": "ext4",
+     "source": "/dev/sda1"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/home",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/home",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "mount-boundary-/",
+   "function": "homelab_backup.security.validate_mount_boundary",
+   "input": {
+    "root": "/",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /mnt/back\\slash",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-/",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/",
+    "records": [
+     {
+      "mount_id": 22,
+      "parent_id": 1,
+      "device": "8:1",
+      "filesystem_root": "/",
+      "mount_point": "/",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 23,
+      "parent_id": 22,
+      "device": "0:21",
+      "filesystem_root": "/",
+      "mount_point": "/proc",
+      "filesystem_type": "proc",
+      "source": "proc"
+     },
+     {
+      "mount_id": 30,
+      "parent_id": 22,
+      "device": "8:2",
+      "filesystem_root": "/",
+      "mount_point": "/srv",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 31,
+      "parent_id": 30,
+      "device": "8:2",
+      "filesystem_root": "/@data",
+      "mount_point": "/srv/data",
+      "filesystem_type": "btrfs",
+      "source": "/dev/sdb"
+     },
+     {
+      "mount_id": 40,
+      "parent_id": 22,
+      "device": "0:40",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/with space",
+      "filesystem_type": "tmpfs",
+      "source": "tmp fs"
+     },
+     {
+      "mount_id": 41,
+      "parent_id": 22,
+      "device": "0:41",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/tab\tx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 42,
+      "parent_id": 22,
+      "device": "0:42",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/nl\nx",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 43,
+      "parent_id": 22,
+      "device": "0:43",
+      "filesystem_root": "/",
+      "mount_point": "/mnt/back\\slash",
+      "filesystem_type": "tmpfs",
+      "source": "none"
+     },
+     {
+      "mount_id": 44,
+      "parent_id": 22,
+      "device": "0:44",
+      "filesystem_root": "/sub dir",
+      "mount_point": "/mnt/bind",
+      "filesystem_type": "ext4",
+      "source": "/dev/sda1"
+     },
+     {
+      "mount_id": 45,
+      "parent_id": 22,
+      "device": "0:45",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     },
+     {
+      "mount_id": 46,
+      "parent_id": 45,
+      "device": "0:46",
+      "filesystem_root": "/",
+      "mount_point": "/var/lib/docker/x",
+      "filesystem_type": "overlay",
+      "source": "overlay"
+     }
+    ]
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "nested mount is not supported: /mnt/back\\slash",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "data-mount-boundary-empty-records",
+   "function": "homelab_backup.security.validate_data_mount_boundary",
+   "input": {
+    "path": "/srv",
+    "records": []
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   },
+   "note": "an empty record list is used as is (no nested mounts)"
+  },
+  {
+   "id": "permission-error-chown-root",
+   "function": "homelab_backup.security._permission_error",
+   "input": {
+    "args": [
+     "msg",
+     "chown",
+     "/etc/x"
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "message": "msg",
+     "suggested_command": [
+      "sudo",
+      "chown",
+      "root",
+      "--",
+      "/etc/x"
+     ],
+     "suggested_action": null,
+     "formatted": "ctx: msg\n    suggested fix: sudo chown root -- /etc/x"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "permission-error-chown-uid",
+   "function": "homelab_backup.security._permission_error",
+   "input": {
+    "args": [
+     "msg",
+     "chown",
+     "/etc/x",
+     1000
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "message": "msg",
+     "suggested_command": [
+      "sudo",
+      "chown",
+      "1000",
+      "--",
+      "/etc/x"
+     ],
+     "suggested_action": null,
+     "formatted": "ctx: msg\n    suggested fix: sudo chown 1000 -- /etc/x"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "permission-error-chmod",
+   "function": "homelab_backup.security._permission_error",
+   "input": {
+    "args": [
+     "msg",
+     "chmod",
+     "/etc/x y"
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "message": "msg",
+     "suggested_command": [
+      "sudo",
+      "chmod",
+      "go-w",
+      "--",
+      "/etc/x y"
+     ],
+     "suggested_action": null,
+     "formatted": "ctx: msg\n    suggested fix: sudo chmod go-w -- '/etc/x y'"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "permission-error-no-command",
+   "function": "homelab_backup.security._permission_error",
+   "input": {
+    "args": [
+     "msg",
+     "chmod",
+     "/etc/x",
+     0,
+     false
+    ]
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "message": "msg",
+     "suggested_command": null,
+     "suggested_action": "review this directory manually or relocate the configured path; do not automatically modify directory permissions: /etc/x",
+     "formatted": "ctx: msg\n    suggested action: review this directory manually or relocate the configured path; do not automatically modify directory permissions: /etc/x"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "remediable-needs-one-suggestion",
+   "function": "homelab_backup.security.RemediableValidationError",
+   "input": {
+    "message": "x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "a remediable validation error needs exactly one suggestion",
+    "match": "exact"
+   }
+  }
+ ]
+}

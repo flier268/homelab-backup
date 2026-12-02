@@ -1,0 +1,433 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/stdio"
+	"github.com/flier268/homelab-backup/internal/version"
+)
+
+// The command line is parsed by a small table-driven parser instead of the
+// flag package, because argparse (cli.build_parser) accepts options after
+// positional arguments ("backup demo --allow-low-space") and unambiguous
+// prefixes of long options ("--allow" for "--allow-low-space").
+
+// option is one "--name" flag. Value options take one argument
+// ("--snapshot ID" or "--snapshot=ID"); the others are store_true.
+type option struct {
+	name    string
+	value   bool
+	metavar string
+	help    string
+}
+
+// positional is one positional argument. nargs is "1", "?" or "*".
+type positional struct {
+	name  string
+	nargs string
+	help  string
+}
+
+type command struct {
+	name        string
+	help        string
+	description string
+	options     []option
+	positionals []positional
+	// exclusive lists groups of options that may not be combined
+	// (argparse add_mutually_exclusive_group).
+	exclusive [][]string
+}
+
+// args is a parsed command line: Python's argparse Namespace.
+type args struct {
+	cmd     string
+	options map[string]string // option name (without "--") -> value; "" for store_true
+	values  map[string][]string
+}
+
+// flag reports whether the store_true option name was given.
+func (a *args) flag(name string) bool {
+	_, ok := a.options[name]
+	return ok
+}
+
+// value returns the value option name, or def when it was not given.
+func (a *args) value(name, def string) string {
+	if v, ok := a.options[name]; ok {
+		return v
+	}
+	return def
+}
+
+// list returns the positional values of name (nil when none were given).
+func (a *args) list(name string) []string { return a.values[name] }
+
+// one returns the single positional value of name ("" when an optional one
+// was not given).
+func (a *args) one(name string) string {
+	if v := a.values[name]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+// parserCommands is build_parser(): the subcommands in argparse order.
+var parserCommands = []command{
+	{name: "list"},
+	{name: "status", options: []option{
+		{name: "max-age", value: true, metavar: "DURATION",
+			help: "alert when the last success is older than this (e.g. 36h); default: alert.max_success_age or two schedule periods + 1h"},
+		{name: "notify", help: "ping the healthchecks URL in alert.notify_url_file: success when everything is healthy, otherwise /fail with the problems"},
+	}},
+	{name: "validate"},
+	{name: "init"},
+	{name: "backup",
+		positionals: []positional{{name: "services", nargs: "*"}},
+		options: []option{
+			{name: "allow-low-space", help: "continue even if staging would leave less than 1 GiB free"},
+		}},
+	{name: "run-due"},
+	{name: "snapshots", positionals: []positional{{name: "service", nargs: "?"}}},
+	{name: "delete-snapshot",
+		positionals: []positional{
+			{name: "service", nargs: "1"},
+			{name: "snapshot", nargs: "1", help: "8-64 character snapshot ID or prefix"},
+		},
+		options: []option{
+			{name: "prune", help: "immediately reclaim repository space after deleting the snapshot"},
+			{name: "yes", help: "confirm deletion; required whenever stdin is not a TTY"},
+		}},
+	{name: "restore",
+		positionals: []positional{{name: "services", nargs: "*"}},
+		options: []option{
+			{name: "all", help: "restore all services without the selector"},
+			{name: "snapshot", value: true, metavar: "SNAPSHOT", help: "latest, or one snapshot ID when restoring exactly one service"},
+			{name: "apply", help: "apply restored data after downloading it"},
+			{name: "start", help: "start selected Compose stacks after apply"},
+			{name: "yes", help: "confirm restore; required whenever stdin is not a TTY"},
+			{name: "allow-low-space", help: "continue even if the restore would leave less than 1 GiB free"},
+			{name: "restore-manifest", help: "replace local backup.yaml from snapshot"},
+			{name: "keep-manifest", help: "keep an existing local backup.yaml"},
+		},
+		exclusive: [][]string{{"restore-manifest", "keep-manifest"}}},
+	{name: "cleanup-restores",
+		positionals: []positional{{name: "targets", nargs: "*", help: "SERVICE/RESTORE_ID"}},
+		options: []option{
+			{name: "all", help: "remove every downloaded restore"},
+			{name: "yes", help: "confirm deletion"},
+		}},
+	{name: "apply",
+		positionals: []positional{{name: "service", nargs: "1"}, {name: "restore_dir", nargs: "1"}},
+		options:     []option{{name: "start"}, {name: "yes"}}},
+	{name: "maintenance", options: []option{{name: "dry-run"}, {name: "no-wait"}}},
+	{name: "check", options: []option{{name: "no-wait"}}},
+	{name: "unlock"},
+	{name: "notify-failure",
+		help: "report a failed systemd unit (OnFailure=): log an ALERT line and send a healthchecks /fail ping with the last 30 journal lines of the unit",
+		description: "Log an ALERT line for UNIT and send a /fail ping with the unit name and the last 30 journal lines of the unit " +
+			"to the healthchecks URL in alert.notify_url_file. Every call pings; nothing is throttled or remembered, because " +
+			"healthchecks only notifies when the check changes state. Success pings come only from \"status --notify\".",
+		positionals: []positional{{name: "unit", nargs: "1"}}},
+	{name: "docs"},
+	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
+}
+
+func findCommand(name string) *command {
+	for i := range parserCommands {
+		if parserCommands[i].name == name {
+			return &parserCommands[i]
+		}
+	}
+	return nil
+}
+
+func commandNames() []string {
+	names := make([]string, len(parserCommands))
+	for i, c := range parserCommands {
+		names[i] = c.name
+	}
+	return names
+}
+
+// errHelp is returned by parse after --help or --version was printed: the
+// caller exits 0.
+var errHelp = errs.Exit(0)
+
+// usageError prints argparse's usage error and returns SystemExit(2).
+func usageError(usage, prog, format string, a ...any) error {
+	fmt.Fprintf(stdio.Err, "%s%s: error: %s\n", usage, prog, fmt.Sprintf(format, a...))
+	return errs.Exit(2)
+}
+
+func mainUsage() string {
+	return fmt.Sprintf("usage: backupctl [-h] [--version] {%s} ...\n", strings.Join(commandNames(), ","))
+}
+
+func (c *command) usage() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "usage: backupctl %s [-h]", c.name)
+	inGroup := map[string]bool{}
+	for _, group := range c.exclusive {
+		for _, name := range group {
+			inGroup[name] = true
+		}
+	}
+	for _, o := range c.options {
+		if inGroup[o.name] {
+			continue
+		}
+		if o.value {
+			fmt.Fprintf(&b, " [--%s %s]", o.name, o.metavarName())
+		} else {
+			fmt.Fprintf(&b, " [--%s]", o.name)
+		}
+	}
+	for _, group := range c.exclusive {
+		parts := make([]string, len(group))
+		for i, name := range group {
+			parts[i] = "--" + name
+		}
+		fmt.Fprintf(&b, " [%s]", strings.Join(parts, " | "))
+	}
+	for _, p := range c.positionals {
+		switch p.nargs {
+		case "?":
+			fmt.Fprintf(&b, " [%s]", p.name)
+		case "*":
+			fmt.Fprintf(&b, " [%s ...]", p.name)
+		default:
+			fmt.Fprintf(&b, " %s", p.name)
+		}
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+func (o option) metavarName() string {
+	if o.metavar != "" {
+		return o.metavar
+	}
+	return strings.ToUpper(strings.ReplaceAll(o.name, "-", "_"))
+}
+
+func printMainHelp(w io.Writer) {
+	fmt.Fprint(w, mainUsage())
+	fmt.Fprintf(w, "\npositional arguments:\n  {%s}\n", strings.Join(commandNames(), ","))
+	for _, c := range parserCommands {
+		if c.help != "" {
+			fmt.Fprintf(w, "    %-18s %s\n", c.name, c.help)
+		}
+	}
+	fmt.Fprint(w, "\noptions:\n  -h, --help            show this help message and exit\n  --version             show program's version number and exit\n")
+}
+
+func (c *command) printHelp(w io.Writer) {
+	fmt.Fprint(w, c.usage())
+	if c.description != "" {
+		fmt.Fprintf(w, "\n%s\n", c.description)
+	}
+	if len(c.positionals) > 0 {
+		fmt.Fprint(w, "\npositional arguments:\n")
+		for _, p := range c.positionals {
+			fmt.Fprintf(w, "  %-20s %s\n", p.name, p.help)
+		}
+	}
+	fmt.Fprint(w, "\noptions:\n  -h, --help           show this help message and exit\n")
+	for _, o := range c.options {
+		name := "--" + o.name
+		if o.value {
+			name += " " + o.metavarName()
+		}
+		fmt.Fprintf(w, "  %-20s %s\n", name, o.help)
+	}
+}
+
+// parse ports build_parser().parse_args(argv). Usage errors print argparse's
+// message and return SystemExit(2); --help and --version print to stdout
+// and return errHelp.
+func parse(argv []string) (*args, error) {
+	usage := mainUsage()
+	// Options before the subcommand: only -h/--help and --version.
+	i := 0
+	for ; i < len(argv); i++ {
+		arg := argv[i]
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			break
+		}
+		if arg == "--" {
+			i++
+			break
+		}
+		switch {
+		case arg == "-h" || isPrefixOf(arg, "--help", 3):
+			printMainHelp(stdio.Out)
+			return nil, errHelp
+		case isPrefixOf(arg, "--version", 3):
+			fmt.Fprintf(stdio.Out, "backupctl %s\n", version.Version)
+			return nil, errHelp
+		default:
+			if i+1 >= len(argv) {
+				return nil, usageError(usage, "backupctl", "the following arguments are required: cmd")
+			}
+			return nil, usageError(usage, "backupctl", "unrecognized arguments: %s", arg)
+		}
+	}
+	if i >= len(argv) {
+		return nil, usageError(usage, "backupctl", "the following arguments are required: cmd")
+	}
+	c := findCommand(argv[i])
+	if c == nil {
+		return nil, usageError(usage, "backupctl", "argument cmd: invalid choice: %s (choose from %s)",
+			errs.PyRepr(argv[i]), strings.Join(commandNames(), ", "))
+	}
+	return c.parse(argv[i+1:])
+}
+
+// isPrefixOf reports whether arg is a prefix of name at least min bytes
+// long (argparse's allow_abbrev).
+func isPrefixOf(arg, name string, min int) bool {
+	return len(arg) >= min && strings.HasPrefix(name, arg)
+}
+
+func (c *command) parse(argv []string) (*args, error) {
+	usage := c.usage()
+	prog := "backupctl " + c.name
+	a := &args{cmd: c.name, options: map[string]string{}, values: map[string][]string{}}
+	// chunks are the runs of positional arguments between options. Like
+	// argparse, each run is matched against the positionals still open, so
+	// "restore a --yes b" is an error (services took "a" and is done) while
+	// "delete-snapshot demo --yes 01234567" is fine.
+	var chunks [][]string
+	var extra []string
+	onlyPositionals := false
+	lastWasPositional := false
+	for i := 0; i < len(argv); i++ {
+		arg := argv[i]
+		if onlyPositionals || !strings.HasPrefix(arg, "-") || arg == "-" {
+			if !lastWasPositional {
+				chunks = append(chunks, nil)
+			}
+			chunks[len(chunks)-1] = append(chunks[len(chunks)-1], arg)
+			lastWasPositional = true
+			continue
+		}
+		lastWasPositional = false
+		if arg == "--" {
+			onlyPositionals = true
+			lastWasPositional = true
+			if len(chunks) == 0 {
+				chunks = append(chunks, nil)
+			}
+			continue
+		}
+		if arg == "-h" {
+			c.printHelp(stdio.Out)
+			return nil, errHelp
+		}
+		if !strings.HasPrefix(arg, "--") {
+			extra = append(extra, arg)
+			continue
+		}
+		name, value, hasValue := strings.Cut(arg[2:], "=")
+		o, err := c.lookup(name, usage, prog)
+		if err != nil {
+			return nil, err
+		}
+		if o == nil {
+			extra = append(extra, arg)
+			continue
+		}
+		if o.name == "help" {
+			c.printHelp(stdio.Out)
+			return nil, errHelp
+		}
+		if !o.value {
+			if hasValue {
+				return nil, usageError(usage, prog, "argument --%s: ignored explicit argument %s", o.name, errs.PyRepr(value))
+			}
+			a.options[o.name] = ""
+			continue
+		}
+		if !hasValue {
+			if i+1 >= len(argv) || (strings.HasPrefix(argv[i+1], "-") && argv[i+1] != "-") {
+				return nil, usageError(usage, prog, "argument --%s: expected one argument", o.name)
+			}
+			i++
+			value = argv[i]
+		}
+		a.options[o.name] = value
+	}
+	for _, group := range c.exclusive {
+		var seen []string
+		for _, name := range group {
+			if _, ok := a.options[name]; ok {
+				seen = append(seen, name)
+			}
+		}
+		if len(seen) > 1 {
+			return nil, usageError(usage, prog, "argument --%s: not allowed with argument --%s", seen[1], seen[0])
+		}
+	}
+	open := c.positionals
+	for _, chunk := range chunks {
+		for len(chunk) > 0 && len(open) > 0 {
+			p := open[0]
+			open = open[1:]
+			n := 1
+			if p.nargs == "*" {
+				n = len(chunk)
+			}
+			a.values[p.name] = chunk[:n]
+			chunk = chunk[n:]
+		}
+		extra = append(extra, chunk...)
+	}
+	var missing []string
+	for _, p := range open {
+		if p.nargs == "1" {
+			missing = append(missing, p.name)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, usageError(usage, prog, "the following arguments are required: %s", strings.Join(missing, ", "))
+	}
+	if len(extra) > 0 {
+		return nil, usageError(mainUsage(), "backupctl", "unrecognized arguments: %s", strings.Join(extra, " "))
+	}
+	return a, nil
+}
+
+// lookup resolves a long option name, exact or an unambiguous prefix. It
+// returns nil (and no error) for an unknown option, which argparse reports
+// with the other unrecognized arguments.
+func (c *command) lookup(name, usage, prog string) (*option, error) {
+	all := append([]option{{name: "help"}}, c.options...)
+	for i := range all {
+		if all[i].name == name {
+			return &all[i], nil
+		}
+	}
+	var matches []*option
+	for i := range all {
+		if name != "" && strings.HasPrefix(all[i].name, name) {
+			matches = append(matches, &all[i])
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, nil
+	case 1:
+		return matches[0], nil
+	}
+	names := make([]string, len(matches))
+	for i, m := range matches {
+		names[i] = "--" + m.name
+	}
+	sort.Strings(names)
+	return nil, usageError(usage, prog, "ambiguous option: --%s could match %s", name, strings.Join(names, ", "))
+}

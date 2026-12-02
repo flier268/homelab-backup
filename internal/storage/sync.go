@@ -1,0 +1,431 @@
+package storage
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/manifest"
+	"github.com/flier268/homelab-backup/internal/runner"
+	"github.com/flier268/homelab-backup/internal/security"
+	"github.com/flier268/homelab-backup/internal/stdio"
+	"github.com/flier268/homelab-backup/internal/types"
+)
+
+// Ancestor is one recorded ancestor of a path source, shaped like
+// inventory.InventoryAncestorModel.
+type Ancestor struct {
+	Path string `json:"path"`
+	UID  int64  `json:"uid"`
+	GID  int64  `json:"gid"`
+	Mode int64  `json:"mode"`
+}
+
+// PathEntry is one sync_paths inventory entry, shaped like
+// inventory.InventoryPathModel. Type "" is None (a missing source);
+// Writers and Ancestors are present only when non-empty.
+type PathEntry struct {
+	ID            string     `json:"id"`
+	Path          string     `json:"path"`
+	Type          string     `json:"type,omitempty"`
+	Present       bool       `json:"present"`
+	CaptureMethod string     `json:"capture_method"`
+	Writers       []string   `json:"writers,omitempty"`
+	Ancestors     []Ancestor `json:"ancestors,omitempty"`
+}
+
+// VolumeEntry is one sync_volumes inventory entry, shaped like
+// inventory.InventoryVolumeModel. Name and ComposeVolume nil are None.
+type VolumeEntry struct {
+	ID            string   `json:"id"`
+	Name          *string  `json:"name"`
+	ComposeVolume *string  `json:"compose_volume"`
+	ActualName    string   `json:"actual_name"`
+	Present       bool     `json:"present"`
+	CaptureMethod string   `json:"capture_method"`
+	Writers       []string `json:"writers,omitempty"`
+}
+
+// SyncOptions are the keyword arguments of sync_paths and sync_volumes.
+// Nil maps are empty.
+type SyncOptions struct {
+	// BeforeCopy runs before each source is copied (the low-space check).
+	BeforeCopy func(source map[string]any) error
+	// SourceOverrides maps a path source ID to the path actually copied
+	// (a Btrfs snapshot); paths only.
+	SourceOverrides map[string]string
+	// CaptureMethods maps a source ID to its capture method; the default
+	// is "quiesced-copy".
+	CaptureMethods map[string]string
+	// WriterMap maps a source ID to the containers writing it.
+	WriterMap map[string][]string
+}
+
+func (o SyncOptions) method(id string) string {
+	if method, ok := o.CaptureMethods[id]; ok {
+		return method
+	}
+	return "quiesced-copy"
+}
+
+func (o SyncOptions) writers(id string) []string {
+	if w := o.WriterMap[id]; len(w) > 0 {
+		return append([]string(nil), w...)
+	}
+	return nil
+}
+
+// mkdirParents is Path(path).mkdir(parents=True, mode=mode, exist_ok=True):
+// missing parents get the default mode, path gets mode.
+func mkdirParents(path string, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+		return err
+	}
+	if err := os.Mkdir(path, mode); err != nil && !os.IsExist(err) {
+		return err
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return &os.PathError{Op: "mkdir", Path: path, Err: unix.EEXIST}
+	}
+	return nil
+}
+
+// Rsync ports storage.rsync: a plain path-based rsync of src into dst.
+// No production caller uses it.
+func Rsync(src, dst string, excludes []string, deleteExtra bool) error {
+	if err := os.MkdirAll(dst, 0o777); err != nil {
+		return err
+	}
+	cmd := []string{"rsync", runner.RsyncArchive, "--numeric-ids"}
+	if deleteExtra {
+		cmd = append(cmd, "--delete")
+	}
+	for _, item := range excludes {
+		cmd = append(cmd, "--exclude", item)
+	}
+	source, target := filepath.Clean(src), dst
+	if info, err := os.Stat(src); err == nil && info.IsDir() {
+		source, target = source+"/", target+"/"
+	}
+	_, err := run(append(cmd, source, target), runner.Options{})
+	return err
+}
+
+// copyOpenPathSource ports _copy_path_source for a source already opened
+// as fd (described by st): dst is recreated and receives the directory's
+// content, or dst/<name of src> for a file or symlink. It returns the
+// inventory type.
+func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.Stat_t) (string, error) {
+	if err := validateDataMountBoundary(src); err != nil {
+		return "", err
+	}
+	if err := mkdirParents(filepath.Dir(dst), 0o700); err != nil {
+		return "", err
+	}
+	if err := security.ClearControlLeaf(dst); err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		return "", err
+	}
+	archived := filepath.Join(dst, filepath.Base(src))
+	if err := validatePathFilterType(source, st, src); err != nil {
+		return "", err
+	}
+	var sourceType string
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFLNK:
+		if err := copySymlink(src, archived, fd, st); err != nil {
+			return "", err
+		}
+		sourceType = "symlink"
+	case unix.S_IFDIR:
+		cmd := []string{"rsync", runner.RsyncArchive, "--numeric-ids", "--delete", "--one-file-system"}
+		cmd = append(cmd, BuildPathFilterArgs(source, false)...)
+		cmd = append(cmd, fmt.Sprintf("/proc/self/fd/%d/", fd), dst+"/")
+		if _, err := run(cmd, runner.Options{PassFDs: []int{fd}}); err != nil {
+			return "", err
+		}
+		sourceType = "directory"
+	case unix.S_IFREG:
+		cmd := []string{"rsync", runner.RsyncArchive, "--numeric-ids", "--copy-unsafe-links",
+			fmt.Sprintf("/proc/self/fd/%d", fd), archived}
+		if _, err := run(cmd, runner.Options{PassFDs: []int{fd}}); err != nil {
+			return "", err
+		}
+		sourceType = "file"
+	default:
+		return "", errs.Runtime("unsupported path source type: %s", src)
+	}
+	if err := verifyPathSource(src, st); err != nil {
+		return "", err
+	}
+	// A mount that appeared during the copy was skipped by rsync.
+	if err := validateDataMountBoundary(src); err != nil {
+		return "", err
+	}
+	return sourceType, nil
+}
+
+// copySymlink recreates the symlink pinned by fd as archived, with its
+// owner (tolerating EPERM when not root), timestamps and xattrs (read from
+// src, as Python does).
+func copySymlink(src, archived string, fd int, st unix.Stat_t) error {
+	target, err := readlinkFD(fd)
+	if err != nil {
+		return err
+	}
+	if err := os.Symlink(target, archived); err != nil {
+		return err
+	}
+	if err := unix.Lchown(archived, int(st.Uid), int(st.Gid)); err != nil &&
+		!((err == unix.EPERM || err == unix.EACCES) && geteuid() != 0) {
+		return &os.PathError{Op: "lchown", Path: archived, Err: err}
+	}
+	times := []unix.Timespec{st.Atim, st.Mtim}
+	if err := unix.UtimesNanoAt(unix.AT_FDCWD, archived, times, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return &os.PathError{Op: "utime", Path: archived, Err: err}
+	}
+	names, err := listXattrs(src)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		value, err := getXattr(src, name)
+		if err != nil {
+			return err
+		}
+		if err := unix.Lsetxattr(archived, name, value, 0); err != nil {
+			return &os.PathError{Op: "setxattr", Path: archived, Err: err}
+		}
+	}
+	return nil
+}
+
+func listXattrs(path string) ([]string, error) {
+	for {
+		size, err := unix.Llistxattr(path, nil)
+		if err != nil {
+			return nil, &os.PathError{Op: "listxattr", Path: path, Err: err}
+		}
+		buf := make([]byte, size)
+		n, err := unix.Llistxattr(path, buf)
+		if err == unix.ERANGE {
+			continue
+		}
+		if err != nil {
+			return nil, &os.PathError{Op: "listxattr", Path: path, Err: err}
+		}
+		var names []string
+		start := 0
+		for i, b := range buf[:n] {
+			if b == 0 {
+				if i > start {
+					names = append(names, string(buf[start:i]))
+				}
+				start = i + 1
+			}
+		}
+		return names, nil
+	}
+}
+
+func getXattr(path, name string) ([]byte, error) {
+	for {
+		size, err := unix.Lgetxattr(path, name, nil)
+		if err != nil {
+			return nil, &os.PathError{Op: "getxattr", Path: path, Err: err}
+		}
+		buf := make([]byte, size)
+		n, err := unix.Lgetxattr(path, name, buf)
+		if err == unix.ERANGE {
+			continue
+		}
+		if err != nil {
+			return nil, &os.PathError{Op: "getxattr", Path: path, Err: err}
+		}
+		return buf[:n], nil
+	}
+}
+
+// SyncPaths ports sync_paths: copy every path source into
+// stage/paths/<id> through its pinned descriptor and return the inventory
+// entries. A missing optional source clears its slot and is recorded as
+// not present; a missing required one is a ValueError.
+func SyncPaths(c types.GlobalConfig, m types.ServiceManifest, stage string, opts SyncOptions) ([]PathEntry, error) {
+	inventory := []PathEntry{}
+	for _, source := range sources(m, "paths") {
+		src, err := ValidatePathSourcePolicy(c, m, source)
+		if err != nil {
+			return nil, err
+		}
+		id := str(source["id"])
+		physical, overridden := opts.SourceOverrides[id]
+		copySource := src
+		if overridden {
+			copySource = physical
+		}
+		dst := filepath.Join(stage, "paths", id)
+		sourceType, ancestors, err := syncPath(src, copySource, overridden, dst, source, opts)
+		if errs.Is(err, errs.FileNotFoundError) {
+			if required(source) {
+				return nil, errs.Value("missing source %s", src)
+			}
+			if err := mkdirParents(filepath.Dir(dst), 0o700); err != nil {
+				return nil, err
+			}
+			if err := security.ClearControlLeaf(dst); err != nil {
+				return nil, err
+			}
+			inventory = append(inventory, PathEntry{
+				ID: id, Path: str(source["path"]), Present: false,
+				CaptureMethod: opts.method(id), Writers: opts.writers(id),
+			})
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		entry := PathEntry{
+			ID: id, Path: str(source["path"]), Type: sourceType, Present: true,
+			CaptureMethod: opts.method(id), Writers: opts.writers(id),
+		}
+		for _, a := range ancestors {
+			entry.Ancestors = append(entry.Ancestors, Ancestor{
+				Path: a.Path, UID: int64(a.UID), GID: int64(a.GID), Mode: int64(a.Mode),
+			})
+		}
+		inventory = append(inventory, entry)
+	}
+	return inventory, nil
+}
+
+// syncPath is the body of sync_paths' try block: every FileNotFoundError
+// it returns means the source is missing.
+func syncPath(src, copySource string, overridden bool, dst string, source map[string]any, opts SyncOptions) (string, []security.AncestorMetadata, error) {
+	if opts.BeforeCopy != nil {
+		if err := opts.BeforeCopy(source); err != nil {
+			return "", nil, err
+		}
+	}
+	fd, logical, ancestors, err := security.OpenDataPathWithParentMetadata(src)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() {
+		if fd >= 0 {
+			unix.Close(fd)
+		}
+	}()
+	mount, err := containingMount(copySource)
+	if err != nil {
+		return "", nil, err
+	}
+	st := logical
+	if overridden {
+		unix.Close(fd)
+		if fd, st, err = openDataPath(copySource); err != nil {
+			fd = -1
+			return "", nil, err
+		}
+	}
+	if err := security.ValidateSourceTree(fd, copySource, mount.FilesystemType); err != nil {
+		return "", nil, err
+	}
+	sourceType, err := copyPathSource(copySource, dst, source, fd, st)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := verifyPathSource(src, logical); err != nil {
+		return "", nil, err
+	}
+	return sourceType, ancestors, nil
+}
+
+// realDir reports whether path is a directory and not a symlink.
+func realDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
+// SyncVolumes ports sync_volumes for already resolved volumes. A backup
+// copies each Docker volume into stage/volumes/<id> with the helper image
+// and returns the inventory entries; with restore, each staged directory
+// (which must be a real directory) is copied back into its volume and no
+// entries are returned.
+func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, restore bool, opts SyncOptions) ([]VolumeEntry, error) {
+	inventory := []VolumeEntry{}
+	image := str(c["volume_helper_image"])
+	for _, r := range resolved {
+		source := r.Source
+		id := str(source["id"])
+		name, err := manifest.ValidateDockerVolumeName(r.Name, "")
+		if err != nil {
+			return nil, err
+		}
+		dst := filepath.Join(stage, "volumes", id)
+		entry := VolumeEntry{
+			ID: id, Name: optString(source, "name"), ComposeVolume: optString(source, "compose_volume"),
+			ActualName: name, CaptureMethod: opts.method(id),
+		}
+		var cmd []string
+		if restore {
+			if !realDir(filepath.Join(stage, "volumes")) || !realDir(dst) {
+				return nil, errs.Runtime("restored volume artifact is missing or not a real directory: %s", dst)
+			}
+			cmd = []string{"docker", "run", "--rm", "--network", "none",
+				"--mount", "type=volume,src=" + name + ",dst=/dst",
+				"--mount", "type=bind,src=" + dst + ",dst=/src,readonly",
+				image, "rsync", runner.RsyncArchive, "--numeric-ids", "--delete"}
+		} else {
+			exists, err := DockerVolumeExists(name)
+			if err != nil {
+				return nil, err
+			}
+			if !exists {
+				if required(source) {
+					return nil, errs.Runtime("Docker volume does not exist or is inaccessible: %s", name)
+				}
+				fmt.Fprintf(stdio.Out, "SKIP: optional Docker volume is unavailable: %s\n", name)
+				inventory = append(inventory, entry)
+				continue
+			}
+			if opts.BeforeCopy != nil {
+				if err := opts.BeforeCopy(source); err != nil {
+					return nil, err
+				}
+			}
+			if err := mkdirParents(filepath.Dir(dst), 0o700); err != nil {
+				return nil, err
+			}
+			if _, err := os.Lstat(dst); err == nil {
+				if err := security.ClearControlLeaf(dst); err != nil {
+					return nil, err
+				}
+			}
+			if err := os.Mkdir(dst, 0o700); err != nil {
+				return nil, err
+			}
+			cmd = []string{"docker", "run", "--rm", "--network", "none",
+				"--mount", "type=volume,src=" + name + ",dst=/src,readonly",
+				"--mount", "type=bind,src=" + dst + ",dst=/dst",
+				image, "rsync", runner.RsyncArchive, "--numeric-ids", "--delete"}
+		}
+		for _, item := range stringList(source, "exclude") {
+			cmd = append(cmd, "--exclude", item)
+		}
+		cmd = append(cmd, "/src/", "/dst/")
+		if _, err := run(cmd, runner.Options{}); err != nil {
+			return nil, err
+		}
+		if !restore {
+			entry.Present = true
+			entry.Writers = opts.writers(id)
+			inventory = append(inventory, entry)
+		}
+	}
+	return inventory, nil
+}

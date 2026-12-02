@@ -1,0 +1,102 @@
+# notify-failure, upgrade, docs. HTTP goes to the in-container HTTPS stub:
+# /etc/hosts maps hc-ping.com and github.com to 127.0.0.1 and the stub's CA
+# is in the system trust store, so no code seam is involved.
+defaults:
+  services:
+    - dir: alpha
+      compose: null
+      manifest: |
+        version: 1
+        service: alpha
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 2}
+        consistency: {mode: files}
+  capture: ['^Already up to date', '^Downloading ', '^Installing ', '^Upgraded ']
+
+scenarios:
+- name: notify-failure-ping
+  description: notify-failure logs an ALERT, reads 30 journal lines and posts them to /fail with the MONITOR_* summary
+  command: [notify-failure, homelab-backup.service]
+  env: {MONITOR_SERVICE_RESULT: exit-code, MONITOR_EXIT_CODE: exited, MONITOR_EXIT_STATUS: "1"}
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://hc-ping.com/0b1c2d3e-aaaa-bbbb-cccc-000000000001\n", mode: '0600'}
+  fakes:
+    - tool: journalctl
+      stdout: "Dec 01 03:00:01 host backupctl[1]: + restic backup .\nDec 01 03:00:05 host backupctl[1]: ERROR: backup failed for alpha: échec\n"
+  expect_exit: 0
+
+- name: notify-failure-unconfigured
+  description: notify-failure without a notify URL still logs the ALERT and warns
+  command: [notify-failure, homelab-backup-check.service]
+  expect_exit: 0
+
+- name: notify-failure-journal-fails
+  description: a failing journalctl still sends the ping with whatever stdout it produced
+  command: [notify-failure, homelab-backup.service]
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://hc-ping.com/uuid-y\n", mode: '0600'}
+  fakes:
+    - {tool: journalctl, exit: 1, stderr: "No journal files were found.\n"}
+  expect_exit: 0
+
+- name: notify-failure-long-journal
+  description: the ping body is capped at 3900 bytes keeping the end of the journal
+  command: [notify-failure, homelab-backup-maintenance.service]
+  config: {alert: {notify_url_file: /etc/homelab-backup/notify-url}}
+  files:
+    /etc/homelab-backup/notify-url: {content: "https://hc-ping.com/uuid-z\n", mode: '0600'}
+  fakes:
+    - tool: journalctl
+      stdout: "000 start of a very long journal that will be cut\n"
+      stdout_repeat: ["line with multibyte \u00fc\u00e9\u4e2d text\n", 200]
+      stdout_suffix: "999 the end of the journal\n"
+  expect_exit: 0
+
+- name: notify-failure-config-invalid
+  description: notify-failure prints the ALERT before a config error
+  command: [notify-failure, homelab-backup.service]
+  config: {version: 9}
+  expect_exit: 1
+
+- name: upgrade-up-to-date
+  description: upgrade with an older or equal latest release does nothing
+  command: [upgrade]
+  release: {version: "0.0.1"}
+  expect_exit: 0
+
+- name: upgrade-newer-release
+  description: upgrade downloads a newer release, verifies the digest, unpacks it and runs its install.sh
+  command: [upgrade]
+  release: {version: "999.0.0"}
+  expect_exit: 0
+
+- name: upgrade-installer-fails
+  description: a failing install.sh is an upgrade error naming the still-installed version
+  command: [upgrade]
+  release: {version: "999.0.0", install_exit: 5}
+  expect_exit: 1
+
+- name: upgrade-digest-mismatch
+  description: an archive whose SHA-256 does not match SHA256SUMS is refused
+  command: [upgrade]
+  release: {version: "999.0.0", bad_digest: true}
+  expect_exit: 1
+
+- name: upgrade-bad-checksums
+  description: a SHA256SUMS that is not exactly one archive record is refused
+  command: [upgrade]
+  release: {version: "999.0.0", sha256sums: "abc  homelab-backup-999.0.0.tar.gz\nextra\n"}
+  expect_exit: 1
+
+- name: upgrade-http-error
+  description: an HTTP 404 for SHA256SUMS is an upgrade failure
+  command: [upgrade]
+  release: {version: "999.0.0", sums_status: 404}
+  expect_exit: 1
+
+- name: docs-not-installed
+  description: docs outside an installed release is an error
+  command: [docs]
+  expect_exit: 1

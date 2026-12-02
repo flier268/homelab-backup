@@ -1,0 +1,4102 @@
+{
+ "meta": {
+  "area": "common",
+  "description": "small pure helpers across modules: byte formatting, remediable error formatting, notification body truncation, healthchecks URL recognition, name/identity validators, restic retention command, rsync filter arguments, size-estimate parsers, Btrfs output parsers and journal entry validation, restore target parsing, release checksum record parsing, action helpers.",
+  "policy": "Results and messages are exact.",
+  "generator": "parity/fixtures/generate.py",
+  "versions": {
+   "backupctl": "1.0.11",
+   "python": "3.12.16",
+   "PyYAML": "6.0.3",
+   "PyYAML_libyaml": true,
+   "cronsim": "2.7",
+   "pydantic": "2.13.4",
+   "tzdata": "2026f",
+   "zoneinfo_source": "system /usr/share/zoneinfo (Debian tzdata)"
+  },
+  "format": "CASE = {id, function, input, expected}; see parity/README.md",
+  "expected": {
+   "ok=true": "result is compared exactly after tag decoding",
+   "match=exact": "error_type and error text must match byte for byte (error_type is the Python exception class; a Go port only needs the message, the type tells which family)",
+   "match=prefix": "the message embeds text from PyYAML, json, cronsim, pydantic or the OS; only error_prefix (composed by backupctl) must match, plus ok=false",
+   "match=outcome": "only ok=false must match"
+  },
+  "tags": {
+   "$datetime": "aware datetime: {\"$datetime\": UTC instant ISO-8601, \"zone\": IANA zone or fixed offset \"UTC+HH:MM\", \"local\": local ISO-8601 with offset (informational)}",
+   "$naive": "naive datetime: {\"$naive\": ISO-8601 without offset}",
+   "$date": "date: {\"$date\": \"YYYY-MM-DD\"} (PyYAML turns 2026-01-01 into a date)",
+   "$float": "float: {\"$float\": repr} so 1.0 stays distinct from 1 and nan/inf/-inf are representable",
+   "$map": "mapping with a non-string key: {\"$map\": [[key, value], ...]} (PyYAML turns on:/yes: keys into True, 1: into 1)",
+   "$tuple": "tuple: {\"$tuple\": [...]} (only where a tuple is returned)",
+   "$bytes": "bytes: {\"$bytes\": hex}",
+   "$set": "set: {\"$set\": sorted list}"
+  },
+  "enforcement": {
+   "level": "outcome",
+   "rule": "Enforce ok (accept/reject) and, when ok=true, the returned value. Do not compare error text, error_prefix or error_type; `match` is kept for information only. Skip every case that has a non-empty `waived` list.",
+   "waived": "A case is waived when any plain YAML scalar in its input text resolves differently under PyYAML (YAML 1.1) than under the YAML 1.2 core schema, except booleans spelled yes/no/on/off (enforced: they must be booleans). Duplicate keys (last wins) are enforced. Tags: yaml11-octal-int (010 is 8), yaml11-base60 (1:30 is 90), yaml11-underscore-number (1_000), yaml11-binary-int (0b11), yaml11-date (bare 2026-01-01), yaml12-number-string (08, 0o10, 1e3 are strings in PyYAML but numbers in YAML 1.2)."
+  },
+  "case_count": 251
+ },
+ "cases": [
+  {
+   "id": "format-bytes-0",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 0
+   },
+   "expected": {
+    "ok": true,
+    "result": "0.00 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.00 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1023",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1023
+   },
+   "expected": {
+    "ok": true,
+    "result": "1023.00 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1024",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1024
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.00 KiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1536",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1536
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.50 KiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1048575",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1048575
+   },
+   "expected": {
+    "ok": true,
+    "result": "1024.00 KiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1048576",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1048576
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.00 MiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1073741823",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1073741823
+   },
+   "expected": {
+    "ok": true,
+    "result": "1024.00 MiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1073741824",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1073741824
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.00 GiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1610612736",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1610612736
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.50 GiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1099511627776",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1099511627776
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.00 TiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1125899906842624",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1125899906842624
+   },
+   "expected": {
+    "ok": true,
+    "result": "1.00 PiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1152921504606846976",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1152921504606846976
+   },
+   "expected": {
+    "ok": true,
+    "result": "1024.00 PiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1000000000000000000000",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 1000000000000000000000
+   },
+   "expected": {
+    "ok": true,
+    "result": "888178.42 PiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1023.995",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": {
+     "$float": "1023.995"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "1024.00 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-1023.994",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": {
+     "$float": "1023.994"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "1023.99 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-0.5",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": {
+     "$float": "0.5"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "0.50 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes-18446744073709551616",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": 18446744073709551616
+   },
+   "expected": {
+    "ok": true,
+    "result": "16384.00 PiB",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes--1",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": -1
+   },
+   "expected": {
+    "ok": true,
+    "result": "-1.00 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "format-bytes--2048",
+   "function": "homelab_backup.common.format_bytes",
+   "input": {
+    "value": -2048
+   },
+   "expected": {
+    "ok": true,
+    "result": "-2048.00 B",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "remediable-plain",
+   "function": "homelab_backup.common.format_remediable_error",
+   "input": {
+    "context": "ctx",
+    "error": "boom",
+    "suggested_command": null,
+    "suggested_action": null
+   },
+   "expected": {
+    "ok": true,
+    "result": "ctx: boom",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "remediable-command",
+   "function": "homelab_backup.common.format_remediable_error",
+   "input": {
+    "context": "ctx",
+    "error": "bad mode",
+    "suggested_command": [
+     "sudo",
+     "chmod",
+     "go-w",
+     "--",
+     "/etc/a b"
+    ],
+    "suggested_action": null
+   },
+   "expected": {
+    "ok": true,
+    "result": "ctx: bad mode\n    suggested fix: sudo chmod go-w -- '/etc/a b'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "remediable-action",
+   "function": "homelab_backup.common.format_remediable_error",
+   "input": {
+    "context": "ctx",
+    "error": "bad dir",
+    "suggested_command": null,
+    "suggested_action": "review it"
+   },
+   "expected": {
+    "ok": true,
+    "result": "ctx: bad dir\n    suggested action: review it",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "remediable-empty",
+   "function": "homelab_backup.common.format_remediable_error",
+   "input": {
+    "context": "ctx",
+    "error": "",
+    "suggested_command": null,
+    "suggested_action": null
+   },
+   "expected": {
+    "ok": true,
+    "result": "ctx: ",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-''-0",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": "-",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'\\n\\n'-2",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "\n\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": "-",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'one'-3",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "one"
+   },
+   "expected": {
+    "ok": true,
+    "result": "one",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'  first  \\nsecond'-16",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "  first  \nsecond"
+   },
+   "expected": {
+    "ok": true,
+    "result": "first",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'\\n  \\nthird'-9",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "\n  \nthird"
+   },
+   "expected": {
+    "ok": true,
+    "result": "third",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'xxxxxxxxxxxxxxxxxxxx'-199",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "expected": {
+    "ok": true,
+    "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'xxxxxxxxxxxxxxxxxxxx'-200",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "expected": {
+    "ok": true,
+    "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'xxxxxxxxxxxxxxxxxxxx'-201",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "expected": {
+    "ok": true,
+    "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "first-line-'éééééééééééééééééééé'-250",
+   "function": "homelab_backup.maintenance._first_line",
+   "input": {
+    "error": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   },
+   "expected": {
+    "ok": true,
+    "result": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-hello-10",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "hello",
+    "limit": 10
+   },
+   "expected": {
+    "ok": true,
+    "result": "hello",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-hello-10",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "hello",
+    "limit": 10
+   },
+   "expected": {
+    "ok": true,
+    "result": "hello",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-hello-5",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "hello",
+    "limit": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": "hello",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-hello-5",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "hello",
+    "limit": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": "hello",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-hello-4",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "hello",
+    "limit": 4
+   },
+   "expected": {
+    "ok": true,
+    "result": "h…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-hello-4",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "hello",
+    "limit": 4
+   },
+   "expected": {
+    "ok": true,
+    "result": "…o",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-hello-3",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "hello",
+    "limit": 3
+   },
+   "expected": {
+    "ok": true,
+    "result": "…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-hello-3",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "hello",
+    "limit": 3
+   },
+   "expected": {
+    "ok": true,
+    "result": "…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-hello-2",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "hello",
+    "limit": 2
+   },
+   "expected": {
+    "ok": true,
+    "result": "",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-hello-2",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "hello",
+    "limit": 2
+   },
+   "expected": {
+    "ok": true,
+    "result": "",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-hello-0",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "hello",
+    "limit": 0
+   },
+   "expected": {
+    "ok": true,
+    "result": "",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-hello-0",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "hello",
+    "limit": 0
+   },
+   "expected": {
+    "ok": true,
+    "result": "",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-héllo-4",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "héllo",
+    "limit": 4
+   },
+   "expected": {
+    "ok": true,
+    "result": "h…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-héllo-4",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "héllo",
+    "limit": 4
+   },
+   "expected": {
+    "ok": true,
+    "result": "…o",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-héllo-5",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "héllo",
+    "limit": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": "h…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-héllo-5",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "héllo",
+    "limit": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": "…lo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-日本語テキスト-7",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "日本語テキスト",
+    "limit": 7
+   },
+   "expected": {
+    "ok": true,
+    "result": "日…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-日本語テキスト-7",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "日本語テキスト",
+    "limit": 7
+   },
+   "expected": {
+    "ok": true,
+    "result": "…ト",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-日本語テキスト-8",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "日本語テキスト",
+    "limit": 8
+   },
+   "expected": {
+    "ok": true,
+    "result": "日…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-日本語テキスト-8",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "日本語テキスト",
+    "limit": 8
+   },
+   "expected": {
+    "ok": true,
+    "result": "…ト",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-head-😀😀😀-6",
+   "function": "homelab_backup.maintenance._utf8_head",
+   "input": {
+    "text": "😀😀😀",
+    "limit": 6
+   },
+   "expected": {
+    "ok": true,
+    "result": "…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "utf8-tail-😀😀😀-6",
+   "function": "homelab_backup.maintenance._utf8_tail",
+   "input": {
+    "text": "😀😀😀",
+    "limit": 6
+   },
+   "expected": {
+    "ok": true,
+    "result": "…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-all",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "title",
+    "summary": "result=exit-code",
+    "journal": "j1\nj2"
+   },
+   "expected": {
+    "ok": true,
+    "result": "title\n\nresult=exit-code\n\nj1\nj2",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-no-summary",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "title",
+    "summary": "",
+    "journal": "journal"
+   },
+   "expected": {
+    "ok": true,
+    "result": "title\n\njournal",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-no-journal",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "title",
+    "summary": "summary",
+    "journal": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": "title\n\nsummary",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-long-journal",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "homelab-backup on h: unit failed",
+    "summary": "result=x",
+    "journal": "line 0 ünïcødé\nline 1 ünïcødé\nline 2 ünïcødé\nline 3 ünïcødé\nline 4 ünïcødé\nline 5 ünïcødé\nline 6 ünïcødé\nline 7 ünïcødé\nline 8 ünïcødé\nline 9 ünïcødé\nline 10 ünïcødé\nline 11 ünïcødé\nline 12 ünïcødé\nline 13 ünïcødé\nline 14 ünïcødé\nline 15 ünïcødé\nline 16 ünïcødé\nline 17 ünïcødé\nline 18 ünïcødé\nline 19 ünïcødé\nline 20 ünïcødé\nline 21 ünïcødé\nline 22 ünïcødé\nline 23 ünïcødé\nline 24 ünïcødé\nline 25 ünïcødé\nline 26 ünïcødé\nline 27 ünïcødé\nline 28 ünïcødé\nline 29 ünïcødé\nline 30 ünïcødé\nline 31 ünïcødé\nline 32 ünïcødé\nline 33 ünïcødé\nline 34 ünïcødé\nline 35 ünïcødé\nline 36 ünïcødé\nline 37 ünïcødé\nline 38 ünïcødé\nline 39 ünïcødé\nline 40 ünïcødé\nline 41 ünïcødé\nline 42 ünïcødé\nline 43 ünïcødé\nline 44 ünïcødé\nline 45 ünïcødé\nline 46 ünïcødé\nline 47 ünïcødé\nline 48 ünïcødé\nline 49 ünïcødé\nline 50 ünïcødé\nline 51 ünïcødé\nline 52 ünïcødé\nline 53 ünïcødé\nline 54 ünïcødé\nline 55 ünïcødé\nline 56 ünïcødé\nline 57 ünïcødé\nline 58 ünïcødé\nline 59 ünïcødé\nline 60 ünïcødé\nline 61 ünïcødé\nline 62 ünïcødé\nline 63 ünïcødé\nline 64 ünïcødé\nline 65 ünïcødé\nline 66 ünïcødé\nline 67 ünïcødé\nline 68 ünïcødé\nline 69 ünïcødé\nline 70 ünïcødé\nline 71 ünïcødé\nline 72 ünïcødé\nline 73 ünïcødé\nline 74 ünïcødé\nline 75 ünïcødé\nline 76 ünïcødé\nline 77 ünïcødé\nline 78 ünïcødé\nline 79 ünïcødé\nline 80 ünïcødé\nline 81 ünïcødé\nline 82 ünïcødé\nline 83 ünïcødé\nline 84 ünïcødé\nline 85 ünïcødé\nline 86 ünïcødé\nline 87 ünïcødé\nline 88 ünïcødé\nline 89 ünïcødé\nline 90 ünïcødé\nline 91 ünïcødé\nline 92 ünïcødé\nline 93 ünïcødé\nline 94 ünïcødé\nline 95 ünïcødé\nline 96 ünïcødé\nline 97 ünïcødé\nline 98 ünïcødé\nline 99 ünïcødé\nline 100 ünïcødé\nline 101 ünïcødé\nline 102 ünïcødé\nline 103 ünïcødé\nline 104 ünïcødé\nline 105 ünïcødé\nline 106 ünïcødé\nline 107 ünïcødé\nline 108 ünïcødé\nline 109 ünïcødé\nline 110 ünïcødé\nline 111 ünïcødé\nline 112 ünïcødé\nline 113 ünïcødé\nline 114 ünïcødé\nline 115 ünïcødé\nline 116 ünïcødé\nline 117 ünïcødé\nline 118 ünïcødé\nline 119 ünïcødé\nline 120 ünïcødé\nline 121 ünïcødé\nline 122 ünïcødé\nline 123 ünïcødé\nline 124 ünïcødé\nline 125 ünïcødé\nline 126 ünïcødé\nline 127 ünïcødé\nline 128 ünïcødé\nline 129 ünïcødé\nline 130 ünïcødé\nline 131 ünïcødé\nline 132 ünïcødé\nline 133 ünïcødé\nline 134 ünïcødé\nline 135 ünïcødé\nline 136 ünïcødé\nline 137 ünïcødé\nline 138 ünïcødé\nline 139 ünïcødé\nline 140 ünïcødé\nline 141 ünïcødé\nline 142 ünïcødé\nline 143 ünïcødé\nline 144 ünïcødé\nline 145 ünïcødé\nline 146 ünïcødé\nline 147 ünïcødé\nline 148 ünïcødé\nline 149 ünïcødé\nline 150 ünïcødé\nline 151 ünïcødé\nline 152 ünïcødé\nline 153 ünïcødé\nline 154 ünïcødé\nline 155 ünïcødé\nline 156 ünïcødé\nline 157 ünïcødé\nline 158 ünïcødé\nline 159 ünïcødé\nline 160 ünïcødé\nline 161 ünïcødé\nline 162 ünïcødé\nline 163 ünïcødé\nline 164 ünïcødé\nline 165 ünïcødé\nline 166 ünïcødé\nline 167 ünïcødé\nline 168 ünïcødé\nline 169 ünïcødé\nline 170 ünïcødé\nline 171 ünïcødé\nline 172 ünïcødé\nline 173 ünïcødé\nline 174 ünïcødé\nline 175 ünïcødé\nline 176 ünïcødé\nline 177 ünïcødé\nline 178 ünïcødé\nline 179 ünïcødé\nline 180 ünïcødé\nline 181 ünïcødé\nline 182 ünïcødé\nline 183 ünïcødé\nline 184 ünïcødé\nline 185 ünïcødé\nline 186 ünïcødé\nline 187 ünïcødé\nline 188 ünïcødé\nline 189 ünïcødé\nline 190 ünïcødé\nline 191 ünïcødé\nline 192 ünïcødé\nline 193 ünïcødé\nline 194 ünïcødé\nline 195 ünïcødé\nline 196 ünïcødé\nline 197 ünïcødé\nline 198 ünïcødé\nline 199 ünïcødé\nline 200 ünïcødé\nline 201 ünïcødé\nline 202 ünïcødé\nline 203 ünïcødé\nline 204 ünïcødé\nline 205 ünïcødé\nline 206 ünïcødé\nline 207 ünïcødé\nline 208 ünïcødé\nline 209 ünïcødé\nline 210 ünïcødé\nline 211 ünïcødé\nline 212 ünïcødé\nline 213 ünïcødé\nline 214 ünïcødé\nline 215 ünïcødé\nline 216 ünïcødé\nline 217 ünïcødé\nline 218 ünïcødé\nline 219 ünïcødé\nline 220 ünïcødé\nline 221 ünïcødé\nline 222 ünïcødé\nline 223 ünïcødé\nline 224 ünïcødé\nline 225 ünïcødé\nline 226 ünïcødé\nline 227 ünïcødé\nline 228 ünïcødé\nline 229 ünïcødé\nline 230 ünïcødé\nline 231 ünïcødé\nline 232 ünïcødé\nline 233 ünïcødé\nline 234 ünïcødé\nline 235 ünïcødé\nline 236 ünïcødé\nline 237 ünïcødé\nline 238 ünïcødé\nline 239 ünïcødé\nline 240 ünïcødé\nline 241 ünïcødé\nline 242 ünïcødé\nline 243 ünïcødé\nline 244 ünïcødé\nline 245 ünïcødé\nline 246 ünïcødé\nline 247 ünïcødé\nline 248 ünïcødé\nline 249 ünïcødé\nline 250 ünïcødé\nline 251 ünïcødé\nline 252 ünïcødé\nline 253 ünïcødé\nline 254 ünïcødé\nline 255 ünïcødé\nline 256 ünïcødé\nline 257 ünïcødé\nline 258 ünïcødé\nline 259 ünïcødé\nline 260 ünïcødé\nline 261 ünïcødé\nline 262 ünïcødé\nline 263 ünïcødé\nline 264 ünïcødé\nline 265 ünïcødé\nline 266 ünïcødé\nline 267 ünïcødé\nline 268 ünïcødé\nline 269 ünïcødé\nline 270 ünïcødé\nline 271 ünïcødé\nline 272 ünïcødé\nline 273 ünïcødé\nline 274 ünïcødé\nline 275 ünïcødé\nline 276 ünïcødé\nline 277 ünïcødé\nline 278 ünïcødé\nline 279 ünïcødé\nline 280 ünïcødé\nline 281 ünïcødé\nline 282 ünïcødé\nline 283 ünïcødé\nline 284 ünïcødé\nline 285 ünïcødé\nline 286 ünïcødé\nline 287 ünïcødé\nline 288 ünïcødé\nline 289 ünïcødé\nline 290 ünïcødé\nline 291 ünïcødé\nline 292 ünïcødé\nline 293 ünïcødé\nline 294 ünïcødé\nline 295 ünïcødé\nline 296 ünïcødé\nline 297 ünïcødé\nline 298 ünïcødé\nline 299 ünïcødé\nline 300 ünïcødé\nline 301 ünïcødé\nline 302 ünïcødé\nline 303 ünïcødé\nline 304 ünïcødé\nline 305 ünïcødé\nline 306 ünïcødé\nline 307 ünïcødé\nline 308 ünïcødé\nline 309 ünïcødé\nline 310 ünïcødé\nline 311 ünïcødé\nline 312 ünïcødé\nline 313 ünïcødé\nline 314 ünïcødé\nline 315 ünïcødé\nline 316 ünïcødé\nline 317 ünïcødé\nline 318 ünïcødé\nline 319 ünïcødé\nline 320 ünïcødé\nline 321 ünïcødé\nline 322 ünïcødé\nline 323 ünïcødé\nline 324 ünïcødé\nline 325 ünïcødé\nline 326 ünïcødé\nline 327 ünïcødé\nline 328 ünïcødé\nline 329 ünïcødé\nline 330 ünïcødé\nline 331 ünïcødé\nline 332 ünïcødé\nline 333 ünïcødé\nline 334 ünïcødé\nline 335 ünïcødé\nline 336 ünïcødé\nline 337 ünïcødé\nline 338 ünïcødé\nline 339 ünïcødé\nline 340 ünïcødé\nline 341 ünïcødé\nline 342 ünïcødé\nline 343 ünïcødé\nline 344 ünïcødé\nline 345 ünïcødé\nline 346 ünïcødé\nline 347 ünïcødé\nline 348 ünïcødé\nline 349 ünïcødé\nline 350 ünïcødé\nline 351 ünïcødé\nline 352 ünïcødé\nline 353 ünïcødé\nline 354 ünïcødé\nline 355 ünïcødé\nline 356 ünïcødé\nline 357 ünïcødé\nline 358 ünïcødé\nline 359 ünïcødé\nline 360 ünïcødé\nline 361 ünïcødé\nline 362 ünïcødé\nline 363 ünïcødé\nline 364 ünïcødé\nline 365 ünïcødé\nline 366 ünïcødé\nline 367 ünïcødé\nline 368 ünïcødé\nline 369 ünïcødé\nline 370 ünïcødé\nline 371 ünïcødé\nline 372 ünïcødé\nline 373 ünïcødé\nline 374 ünïcødé\nline 375 ünïcødé\nline 376 ünïcødé\nline 377 ünïcødé\nline 378 ünïcødé\nline 379 ünïcødé\nline 380 ünïcødé\nline 381 ünïcødé\nline 382 ünïcødé\nline 383 ünïcødé\nline 384 ünïcødé\nline 385 ünïcødé\nline 386 ünïcødé\nline 387 ünïcødé\nline 388 ünïcødé\nline 389 ünïcødé\nline 390 ünïcødé\nline 391 ünïcødé\nline 392 ünïcødé\nline 393 ünïcødé\nline 394 ünïcødé\nline 395 ünïcødé\nline 396 ünïcødé\nline 397 ünïcødé\nline 398 ünïcødé\nline 399 ünïcødé"
+   },
+   "expected": {
+    "ok": true,
+    "result": "homelab-backup on h: unit failed\n\nresult=x\n\n…nïcødé\nline 217 ünïcødé\nline 218 ünïcødé\nline 219 ünïcødé\nline 220 ünïcødé\nline 221 ünïcødé\nline 222 ünïcødé\nline 223 ünïcødé\nline 224 ünïcødé\nline 225 ünïcødé\nline 226 ünïcødé\nline 227 ünïcødé\nline 228 ünïcødé\nline 229 ünïcødé\nline 230 ünïcødé\nline 231 ünïcødé\nline 232 ünïcødé\nline 233 ünïcødé\nline 234 ünïcødé\nline 235 ünïcødé\nline 236 ünïcødé\nline 237 ünïcødé\nline 238 ünïcødé\nline 239 ünïcødé\nline 240 ünïcødé\nline 241 ünïcødé\nline 242 ünïcødé\nline 243 ünïcødé\nline 244 ünïcødé\nline 245 ünïcødé\nline 246 ünïcødé\nline 247 ünïcødé\nline 248 ünïcødé\nline 249 ünïcødé\nline 250 ünïcødé\nline 251 ünïcødé\nline 252 ünïcødé\nline 253 ünïcødé\nline 254 ünïcødé\nline 255 ünïcødé\nline 256 ünïcødé\nline 257 ünïcødé\nline 258 ünïcødé\nline 259 ünïcødé\nline 260 ünïcødé\nline 261 ünïcødé\nline 262 ünïcødé\nline 263 ünïcødé\nline 264 ünïcødé\nline 265 ünïcødé\nline 266 ünïcødé\nline 267 ünïcødé\nline 268 ünïcødé\nline 269 ünïcødé\nline 270 ünïcødé\nline 271 ünïcødé\nline 272 ünïcødé\nline 273 ünïcødé\nline 274 ünïcødé\nline 275 ünïcødé\nline 276 ünïcødé\nline 277 ünïcødé\nline 278 ünïcødé\nline 279 ünïcødé\nline 280 ünïcødé\nline 281 ünïcødé\nline 282 ünïcødé\nline 283 ünïcødé\nline 284 ünïcødé\nline 285 ünïcødé\nline 286 ünïcødé\nline 287 ünïcødé\nline 288 ünïcødé\nline 289 ünïcødé\nline 290 ünïcødé\nline 291 ünïcødé\nline 292 ünïcødé\nline 293 ünïcødé\nline 294 ünïcødé\nline 295 ünïcødé\nline 296 ünïcødé\nline 297 ünïcødé\nline 298 ünïcødé\nline 299 ünïcødé\nline 300 ünïcødé\nline 301 ünïcødé\nline 302 ünïcødé\nline 303 ünïcødé\nline 304 ünïcødé\nline 305 ünïcødé\nline 306 ünïcødé\nline 307 ünïcødé\nline 308 ünïcødé\nline 309 ünïcødé\nline 310 ünïcødé\nline 311 ünïcødé\nline 312 ünïcødé\nline 313 ünïcødé\nline 314 ünïcødé\nline 315 ünïcødé\nline 316 ünïcødé\nline 317 ünïcødé\nline 318 ünïcødé\nline 319 ünïcødé\nline 320 ünïcødé\nline 321 ünïcødé\nline 322 ünïcødé\nline 323 ünïcødé\nline 324 ünïcødé\nline 325 ünïcødé\nline 326 ünïcødé\nline 327 ünïcødé\nline 328 ünïcødé\nline 329 ünïcødé\nline 330 ünïcødé\nline 331 ünïcødé\nline 332 ünïcødé\nline 333 ünïcødé\nline 334 ünïcødé\nline 335 ünïcødé\nline 336 ünïcødé\nline 337 ünïcødé\nline 338 ünïcødé\nline 339 ünïcødé\nline 340 ünïcødé\nline 341 ünïcødé\nline 342 ünïcødé\nline 343 ünïcødé\nline 344 ünïcødé\nline 345 ünïcødé\nline 346 ünïcødé\nline 347 ünïcødé\nline 348 ünïcødé\nline 349 ünïcødé\nline 350 ünïcødé\nline 351 ünïcødé\nline 352 ünïcødé\nline 353 ünïcødé\nline 354 ünïcødé\nline 355 ünïcødé\nline 356 ünïcødé\nline 357 ünïcødé\nline 358 ünïcødé\nline 359 ünïcødé\nline 360 ünïcødé\nline 361 ünïcødé\nline 362 ünïcødé\nline 363 ünïcødé\nline 364 ünïcødé\nline 365 ünïcødé\nline 366 ünïcødé\nline 367 ünïcødé\nline 368 ünïcødé\nline 369 ünïcødé\nline 370 ünïcødé\nline 371 ünïcødé\nline 372 ünïcødé\nline 373 ünïcødé\nline 374 ünïcødé\nline 375 ünïcødé\nline 376 ünïcødé\nline 377 ünïcødé\nline 378 ünïcødé\nline 379 ünïcødé\nline 380 ünïcødé\nline 381 ünïcødé\nline 382 ünïcødé\nline 383 ünïcødé\nline 384 ünïcødé\nline 385 ünïcødé\nline 386 ünïcødé\nline 387 ünïcødé\nline 388 ünïcødé\nline 389 ünïcødé\nline 390 ünïcødé\nline 391 ünïcødé\nline 392 ünïcødé\nline 393 ünïcødé\nline 394 ünïcødé\nline 395 ünïcødé\nline 396 ünïcødé\nline 397 ünïcødé\nline 398 ünïcødé\nline 399 ünïcødé",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-long-title",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+    "summary": "summary",
+    "journal": "journal"
+   },
+   "expected": {
+    "ok": true,
+    "result": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-long-summary",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "title",
+    "summary": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+    "journal": "journal"
+   },
+   "expected": {
+    "ok": true,
+    "result": "title\n\nSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS…",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "notification-body-exact-fit",
+   "function": "homelab_backup.maintenance._notification_body",
+   "input": {
+    "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "summary": "",
+    "journal": "jjj"
+   },
+   "expected": {
+    "ok": true,
+    "result": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://hc-ping.com/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://hc-ping.com/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://x.hc-ping.com/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://x.hc-ping.com/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://hc-ping.com.evil/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://hc-ping.com.evil/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://evil.com/hc-ping.com'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://evil.com/hc-ping.com"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://hc.example.com/ping/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://hc.example.com/ping/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://example.com/pingx/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://example.com/pingx/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://HC-PING.COM/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://HC-PING.COM/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'http://hc-ping.com/uuid'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "http://hc-ping.com/uuid"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-''",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'not a url'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "not a url"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "healthchecks-url-'https://example.com/a/ping/'",
+   "function": "homelab_backup.alerting.is_healthchecks_url",
+   "input": {
+    "url": "https://example.com/a/ping/"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'demo'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "demo"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'demo'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "demo"
+   },
+   "expected": {
+    "ok": true,
+    "result": "demo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'Demo-1'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "Demo-1"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'Demo-1'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "Demo-1"
+   },
+   "expected": {
+    "ok": true,
+    "result": "Demo-1",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'a.b_c'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "a.b_c"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'a.b_c'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "a.b_c"
+   },
+   "expected": {
+    "ok": true,
+    "result": "a.b_c",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'.x'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": ".x"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'.x'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": ".x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'-x'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "-x"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'-x'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "-x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'_x'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "_x"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'_x'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "_x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'a b'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "a b"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'a b'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "a b"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-''",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-''",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": ""
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'a/b'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "a/b"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'a/b'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "a/b"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'é'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "é"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'é'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "é"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-'1'",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": "1"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-'1'",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": "1"
+   },
+   "expected": {
+    "ok": true,
+    "result": "1",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-None",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": null
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-None",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": null
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-name-5",
+   "function": "homelab_backup.manifest.valid_service_name",
+   "input": {
+    "value": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "volume-name-5",
+   "function": "homelab_backup.manifest.validate_docker_volume_name",
+   "input": {
+    "value": 5
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "Docker volume name must be a safe Docker volume name",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-'My App'",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": "My App"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-'My  App'",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": "My  App"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-' x'",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": " x"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-'x '",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": "x "
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-'a b c'",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": "a b c"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-'App-1 v2.0'",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": "App-1 v2.0"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-''",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "display-name-'x\\ty'",
+   "function": "homelab_backup.manifest.valid_display_name",
+   "input": {
+    "value": "x\ty"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'demo'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "demo",
+    "field": "f"
+   },
+   "expected": {
+    "ok": true,
+    "result": "demo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'group/demo'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "group/demo",
+    "field": "f"
+   },
+   "expected": {
+    "ok": true,
+    "result": "group/demo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'a/b/c'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "a/b/c",
+    "field": "f"
+   },
+   "expected": {
+    "ok": true,
+    "result": "a/b/c",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'/abs'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "/abs",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a normalized relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'a/'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "a/",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a normalized relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'./a'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "./a",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a normalized relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'a/../b'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "a/../b",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f contains an unsupported path component",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'a//b'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "a//b",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a normalized relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-''",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a non-empty relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'.'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": ".",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a normalized relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'my app/x'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "my app/x",
+    "field": "f"
+   },
+   "expected": {
+    "ok": true,
+    "result": "my app/x",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-'-a'",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": "-a",
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f contains an unsupported path component",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "relative-dir-None",
+   "function": "homelab_backup.manifest.validate_service_relative_directory",
+   "input": {
+    "value": null,
+    "field": "f"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "f must be a non-empty relative path",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'root'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "root",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "root",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'user_1'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "user_1",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "user_1",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'a-b'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "a-b",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "a-b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'_x'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "_x",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "_x",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'Root'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "Root",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'1abc'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "1abc",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'0:0'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "0:0",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "0:0",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'1000:1000'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "1000:1000",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "1000:1000",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'4294967294:4294967294'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "4294967294:4294967294",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": true,
+    "result": "4294967294:4294967294",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'4294967295:0'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "4294967295:0",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'1000'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "1000",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'-1:0'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "-1:0",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-'1000:'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": "1000:",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-' root'",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": " root",
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-None",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": null,
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "identity-0",
+   "function": "homelab_backup.identity.validate_identity",
+   "input": {
+    "value": 0,
+    "field": "run_as"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "run_as must be a local user name or quoted \"UID:GID\" string",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "account-numeric-0:0",
+   "function": "homelab_backup.identity.account",
+   "input": {
+    "value": "0:0"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "name": "0:0",
+     "uid": 0,
+     "gid": 0,
+     "home": "/"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "fixed-env-0:0",
+   "function": "homelab_backup.identity.fixed_environment",
+   "input": {
+    "value": "0:0"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "HOME": "/",
+     "LANG": "C.UTF-8",
+     "LC_ALL": "C.UTF-8",
+     "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "account-numeric-1500:1500",
+   "function": "homelab_backup.identity.account",
+   "input": {
+    "value": "1500:1500"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "name": "1500:1500",
+     "uid": 1500,
+     "gid": 1500,
+     "home": "/"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "fixed-env-1500:1500",
+   "function": "homelab_backup.identity.fixed_environment",
+   "input": {
+    "value": "1500:1500"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "HOME": "/",
+     "LANG": "C.UTF-8",
+     "LC_ALL": "C.UTF-8",
+     "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "account-numeric-12:34",
+   "function": "homelab_backup.identity.account",
+   "input": {
+    "value": "12:34"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "name": "12:34",
+     "uid": 12,
+     "gid": 34,
+     "home": "/"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "fixed-env-12:34",
+   "function": "homelab_backup.identity.fixed_environment",
+   "input": {
+    "value": "12:34"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "HOME": "/",
+     "LANG": "C.UTF-8",
+     "LC_ALL": "C.UTF-8",
+     "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "account-missing-user",
+   "function": "homelab_backup.identity.account",
+   "input": {
+    "value": "nosuchuser"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "local user does not exist: nosuchuser",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "retention-cmd-last",
+   "function": "homelab_backup.backup.retention_cmd",
+   "input": {
+    "config": {
+     "host_id": "host-a"
+    },
+    "manifest": {
+     "service": "demo",
+     "retention": {
+      "keep_last": 3
+     }
+    },
+    "prune": false,
+    "dry_run": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "restic",
+     "forget",
+     "--host",
+     "host-a",
+     "--tag",
+     "service:demo",
+     "--group-by",
+     "host,tags",
+     "--keep-last",
+     "3"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "retention-cmd-all-order",
+   "function": "homelab_backup.backup.retention_cmd",
+   "input": {
+    "config": {
+     "host_id": "host-a"
+    },
+    "manifest": {
+     "service": "demo",
+     "retention": {
+      "keep_yearly": 1,
+      "keep_last": 2,
+      "keep_daily": 7,
+      "keep_hourly": 0,
+      "keep_weekly": 4,
+      "keep_monthly": 6
+     }
+    },
+    "prune": false,
+    "dry_run": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "restic",
+     "forget",
+     "--host",
+     "host-a",
+     "--tag",
+     "service:demo",
+     "--group-by",
+     "host,tags",
+     "--keep-last",
+     "2",
+     "--keep-hourly",
+     "0",
+     "--keep-daily",
+     "7",
+     "--keep-weekly",
+     "4",
+     "--keep-monthly",
+     "6",
+     "--keep-yearly",
+     "1"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "retention-cmd-prune",
+   "function": "homelab_backup.backup.retention_cmd",
+   "input": {
+    "config": {
+     "host_id": "host-a"
+    },
+    "manifest": {
+     "service": "demo",
+     "retention": {
+      "keep_last": 1
+     }
+    },
+    "prune": true,
+    "dry_run": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "restic",
+     "forget",
+     "--host",
+     "host-a",
+     "--tag",
+     "service:demo",
+     "--group-by",
+     "host,tags",
+     "--keep-last",
+     "1",
+     "--prune"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "retention-cmd-dry-run",
+   "function": "homelab_backup.backup.retention_cmd",
+   "input": {
+    "config": {
+     "host_id": "host-a"
+    },
+    "manifest": {
+     "service": "demo",
+     "retention": {
+      "keep_last": 1
+     }
+    },
+    "prune": false,
+    "dry_run": true
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "restic",
+     "forget",
+     "--host",
+     "host-a",
+     "--tag",
+     "service:demo",
+     "--group-by",
+     "host,tags",
+     "--keep-last",
+     "1",
+     "--dry-run"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "retention-cmd-both",
+   "function": "homelab_backup.backup.retention_cmd",
+   "input": {
+    "config": {
+     "host_id": "host-a"
+    },
+    "manifest": {
+     "service": "demo",
+     "retention": {
+      "keep_last": 1
+     }
+    },
+    "prune": true,
+    "dry_run": true
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "restic",
+     "forget",
+     "--host",
+     "host-a",
+     "--tag",
+     "service:demo",
+     "--group-by",
+     "host,tags",
+     "--keep-last",
+     "1",
+     "--prune",
+     "--dry-run"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filter-args-none",
+   "function": "homelab_backup.storage.build_path_filter_args",
+   "input": {
+    "source": {},
+    "protect_destination_dirs": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filter-args-exclude",
+   "function": "homelab_backup.storage.build_path_filter_args",
+   "input": {
+    "source": {
+     "exclude": [
+      "*.log",
+      "cache/"
+     ]
+    },
+    "protect_destination_dirs": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "--exclude",
+     "*.log",
+     "--exclude",
+     "cache/"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filter-args-include",
+   "function": "homelab_backup.storage.build_path_filter_args",
+   "input": {
+    "source": {
+     "include": [
+      "*.db",
+      "conf/**"
+     ]
+    },
+    "protect_destination_dirs": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "--include",
+     "*/",
+     "--include",
+     "*.db",
+     "--include",
+     "conf/**",
+     "--exclude",
+     "*",
+     "--prune-empty-dirs"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filter-args-include-protect",
+   "function": "homelab_backup.storage.build_path_filter_args",
+   "input": {
+    "source": {
+     "include": [
+      "*.db"
+     ]
+    },
+    "protect_destination_dirs": true
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "--filter",
+     "P */",
+     "--include",
+     "*/",
+     "--include",
+     "*.db",
+     "--exclude",
+     "*",
+     "--prune-empty-dirs"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filter-args-both",
+   "function": "homelab_backup.storage.build_path_filter_args",
+   "input": {
+    "source": {
+     "exclude": [
+      "tmp"
+     ],
+     "include": [
+      "a"
+     ]
+    },
+    "protect_destination_dirs": false
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "--exclude",
+     "tmp",
+     "--include",
+     "*/",
+     "--include",
+     "a",
+     "--exclude",
+     "*",
+     "--prune-empty-dirs"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filter-args-empty-include",
+   "function": "homelab_backup.storage.build_path_filter_args",
+   "input": {
+    "source": {
+     "include": []
+    },
+    "protect_destination_dirs": true
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-'/srv/repo'",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": "/srv/repo"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/srv/repo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-'local:/srv/repo'",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": "local:/srv/repo"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/srv/repo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-'local:relative'",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": "local:relative"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-'rclone:x:y'",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": "rclone:x:y"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-'s3:host/bucket'",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": "s3:host/bucket"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-'/a/../b'",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": "/a/../b"
+   },
+   "expected": {
+    "ok": true,
+    "result": "/b",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-None",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": null
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "local-repository-5",
+   "function": "homelab_backup.storage._local_repository_path",
+   "input": {
+    "repository": 5
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filtered-size-ok",
+   "function": "homelab_backup.storage._parse_filtered_size_stats",
+   "input": {
+    "output": "Number of files: 10 (reg: 8, dir: 2)\nNumber of created files: 1,234 (reg: 1,000, dir: 234)\nTotal file size: 5,678,901 bytes\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      1234,
+      5678901
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filtered-size-no-commas",
+   "function": "homelab_backup.storage._parse_filtered_size_stats",
+   "input": {
+    "output": "Number of files: 10 (reg: 8 dir: 2)\nNumber of created files: 1234 (reg: 1000 dir: 234)\nTotal file size: 5678901 bytes\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      1234,
+      5678901
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filtered-size-created-zero",
+   "function": "homelab_backup.storage._parse_filtered_size_stats",
+   "input": {
+    "output": "Number of created files: 0\nTotal file size: 0 bytes\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "$tuple": [
+      0,
+      0
+     ]
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filtered-size-missing-size",
+   "function": "homelab_backup.storage._parse_filtered_size_stats",
+   "input": {
+    "output": "Number of created files: 3\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid filtered size estimate for path source 'data'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "filtered-size-localised",
+   "function": "homelab_backup.storage._parse_filtered_size_stats",
+   "input": {
+    "output": "Number of created files: 1.234\nTotal file size: 5 bytes\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid filtered size estimate for path source 'data'",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "du-size-ok",
+   "function": "homelab_backup.storage._parse_du_size",
+   "input": {
+    "stdout": "12345\t/src\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": 12345,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "du-size-empty",
+   "function": "homelab_backup.storage._parse_du_size",
+   "input": {
+    "stdout": ""
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid size estimate for Docker volume: vol",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "du-size-text",
+   "function": "homelab_backup.storage._parse_du_size",
+   "input": {
+    "stdout": "x /src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid size estimate for Docker volume: vol",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "du-size-negative",
+   "function": "homelab_backup.storage._parse_du_size",
+   "input": {
+    "stdout": "-1\t/src"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid size estimate for Docker volume: vol",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "du-size-spaces",
+   "function": "homelab_backup.storage._parse_du_size",
+   "input": {
+    "stdout": "  42  /src"
+   },
+   "expected": {
+    "ok": true,
+    "result": 42,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-plain",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\t0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tFlags: \t\t\t-\n\tSubvolume ID: \t\t256\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "subvolume_id": 256,
+     "uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "parent_uuid": null,
+     "readonly": false
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-readonly-snapshot",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\t0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0\n\tParent UUID: \t\tAABBCCDD-EEFF-0011-2233-445566778899\n\tReceived UUID: \t\t-\n\tFlags: \t\t\treadonly\n\tSubvolume ID: \t\t256\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "subvolume_id": 256,
+     "uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "parent_uuid": "aabbccdd-eeff-0011-2233-445566778899",
+     "readonly": true
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-missing-id",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\t0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tFlags: \t\t\t-\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "cannot parse Btrfs subvolume identity for /srv/data",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-zero-id",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\t0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tFlags: \t\t\t-\n\tSubvolume ID: \t\t0\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid Btrfs subvolume identity for /srv/data",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-bad-uuid",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\txyz\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tFlags: \t\t\t-\n\tSubvolume ID: \t\t256\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid Btrfs subvolume identity for /srv/data",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-no-uuid",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\t-\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tFlags: \t\t\t-\n\tSubvolume ID: \t\t256\n"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "RuntimeError",
+    "error": "invalid Btrfs subvolume identity for /srv/data",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "subvolume-show-flags-multiple",
+   "function": "homelab_backup.btrfs_snapshot._parse_subvolume_show",
+   "input": {
+    "path": "/srv/data",
+    "output": "@/srv/data\n\tName: \t\t\tdata\n\tUUID: \t\t\t0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tFlags: \t\t\tnoatime readonly\n\tSubvolume ID: \t\t256\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "subvolume_id": 256,
+     "uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "parent_uuid": null,
+     "readonly": true
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "not-subvolume-'ERROR: Not a Btrfs subvolume: x'",
+   "function": "homelab_backup.btrfs_snapshot._is_not_subvolume_error",
+   "input": {
+    "output": "ERROR: Not a Btrfs subvolume: x"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "not-subvolume-'not a subvolume'",
+   "function": "homelab_backup.btrfs_snapshot._is_not_subvolume_error",
+   "input": {
+    "output": "not a subvolume"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "not-subvolume-'not btrfs subvolume'",
+   "function": "homelab_backup.btrfs_snapshot._is_not_subvolume_error",
+   "input": {
+    "output": "not btrfs subvolume"
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "not-subvolume-'is not a btrfs filesystem'",
+   "function": "homelab_backup.btrfs_snapshot._is_not_subvolume_error",
+   "input": {
+    "output": "is not a btrfs filesystem"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "not-subvolume-'not a btrfs subvolumes'",
+   "function": "homelab_backup.btrfs_snapshot._is_not_subvolume_error",
+   "input": {
+    "output": "not a btrfs subvolumes"
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "not-subvolume-''",
+   "function": "homelab_backup.btrfs_snapshot._is_not_subvolume_error",
+   "input": {
+    "output": ""
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-ready-ok",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-creating-ok",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "creating",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": null,
+     "snapshot_uuid": null
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-creating-with-id",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "creating",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-deleting-ok",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "deleting",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-bad-phase",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "done",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-ready-no-id",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": null,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-bool-id",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": true,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-zero-id",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 0,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-short-uuid",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "abc",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-bad-source-id",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "-x",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-empty-anchor",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "btrfs-entry-extra-field",
+   "function": "homelab_backup.btrfs_snapshot._validate_state_entry",
+   "input": {
+    "entry": {
+     "phase": "ready",
+     "source_id": "data",
+     "source_path": "/srv/data",
+     "source_subvolume_id": 256,
+     "source_uuid": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+     "filesystem_uuid": "11111111-2222-3333-4444-555555555555",
+     "workspace_anchor": "/srv",
+     "workspace_path": "/srv/.homelab-backup-snapshots",
+     "snapshot_path": "/srv/.homelab-backup-snapshots/demo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-data",
+     "snapshot_subvolume_id": 300,
+     "snapshot_uuid": "abcdefab-cdef-abcd-efab-cdefabcdefab",
+     "x": 1
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'demo/20260714-030000-000000001'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "demo",
+     "20260714-030000-000000001"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'demo/20260714-030000-00000001'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "demo/20260714-030000-00000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid restore target 'demo/20260714-030000-00000001'; expected SERVICE/RESTORE_ID",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'/demo/20260714-030000-000000001'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "/demo/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid restore target '/demo/20260714-030000-000000001'; expected SERVICE/RESTORE_ID",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'demo'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "demo"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid restore target 'demo'; expected SERVICE/RESTORE_ID",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'bad name/20260714-030000-000000001'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "bad name/20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid restore target 'bad name/20260714-030000-000000001'; expected SERVICE/RESTORE_ID",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'demo/20260714-030000-000000001/x'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "demo/20260714-030000-000000001/x"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid restore target 'demo/20260714-030000-000000001/x'; expected SERVICE/RESTORE_ID",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'demo/../20260714-030000-000000001'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "demo/../20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": false,
+    "error_type": "ValueError",
+    "error": "invalid restore target 'demo/../20260714-030000-000000001'; expected SERVICE/RESTORE_ID",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "restore-target-'demo//20260714-030000-000000001'",
+   "function": "homelab_backup.restore._parse_restore_target",
+   "input": {
+    "value": "demo//20260714-030000-000000001"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "demo",
+     "20260714-030000-000000001"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "checksum-record-ok",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  homelab-backup-1.2.3.tar.gz\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "root_name": "homelab-backup-1.2.3",
+     "version": [
+      1,
+      2,
+      3
+     ]
+    },
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-no-newline",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  homelab-backup-1.2.3.tar.gz"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "root_name": "homelab-backup-1.2.3",
+     "version": [
+      1,
+      2,
+      3
+     ]
+    },
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-two-records",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  homelab-backup-1.2.3.tar.gz\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  x.tar.gz\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-uppercase-digest",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA  homelab-backup-1.2.3.tar.gz\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-one-space",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa homelab-backup-1.2.3.tar.gz\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-prerelease",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  homelab-backup-1.2.3-rc1.tar.gz\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-double-newline",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  homelab-backup-1.2.3.tar.gz\n\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": null,
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "checksum-record-leading-zero-version",
+   "function": "homelab_backup.upgrade.CHECKSUM_RE.fullmatch",
+   "input": {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  homelab-backup-01.002.3.tar.gz\n"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "root_name": "homelab-backup-01.002.3",
+     "version": [
+      1,
+      2,
+      3
+     ]
+    },
+    "match": "exact"
+   },
+   "note": "upgrade._latest_release raises \"release SHA256SUMS is not a single homelab-backup archive record\" when this is None"
+  },
+  {
+   "id": "action-style-nested",
+   "function": "homelab_backup.actions.action_style",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "nested",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "legacy-messages-nested",
+   "function": "homelab_backup.actions.legacy_action_messages",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-nested-backup-before",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    },
+    "operation": "backup",
+    "phase": "before"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     {
+      "name": "b"
+     }
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-nested-backup-after",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    },
+    "operation": "backup",
+    "phase": "after"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     {
+      "name": "a"
+     }
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-nested-backup-finally",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    },
+    "operation": "backup",
+    "phase": "finally"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-nested-restore-before",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    },
+    "operation": "restore",
+    "phase": "before"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-nested-restore-after",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    },
+    "operation": "restore",
+    "phase": "after"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     {
+      "name": "r"
+     }
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-nested-restore-finally",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "backup": {
+       "before": [
+        {
+         "name": "b"
+        }
+       ],
+       "after": [
+        {
+         "name": "a"
+        }
+       ]
+      },
+      "restore": {
+       "after": [
+        {
+         "name": "r"
+        }
+       ]
+      }
+     }
+    },
+    "operation": "restore",
+    "phase": "finally"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-style-legacy",
+   "function": "homelab_backup.actions.action_style",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "legacy",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "legacy-messages-legacy",
+   "function": "homelab_backup.actions.legacy_action_messages",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "legacy flat actions are deprecated; migrate to actions.backup",
+     "consistency.before/after are deprecated; migrate to actions.backup.before/finally scripts"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-legacy-backup-before",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    },
+    "operation": "backup",
+    "phase": "before"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     {
+      "name": "b"
+     }
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-legacy-backup-after",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    },
+    "operation": "backup",
+    "phase": "after"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-legacy-backup-finally",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    },
+    "operation": "backup",
+    "phase": "finally"
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     {
+      "name": "f"
+     }
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-legacy-restore-before",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    },
+    "operation": "restore",
+    "phase": "before"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-legacy-restore-after",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    },
+    "operation": "restore",
+    "phase": "after"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-legacy-restore-finally",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "actions": {
+      "before": [
+       {
+        "name": "b"
+       }
+      ],
+      "finally": [
+       {
+        "name": "f"
+       }
+      ]
+     },
+     "consistency": {
+      "mode": "hooks",
+      "before": [
+       "x"
+      ]
+     }
+    },
+    "operation": "restore",
+    "phase": "finally"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-style-none",
+   "function": "homelab_backup.actions.action_style",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "legacy",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "legacy-messages-none",
+   "function": "homelab_backup.actions.legacy_action_messages",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-none-backup-before",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    },
+    "operation": "backup",
+    "phase": "before"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-none-backup-after",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    },
+    "operation": "backup",
+    "phase": "after"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-none-backup-finally",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    },
+    "operation": "backup",
+    "phase": "finally"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-none-restore-before",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    },
+    "operation": "restore",
+    "phase": "before"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-none-restore-after",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    },
+    "operation": "restore",
+    "phase": "after"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "action-entries-none-restore-finally",
+   "function": "homelab_backup.actions.action_entries",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    },
+    "operation": "restore",
+    "phase": "finally"
+   },
+   "expected": {
+    "ok": true,
+    "result": [],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "failure-environment",
+   "function": "homelab_backup.actions.failure_environment",
+   "input": {
+    "error_type": "RuntimeError",
+    "error": "first line\nsecond\u0000line",
+    "notes": [
+     "note one",
+     "note two"
+    ],
+    "phase": "staging"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "BACKUPCTL_FAILURE_PHASE": "staging",
+     "BACKUPCTL_FAILURE_TYPE": "RuntimeError",
+     "BACKUPCTL_FAILURE_REASON": "first line secondline",
+     "BACKUPCTL_FAILURE_SERVICE": "demo",
+     "BACKUPCTL_FAILURE_SECONDARY": "note one | note two"
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "failure-environment-truncated",
+   "function": "homelab_backup.actions.failure_environment",
+   "input": {
+    "error_type": "ValueError",
+    "error": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "phase": "restic"
+   },
+   "expected": {
+    "ok": true,
+    "result": {
+     "BACKUPCTL_FAILURE_PHASE": "restic",
+     "BACKUPCTL_FAILURE_TYPE": "ValueError",
+     "BACKUPCTL_FAILURE_REASON": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "BACKUPCTL_FAILURE_SERVICE": "demo",
+     "BACKUPCTL_FAILURE_SECONDARY": ""
+    },
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-label-plain",
+   "function": "homelab_backup.manifest.service_label",
+   "input": {
+    "manifest": {
+     "service": "demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "demo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-label-named",
+   "function": "homelab_backup.manifest.service_label",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "name": "Demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "Demo [demo]",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-label-same-name",
+   "function": "homelab_backup.manifest.service_label",
+   "input": {
+    "manifest": {
+     "service": "demo",
+     "name": "demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": "demo",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "service-label-unnamed",
+   "function": "homelab_backup.manifest.service_label",
+   "input": {
+    "manifest": {}
+   },
+   "expected": {
+    "ok": true,
+    "result": "<unnamed>",
+    "match": "exact"
+   }
+  },
+  {
+   "id": "compose-control-paths-default",
+   "function": "homelab_backup.manifest.compose_control_paths",
+   "input": {
+    "manifest": {
+     "_dir": "/srv/stacks/demo"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "/srv/stacks/demo/compose.yaml"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "compose-control-paths-files-and-env",
+   "function": "homelab_backup.manifest.compose_control_paths",
+   "input": {
+    "manifest": {
+     "_dir": "/srv/stacks/demo",
+     "compose": {
+      "files": [
+       "a.yaml",
+       "/abs/b.yaml",
+       "../c.yaml"
+      ],
+      "env_file": ".env"
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": [
+     "/srv/stacks/demo/a.yaml",
+     "/abs/b.yaml",
+     "/srv/stacks/c.yaml",
+     "/srv/stacks/demo/.env"
+    ],
+    "match": "exact"
+   }
+  },
+  {
+   "id": "requires-docker-files",
+   "function": "homelab_backup.manifest.requires_docker",
+   "input": {
+    "manifest": {
+     "consistency": {
+      "mode": "files"
+     }
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": false,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "requires-docker-default",
+   "function": "homelab_backup.manifest.requires_docker",
+   "input": {
+    "manifest": {}
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "requires-docker-not-mapping",
+   "function": "homelab_backup.manifest.requires_docker",
+   "input": {
+    "manifest": {
+     "consistency": "files"
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  },
+  {
+   "id": "requires-docker-null",
+   "function": "homelab_backup.manifest.requires_docker",
+   "input": {
+    "manifest": {
+     "consistency": null
+    }
+   },
+   "expected": {
+    "ok": true,
+    "result": true,
+    "match": "exact"
+   }
+  }
+ ]
+}

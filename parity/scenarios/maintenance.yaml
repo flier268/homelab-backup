@@ -1,0 +1,203 @@
+# maintenance, check, unlock, snapshots, delete-snapshot, init.
+defaults:
+  services:
+    - dir: alpha
+      compose: null
+      manifest: |
+        version: 1
+        service: alpha
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 2, keep_daily: 7, keep_weekly: 4, keep_monthly: 0, keep_yearly: 1}
+        consistency: {mode: files}
+    - dir: beta
+      compose: null
+      manifest: |
+        version: 1
+        service: beta
+        name: Beta Service
+        schedule: {cron: "0 4 * * *"}
+        retention: {keep_hourly: 24}
+        consistency: {mode: files}
+    - dir: gamma
+      compose: null
+      manifest: |
+        version: 1
+        service: gamma
+        enabled: false
+        schedule: {cron: "0 4 * * *"}
+        retention: {keep_last: 1}
+        consistency: {mode: files}
+  state:
+    alpha:
+      service: alpha
+      last_result: success
+      last_success_at: "{{now-1d}}"
+      last_retention_error: "Fatal: forget failed last week"
+    beta:
+      service: beta
+      last_result: success
+      last_success_at: "{{now-1d}}"
+      last_retention_error: null
+  restic_snapshots:
+    - {id: "1111111111111111111111111111111111111111111111111111111111111111", short_id: "11111111", hostname: parity-host, tags: ["service:alpha"], time: "2026-01-01T03:00:00+08:00"}
+    - {id: "1111111122222222222222222222222222222222222222222222222222222222", short_id: "11111111", hostname: parity-host, tags: ["service:alpha"], time: "2026-01-02T03:00:00+08:00"}
+    - {id: "3333333333333333333333333333333333333333333333333333333333333333", short_id: "33333333", hostname: parity-host, tags: ["service:beta"], time: "2026-01-02T03:00:00+08:00"}
+    - {id: "4444444444444444444444444444444444444444444444444444444444444444", short_id: "44444444", hostname: other-host, tags: ["service:alpha"], time: "2026-01-02T03:00:00+08:00"}
+  capture: ['^== Retention: ', '^Deleted snapshot ', '^Reclaimed ', '^Snapshot deletion cancelled', '^Specify a service']
+
+scenarios:
+- name: maintenance-full
+  description: maintenance runs forget per enabled service, clears last_retention_error, then prunes
+  command: [maintenance]
+  expect_exit: 0
+
+- name: maintenance-dry-run
+  description: maintenance --dry-run runs forget --dry-run only and leaves state alone
+  command: [maintenance, --dry-run]
+  expect_exit: 0
+
+- name: maintenance-forget-fails
+  description: a failing forget is summarised; other services and prune still run
+  command: [maintenance]
+  expect_exit: 1
+  fakes:
+    - {tool: restic, prefix: [forget], contains: ["service:alpha"], exit: 1, stderr: "Fatal: unable to create lock\n"}
+  capture: ['^== Retention: ', '^  (command|stderr):', '^    ']
+
+- name: maintenance-prune-fails
+  description: a failing prune is a maintenance failure
+  command: [maintenance]
+  expect_exit: 1
+  fakes:
+    - {tool: restic, prefix: [prune], exit: 1, stderr: "Fatal: prune failed\n"}
+
+- name: maintenance-unlock-fails
+  description: a failing stale-lock cleanup only warns
+  command: [maintenance, --dry-run]
+  expect_exit: 0
+  fakes:
+    - {tool: restic, prefix: [unlock], exit: 1, stderr: "Fatal: repository unreachable\n"}
+
+- name: maintenance-no-wait-busy
+  description: maintenance --no-wait skips while the global lock is held
+  command: [maintenance, --no-wait]
+  expect_exit: 0
+  lock: {content: "pid=4242 started={{now-1m}}\n"}
+
+- name: maintenance-btrfs-journal
+  description: maintenance recovers a leftover 'creating' Btrfs journal entry and reports an invalid one
+  command: [maintenance]
+  expect_exit: 1
+  files:
+    /var/lib/homelab-backup/state/.alpha.btrfs-snapshots.json:
+      mode: '0600'
+      content: |
+        {"version": 1, "service": "alpha", "operation_id": "0123456789abcdef0123456789abcdef",
+         "snapshots": [{"phase": "creating", "source_id": "tree",
+           "source_path": "/srv/parity/data/demo", "source_subvolume_id": 257,
+           "source_uuid": "11111111-2222-3333-4444-555555555555",
+           "filesystem_uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+           "workspace_anchor": "/srv/parity",
+           "workspace_path": "/srv/parity/.homelab-backup-snapshots",
+           "snapshot_path": "/srv/parity/.homelab-backup-snapshots/alpha-0123456789abcdef0123456789abcdef-tree",
+           "snapshot_subvolume_id": null, "snapshot_uuid": null}]}
+    /var/lib/homelab-backup/state/.beta.btrfs-snapshots.json: {mode: '0600', content: "{\"version\": 2}\n"}
+
+- name: check-default
+  description: check runs restic check with the configured read-data subset
+  command: [check]
+  config: {check: {read_data_subset: 5%}}
+  expect_exit: 0
+
+- name: check-fails
+  description: a failing restic check exits with its status and prints the command failure
+  command: [check]
+  expect_exit: 3
+  fakes:
+    - {tool: restic, prefix: [check], exit: 3, stderr: "Fatal: repository contains errors\n", stdout: "check snapshots\n"}
+  capture: ['^  (command|stderr|stdout):', '^    ']
+
+- name: check-no-wait-busy
+  description: check --no-wait skips while the global lock is held
+  command: [check, --no-wait]
+  expect_exit: 0
+  lock: {content: "pid=4242 started={{now-1m}}\n"}
+
+- name: unlock-ok
+  description: unlock runs plain restic unlock with the repository environment
+  command: [unlock]
+  config: {rclone: {bwlimit: 5M}}
+  expect_exit: 0
+
+- name: unlock-busy
+  description: unlock refuses while another backupctl holds the lock
+  command: [unlock]
+  expect_exit: 1
+  lock: {content: "pid=4242 started={{now-1m}}\n"}
+
+- name: init-repository
+  description: init runs restic init
+  command: [init]
+  expect_exit: 0
+
+- name: snapshots-all
+  description: snapshots without a service lists host snapshots and a hint
+  command: [snapshots]
+  expect_exit: 0
+
+- name: snapshots-service
+  description: snapshots SERVICE adds a retention preview (forget --dry-run)
+  command: [snapshots, alpha]
+  expect_exit: 0
+
+- name: snapshots-unknown-service
+  description: snapshots for a service without a manifest warns that the preview is unavailable
+  command: [snapshots, ghost]
+  expect_exit: 0
+
+- name: delete-snapshot-needs-yes
+  description: delete-snapshot without --yes on a non-TTY stdin is refused
+  command: [delete-snapshot, beta, "33333333"]
+  expect_exit: 1
+
+- name: delete-snapshot-yes
+  description: delete-snapshot --yes resolves the prefix and forgets the full ID
+  command: [delete-snapshot, beta, "33333333", --yes]
+  expect_exit: 0
+
+- name: delete-snapshot-prune
+  description: delete-snapshot --prune reclaims space afterwards
+  command: [delete-snapshot, beta, "3333333333333333", --yes, --prune]
+  expect_exit: 0
+
+- name: delete-snapshot-prune-fails
+  description: a failing prune after a deletion is reported with context
+  command: [delete-snapshot, beta, "33333333", --yes, --prune]
+  expect_exit: 1
+  fakes:
+    - {tool: restic, prefix: [prune], exit: 1, stderr: "Fatal: lock held\n"}
+
+- name: delete-snapshot-ambiguous
+  description: an ambiguous prefix is refused
+  command: [delete-snapshot, alpha, "11111111", --yes]
+  expect_exit: 1
+
+- name: delete-snapshot-other-service
+  description: a snapshot of another service or host is refused
+  command: [delete-snapshot, alpha, "44444444", --yes]
+  expect_exit: 1
+
+- name: delete-snapshot-invalid-id
+  description: a non-hex or short snapshot ID is refused before calling restic
+  command: [delete-snapshot, alpha, "XYZ", --yes]
+  expect_exit: 1
+
+- name: delete-snapshot-invalid-service
+  description: an invalid service name is refused
+  command: [delete-snapshot, "../alpha", "11111111", --yes]
+  expect_exit: 1
+
+- name: cli-usage-error
+  description: an unknown subcommand is an argparse usage error (exit 2)
+  command: [frobnicate]
+  expect_exit: 2

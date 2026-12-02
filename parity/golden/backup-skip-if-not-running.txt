@@ -1,0 +1,199 @@
+scenario: backup-skip-if-not-running
+description: skip_if_not_running skips for a stopped container, runs for a running one, warns when unknown
+command: backupctl backup demo
+exit: 0
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] docker inspect --type container --format {{.State.Running}} db-stopped
+    cwd: /
+    id: 0:0
+[3] docker inspect --type container --format {{.State.Running}} db-running
+    cwd: /
+    id: 0:0
+[4] parity-action running
+    cwd: /srv/parity/services/demo
+    id: 0:0 groups=0
+    env: +BACKUPCTL_ACTION_PHASE=before
+    env: +BACKUPCTL_OPERATION=backup
+    env: +BACKUPCTL_SERVICE=demo
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[5] docker inspect --type container --format {{.State.Running}} db-missing
+    cwd: /
+    id: 0:0
+[6] docker inspect --type container --format {{.State.Running}} db-unknown
+    cwd: /
+    id: 0:0
+[7] parity-action unknown
+    cwd: /srv/parity/services/demo
+    id: 0:0 groups=0
+    env: +BACKUPCTL_ACTION_PHASE=before
+    env: +BACKUPCTL_OPERATION=backup
+    env: +BACKUPCTL_SERVICE=demo
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[8] rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/demo/paths/tree/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/demo
+[9] restic backup . --host parity-host --tag service:demo
+    cwd: /var/lib/homelab-backup/staging/demo
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+    tree cwd = /var/lib/homelab-backup/staging/demo:
+        d 0700 0:0 .
+        d 0700 0:0 _meta
+        f 0600 0:0 _meta/backup.yaml
+            | version: 1
+            | service: demo
+            | schedule: {cron: "0 3 * * *"}
+            | retention: {keep_last: 3}
+            | consistency: {mode: files}
+            | actions:
+            |   backup:
+            |     before:
+            |       - {name: dump-stopped, command: [parity-action, stopped], run_as: root, skip_if_not_running: db-stopped}
+            |       - {name: dump-running, command: [parity-action, running], run_as: root, skip_if_not_running: [db-running]}
+            |       - {name: dump-missing, command: [parity-action, missing], run_as: root, skip_if_not_running: [db-missing]}
+            |       - {name: dump-unknown, command: [parity-action, unknown], run_as: root, skip_if_not_running: [db-unknown]}
+            | sources:
+            |   paths:
+            |     - {id: tree, path: /srv/parity/data/demo}
+        f 0600 0:0 _meta/inventory.json
+            | {
+            |   "consistency": {
+            |     "guarantee": "best-effort",
+            |     "mode": "files",
+            |     "optional_action_failures": [
+            |       {
+            |         "name": "dump-stopped",
+            |         "phase": "before",
+            |         "result": "failed"
+            |       },
+            |       {
+            |         "name": "dump-missing",
+            |         "phase": "before",
+            |         "result": "failed"
+            |       }
+            |     ],
+            |     "writers": []
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity/data",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "best-effort",
+            |       "id": "tree",
+            |       "path": "/srv/parity/data/demo",
+            |       "present": true,
+            |       "type": "directory"
+            |     }
+            |   ],
+            |   "service": "demo",
+            |   "service_directory": "/srv/parity/services/demo",
+            |   "service_relative_directory": "demo",
+            |   "version": 1,
+            |   "volumes": []
+            | }
+        d 0700 0:0 paths
+        d 0750 1500:1500 paths/tree
+        f 0640 1500:1500 paths/tree/a.txt
+            | alpha
+        f 0644 0:0 paths/tree/hard (links=2)
+            | charlie
+        l 0777 0:0 paths/tree/link -> a.txt
+        p 0600 0:0 paths/tree/pipe
+        d 0700 0:0 paths/tree/sub
+        f 0600 0:0 paths/tree/sub/b.log
+            | log
+        f 0644 0:0 paths/tree/sub/c.txt (links=2)
+            | charlie
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
++ docker inspect --type container --format '{{.State.Running}}' db-stopped
++ docker inspect --type container --format '{{.State.Running}}' db-running
++ [backup.before 'dump-running' as 0:0] /usr/local/bin/parity-action running
++ docker inspect --type container --format '{{.State.Running}}' db-missing
++ docker inspect --type container --format '{{.State.Running}}' db-unknown
++ [backup.before 'dump-unknown' as 0:0] /usr/local/bin/parity-action unknown
++ rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/demo/paths/tree/
++ restic backup . --host parity-host --tag service:demo
+
+== stderr (selected lines) ==
+WARNING: [demo dump-stopped]
+WARNING: [demo dump-missing]
+WARNING: [dump-unknown]
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0750 1500:1500 /srv/parity/data/demo (unchanged)
+f 0640 1500:1500 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/hard (unchanged)
+l 0777 0:0 /srv/parity/data/demo/link (unchanged)
+p 0600 0:0 /srv/parity/data/demo/pipe (unchanged)
+d 0700 0:0 /srv/parity/data/demo/sub (unchanged)
+f 0600 0:0 /srv/parity/data/demo/sub/b.log (unchanged)
+f 0644 0:0 /srv/parity/data/demo/sub/c.txt (unchanged)
+l 0777 0:0 /srv/parity/data/single-link (unchanged)
+f 0600 0:0 /srv/parity/data/single.conf (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/demo.json
+    | {
+    |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
+    |   "last_finished_at": "<TS:sec.6+08:00>",
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "demo"
+    | }
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

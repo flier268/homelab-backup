@@ -1,0 +1,79 @@
+scenario: backup-snapshot-mode-btrfs-nested-subvolume
+description: a nested subvolume below a source is refused
+command: backupctl backup demo
+exit: 1
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[3] docker info --format {{json .SecurityOptions}}
+    cwd: /
+    id: 0:0
+[4] docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
+    cwd: /srv/parity/services/demo
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[5] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/data
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker info --format '{{json .SecurityOptions}}'
++ docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
+
+== stderr (selected lines) ==
+ERROR: [demo]
+<summary header>
+  - [demo]
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/demo/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/demo.json
+    | {
+    |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": "<TEXT>",
+    |   "last_finished_at": "<TS:sec.6+08:00>",
+    |   "last_result": "failed",
+    |   "service": "demo"
+    | }
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+d 0755 0:0 /srv/parity-btrfs/data (unchanged)
+f 0644 0:0 /srv/parity-btrfs/data/a.txt (unchanged)
+d 0755 0:0 /srv/parity-btrfs/data/sub (unchanged)
+f 0644 0:0 /srv/parity-btrfs/data/sub/b.txt (unchanged)
+d 0755 0:0 /srv/parity-btrfs/plain (unchanged)
+f 0644 0:0 /srv/parity-btrfs/plain/c.txt (unchanged)
+/tmp entries: (none)

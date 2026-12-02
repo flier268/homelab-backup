@@ -1,0 +1,102 @@
+scenario: restore-apply-existing
+description: restore --apply over an existing files deployment runs restore actions, rsyncs data and removes the download
+command: backupctl restore demo --apply --yes
+exit: 0
+
+== calls ==
+[1] restic snapshots --json --host parity-host
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] restic stats --json --mode restore-size --host parity-host --tag service:demo latest
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[3] restic restore latest --host parity-host --tag service:demo --target /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[4] parity-action restore-before
+    cwd: /srv/parity/services/demo
+    id: 0:0 groups=0
+    env: +BACKUPCTL_ACTION_PHASE=before
+    env: +BACKUPCTL_OPERATION=restore
+    env: +BACKUPCTL_RESTORE_MODE=existing
+    env: +BACKUPCTL_RESTORE_ROOT=/var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+    env: +BACKUPCTL_SERVICE=demo
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[5] rsync -aHAX --numeric-ids --delete --one-file-system /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree/ /proc/self/fd/<FD>/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/demo
+[6] parity-action restore-after
+    cwd: /srv/parity/services/demo
+    id: 1500:1500 groups=
+    env: +BACKUPCTL_ACTION_PHASE=after
+    env: +BACKUPCTL_OPERATION=restore
+    env: +BACKUPCTL_RESTORE_MODE=existing
+    env: +BACKUPCTL_RESTORE_ROOT=/var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+    env: +BACKUPCTL_SERVICE=demo
+    env: +HOME=/home/parity
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+
+== http ==
+
+== stdout (selected lines) ==
++ restic snapshots --json --host parity-host
+<capture 1: ^Selected services> [demo]
++ restic stats --json --mode restore-size --host parity-host --tag service:demo latest
++ restic restore latest --host parity-host --tag service:demo --target /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+<capture 2: ^Keeping local manifest> [demo]
+<capture 0: ^Restored snapshot> [demo]
+<capture 3: ^RESTORE PLAN> []
+<capture 4: ^  (path|volume) > (path) [demo]
++ [restore.before 'pre' as 0:0] /usr/local/bin/parity-action restore-before
++ rsync -aHAX --numeric-ids --delete --one-file-system /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree/ /proc/self/fd/<FD>/
++ [restore.after 'post' as 1500:1500] /usr/local/bin/parity-action restore-after
+<capture 5: ^Applied restore> [demo]
+<capture 7: ^RESTORE SUMMARY> []
+  - [demo]
+
+== stderr (selected lines) ==
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0750 1500:1500 /srv/parity/data/demo
+f 0640 1500:1500 /srv/parity/data/demo/a.txt
+    | snapshot alpha
+d 0755 0:0 /srv/parity/data/demo/sub
+f 0644 0:0 /srv/parity/data/demo/sub/b.txt
+    | snapshot bravo
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+deleted: /srv/parity/data/demo/only-local.txt
+/tmp entries: (none)

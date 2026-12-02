@@ -1,0 +1,59 @@
+scenario: validate-docker-endpoint-tcp
+description: a non-unix Docker endpoint is refused
+command: backupctl validate
+exit: 1
+
+== calls ==
+[1] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[2] docker compose version
+    cwd: /
+    id: 0:0
+[3] docker image inspect homelab/volume-rsync:parity
+    cwd: /
+    id: 0:0
+[4] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+    cwd: /srv/parity/services/web
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+
+== http ==
+
+== stdout (selected lines) ==
+<capture 1: ^== Validating > [web]
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker compose version
++ docker image inspect homelab/volume-rsync:parity
++ docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+<capture 0: ^OK: > [web]
+
+== stderr (selected lines) ==
+<summary header>
+  - []
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/web (unchanged)
+f 0600 0:0 /srv/parity/services/web/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/web/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

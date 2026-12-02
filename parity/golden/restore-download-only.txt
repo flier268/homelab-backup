@@ -1,0 +1,134 @@
+scenario: restore-download-only
+description: restore SERVICE --yes downloads into restore_root and keeps the local manifest (non-TTY default)
+command: backupctl restore demo --yes
+exit: 0
+
+== calls ==
+[1] restic snapshots --json --host parity-host
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] restic stats --json --mode restore-size --host parity-host --tag service:demo latest
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[3] restic restore latest --host parity-host --tag service:demo --target /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+
+== http ==
+
+== stdout (selected lines) ==
++ restic snapshots --json --host parity-host
+<capture 1: ^Selected services> [demo]
++ restic stats --json --mode restore-size --host parity-host --tag service:demo latest
++ restic restore latest --host parity-host --tag service:demo --target /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+<capture 2: ^Keeping local manifest> [demo]
+<capture 0: ^Restored snapshot> [demo]
+<capture 7: ^RESTORE SUMMARY> []
+  - [demo]
+
+== stderr (selected lines) ==
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/only-local.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo
+d 0700 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>
+d 0700 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/_meta
+f 0600 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/_meta/backup.yaml
+    | version: 1
+    | service: demo
+    | schedule: {cron: "0 3 * * *"}
+    | retention: {keep_last: 3}
+    | consistency: {mode: files}
+    | actions:
+    |   restore:
+    |     before:
+    |       - {name: pre, command: [parity-action, restore-before], run_as: root}
+    |     after:
+    |       - {name: post, command: [parity-action, restore-after], run_as: parity}
+    | sources:
+    |   paths:
+    |     - {id: tree, path: /srv/parity/data/demo}
+f 0600 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/_meta/inventory.json
+    | {
+    |   "consistency": {
+    |     "guarantee": "best-effort",
+    |     "mode": "files",
+    |     "optional_action_failures": [],
+    |     "writers": []
+    |   },
+    |   "paths": [
+    |     {
+    |       "ancestors": [
+    |         {
+    |           "gid": 0,
+    |           "mode": 493,
+    |           "path": "srv",
+    |           "uid": 0
+    |         },
+    |         {
+    |           "gid": 0,
+    |           "mode": 493,
+    |           "path": "srv/parity",
+    |           "uid": 0
+    |         },
+    |         {
+    |           "gid": 1500,
+    |           "mode": 488,
+    |           "path": "srv/parity/data",
+    |           "uid": 0
+    |         }
+    |       ],
+    |       "capture_method": "best-effort",
+    |       "id": "tree",
+    |       "path": "/srv/parity/data/demo",
+    |       "present": true,
+    |       "type": "directory"
+    |     }
+    |   ],
+    |   "service": "demo",
+    |   "service_directory": "/srv/parity/services/demo",
+    |   "service_relative_directory": "demo",
+    |   "version": 1,
+    |   "volumes": []
+    | }
+d 0700 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths
+d 0750 1500:1500 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree
+f 0640 1500:1500 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree/a.txt
+    | snapshot alpha
+d 0755 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree/sub
+f 0644 0:0 /var/lib/homelab-backup/restores/demo/<RESTORE_ID>/paths/tree/sub/b.txt
+    | snapshot bravo
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

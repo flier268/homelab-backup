@@ -1,0 +1,56 @@
+scenario: backup-invalid-state
+description: a corrupt state file fails the backup before staging
+command: backupctl backup demo
+exit: 1
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
+
+== stderr (selected lines) ==
+ERROR: [demo]
+<summary header>
+  - [demo]
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0750 1500:1500 /srv/parity/data/demo (unchanged)
+f 0640 1500:1500 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/hard (unchanged)
+l 0777 0:0 /srv/parity/data/demo/link (unchanged)
+p 0600 0:0 /srv/parity/data/demo/pipe (unchanged)
+d 0700 0:0 /srv/parity/data/demo/sub (unchanged)
+f 0600 0:0 /srv/parity/data/demo/sub/b.log (unchanged)
+f 0644 0:0 /srv/parity/data/demo/sub/c.txt (unchanged)
+l 0777 0:0 /srv/parity/data/single-link (unchanged)
+f 0600 0:0 /srv/parity/data/single.conf (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/demo.json (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

@@ -1,0 +1,47 @@
+scenario: cleanup-restores-all
+description: cleanup-restores --all --yes removes every downloaded restore
+command: backupctl cleanup-restores --all --yes
+exit: 0
+
+== calls ==
+
+== http ==
+
+== stdout (selected lines) ==
+<capture 6: ^Removed > [demo]
+<capture 6: ^Removed > [demo]
+<capture 6: ^Removed > []
+<capture 6: ^Removed > []
+
+== stderr (selected lines) ==
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+f 0644 0:0 /srv/parity/data/demo/only-local.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/other (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+deleted: /var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+deleted: /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/x
+deleted: /var/lib/homelab-backup/restores/demo/20260102-000000-000000002
+deleted: /var/lib/homelab-backup/restores/other/20260103-000000-000000003
+/tmp entries: (none)

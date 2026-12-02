@@ -1,0 +1,89 @@
+scenario: validate-manifest-schema-errors
+description: one manifest per schema error class, all reported in one run
+command: backupctl validate
+exit: 1
+
+== calls ==
+
+== http ==
+
+== stdout (selected lines) ==
+<capture 1: ^== Validating > [a-version]
+<capture 1: ^== Validating > [b-service bad name]
+<capture 1: ^== Validating > [c-cron]
+<capture 1: ^== Validating > [d-cron-never]
+<capture 1: ^== Validating > [e-retention]
+<capture 1: ^== Validating > [f-mode]
+<capture 1: ^== Validating > [g-retry]
+<capture 1: ^== Validating > [h-sources]
+<capture 1: ^== Validating > [i-actions]
+<capture 1: ^== Validating > [j-volumes-files]
+
+== stderr (selected lines) ==
+ERROR: [k-enabled]
+ERROR: [a-version]
+ERROR: [b-service bad name]
+ERROR: [c-cron]
+ERROR: [d-cron-never]
+ERROR: [e-retention]
+ERROR: [f-mode]
+ERROR: [g-retry]
+ERROR: [h-sources]
+ERROR: [dump i-actions]
+ERROR: [j-volumes-files]
+<summary header>
+  - [k-enabled]
+  - [a-version]
+  - [b-service bad name]
+  - [c-cron]
+  - [d-cron-never]
+  - [e-retention]
+  - [f-mode]
+  - [g-retry]
+  - [h-sources]
+  - [dump i-actions]
+  - [j-volumes-files]
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/data (unchanged)
+d 0755 0:0 /srv/parity/data/demo (unchanged)
+f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/a-version (unchanged)
+f 0600 0:0 /srv/parity/services/a-version/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/b-service (unchanged)
+f 0600 0:0 /srv/parity/services/b-service/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/c-cron (unchanged)
+f 0600 0:0 /srv/parity/services/c-cron/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/d-cron-never (unchanged)
+f 0600 0:0 /srv/parity/services/d-cron-never/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/e-retention (unchanged)
+f 0600 0:0 /srv/parity/services/e-retention/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/f-mode (unchanged)
+f 0600 0:0 /srv/parity/services/f-mode/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/g-retry (unchanged)
+f 0600 0:0 /srv/parity/services/g-retry/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/h-sources (unchanged)
+f 0600 0:0 /srv/parity/services/h-sources/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/i-actions (unchanged)
+f 0600 0:0 /srv/parity/services/i-actions/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/j-volumes-files (unchanged)
+f 0600 0:0 /srv/parity/services/j-volumes-files/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/k-enabled (unchanged)
+f 0600 0:0 /srv/parity/services/k-enabled/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

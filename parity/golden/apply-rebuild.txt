@@ -1,0 +1,99 @@
+scenario: apply-rebuild
+description: apply on a host where the data target and its parent are missing recreates ancestors from inventory metadata
+command: backupctl apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001 --yes
+exit: 0
+
+== calls ==
+[1] parity-action restore-before
+    cwd: /srv/parity/services/demo
+    id: 0:0 groups=0
+    env: +BACKUPCTL_ACTION_PHASE=before
+    env: +BACKUPCTL_OPERATION=restore
+    env: +BACKUPCTL_RESTORE_MODE=rebuild
+    env: +BACKUPCTL_RESTORE_ROOT=/var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+    env: +BACKUPCTL_SERVICE=demo
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+    tree /srv/parity = /srv/parity:
+        d 0755 0:0 .
+        d 0755 0:0 services
+        d 0755 0:0 services/demo
+        f 0600 0:0 services/demo/backup.yaml
+            | version: 1
+            | service: demo
+            | schedule: {cron: "0 3 * * *"}
+            | retention: {keep_last: 3}
+            | consistency: {mode: files}
+            | actions:
+            |   restore:
+            |     before:
+            |       - {name: pre, command: [parity-action, restore-before], run_as: root}
+            |     after:
+            |       - {name: post, command: [parity-action, restore-after], run_as: parity}
+            | sources:
+            |   paths:
+            |     - {id: tree, path: /srv/parity/data/demo}
+[2] rsync -aHAX --numeric-ids --delete /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree/ /proc/self/fd/<FD>/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/.backupctl-restore-<HEX16>
+[3] parity-action restore-after
+    cwd: /srv/parity/services/demo
+    id: 1500:1500 groups=
+    env: +BACKUPCTL_ACTION_PHASE=after
+    env: +BACKUPCTL_OPERATION=restore
+    env: +BACKUPCTL_RESTORE_MODE=rebuild
+    env: +BACKUPCTL_RESTORE_ROOT=/var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+    env: +BACKUPCTL_SERVICE=demo
+    env: +HOME=/home/parity
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+
+== http ==
+
+== stdout (selected lines) ==
+<capture 3: ^RESTORE PLAN> []
+<capture 4: ^  (path|volume) > (path) [demo]
++ [restore.before 'pre' as 0:0] /usr/local/bin/parity-action restore-before
++ rsync -aHAX --numeric-ids --delete /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree/ /proc/self/fd/<FD>/
++ [restore.after 'post' as 1500:1500] /usr/local/bin/parity-action restore-after
+
+== stderr (selected lines) ==
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0750 0:1500 /srv/parity/data
+d 0750 1500:1500 /srv/parity/data/demo
+f 0640 1500:1500 /srv/parity/data/demo/a.txt
+    | snapshot alpha
+d 0755 0:0 /srv/parity/data/demo/sub
+f 0644 0:0 /srv/parity/data/demo/sub/b.txt
+    | snapshot bravo
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001 (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/_meta (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/_meta/backup.yaml (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/_meta/inventory.json (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths (unchanged)
+d 0750 1500:1500 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree (unchanged)
+f 0640 1500:1500 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree/a.txt (unchanged)
+d 0755 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree/sub (unchanged)
+f 0644 0:0 /var/lib/homelab-backup/restores/demo/20260101-000000-000000001/paths/tree/sub/b.txt (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

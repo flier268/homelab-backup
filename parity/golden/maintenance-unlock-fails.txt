@@ -1,0 +1,66 @@
+scenario: maintenance-unlock-fails
+description: a failing stale-lock cleanup only warns
+command: backupctl maintenance --dry-run
+exit: 0
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] restic forget --host parity-host --tag service:alpha --group-by host,tags --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 0 --keep-yearly 1 --dry-run
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[3] restic forget --host parity-host --tag service:beta --group-by host,tags --keep-hourly 24 --dry-run
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
+<capture 0: ^== Retention: > [alpha]
++ restic forget --host parity-host --tag service:alpha --group-by host,tags --keep-last 2 --keep-daily 7 --keep-weekly 4 --keep-monthly 0 --keep-yearly 1 --dry-run
+<capture 0: ^== Retention: > [beta]
++ restic forget --host parity-host --tag service:beta --group-by host,tags --keep-hourly 24 --dry-run
+
+== stderr (selected lines) ==
+WARNING: []
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/alpha (unchanged)
+f 0600 0:0 /srv/parity/services/alpha/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/beta (unchanged)
+f 0600 0:0 /srv/parity/services/beta/backup.yaml (unchanged)
+d 0755 0:0 /srv/parity/services/gamma (unchanged)
+f 0600 0:0 /srv/parity/services/gamma/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/alpha.json (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/beta.json (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

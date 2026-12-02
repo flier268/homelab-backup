@@ -1,0 +1,293 @@
+scenario: backup-snapshot-mode-btrfs
+description: snapshot mode snapshots a Btrfs subvolume source, copies from the snapshot, journals and deletes it; a plain directory is copied directly
+command: backupctl backup demo
+exit: 0
+
+== calls ==
+[1] restic unlock
+    cwd: /
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+[2] docker context inspect --format {{json .Endpoints.docker.Host}}
+    cwd: /
+    id: 0:0
+[3] docker info --format {{json .SecurityOptions}}
+    cwd: /
+    id: 0:0
+[4] docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
+    cwd: /srv/parity/services/demo
+    id: 0:0
+    env: +LC_ALL=C.UTF-8
+    env: -PARITY_MARKER
+[5] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/data
+[6] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/plain
+[7] btrfs subvolume show /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/data
+[8] findmnt --noheadings --output UUID --target /srv/parity-btrfs/data
+    cwd: /
+    id: 0:0
+[9] findmnt --noheadings --output UUID --target /srv/parity-btrfs
+    cwd: /
+    id: 0:0
+[10] findmnt --noheadings --output UUID --target /srv/parity-btrfs
+    cwd: /
+    id: 0:0
+[11] findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots
+    cwd: /
+    id: 0:0
+[12] docker ps -q
+    cwd: /
+    id: 0:0
+[13] btrfs subvolume snapshot -r /proc/self/fd/<FD> /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/data
+[14] btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+[15] btrfs subvolume show /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/plain
+[16] docker ps -q
+    cwd: /
+    id: 0:0
+[17] docker ps -q
+    cwd: /
+    id: 0:0
+[18] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+[19] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/plain
+[20] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+[21] rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/demo/paths/data/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+[22] btrfs subvolume list -o /proc/self/fd/<FD>
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/plain
+[23] rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/demo/paths/plain/
+    cwd: /
+    id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity-btrfs/plain
+[24] findmnt --noheadings --output UUID --target /srv/parity-btrfs
+    cwd: /
+    id: 0:0
+[25] findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots
+    cwd: /
+    id: 0:0
+[26] findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+[27] btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+[28] findmnt --noheadings --output UUID --target /srv/parity-btrfs
+    cwd: /
+    id: 0:0
+[29] findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots
+    cwd: /
+    id: 0:0
+[30] findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+[31] btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+[32] btrfs subvolume delete /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
+    cwd: /
+    id: 0:0
+[33] btrfs subvolume sync /srv/parity-btrfs/.homelab-backup-snapshots
+    cwd: /
+    id: 0:0
+[34] restic backup . --host parity-host --tag service:demo
+    cwd: /var/lib/homelab-backup/staging/demo
+    id: 0:0
+    env: +RCLONE_CONFIG=/etc/homelab-backup/rclone/rclone.conf
+    env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
+    env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
+    env: +RESTIC_REPOSITORY=rclone:remote:parity
+    tree cwd = /var/lib/homelab-backup/staging/demo:
+        d 0700 0:0 .
+        d 0700 0:0 _meta
+        f 0600 0:0 _meta/backup.yaml
+            | version: 1
+            | service: demo
+            | schedule: {cron: "0 3 * * *"}
+            | retention: {keep_last: 3}
+            | consistency: {mode: snapshot}
+            | sources:
+            |   paths:
+            |     - {id: data, path: /srv/parity-btrfs/data}
+            |     - {id: plain, path: /srv/parity-btrfs/plain}
+        f 0600 0:0 _meta/inventory.json
+            | {
+            |   "compose": {
+            |     "compose_files": [
+            |       "compose.yaml"
+            |     ],
+            |     "project_name": "demo",
+            |     "services": [
+            |       "app"
+            |     ],
+            |     "volumes": []
+            |   },
+            |   "consistency": {
+            |     "guarantee": "quiesced-copy",
+            |     "mode": "snapshot",
+            |     "optional_action_failures": [],
+            |     "writers": []
+            |   },
+            |   "paths": [
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity-btrfs",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "btrfs-snapshot",
+            |       "id": "data",
+            |       "path": "/srv/parity-btrfs/data",
+            |       "present": true,
+            |       "type": "directory"
+            |     },
+            |     {
+            |       "ancestors": [
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv",
+            |           "uid": 0
+            |         },
+            |         {
+            |           "gid": 0,
+            |           "mode": 493,
+            |           "path": "srv/parity-btrfs",
+            |           "uid": 0
+            |         }
+            |       ],
+            |       "capture_method": "quiesced-copy",
+            |       "id": "plain",
+            |       "path": "/srv/parity-btrfs/plain",
+            |       "present": true,
+            |       "type": "directory"
+            |     }
+            |   ],
+            |   "service": "demo",
+            |   "service_directory": "/srv/parity/services/demo",
+            |   "service_relative_directory": "demo",
+            |   "version": 1,
+            |   "volumes": []
+            | }
+        d 0700 0:0 paths
+        d 0755 0:0 paths/data
+        f 0644 0:0 paths/data/a.txt
+            | on btrfs
+        d 0755 0:0 paths/data/sub
+        f 0644 0:0 paths/data/sub/b.txt
+            | bravo
+        d 0755 0:0 paths/plain
+        f 0644 0:0 paths/plain/c.txt
+            | plain dir
+
+== http ==
+
+== stdout (selected lines) ==
++ restic unlock
++ docker context inspect --format '{{json .Endpoints.docker.Host}}'
++ docker info --format '{{json .SecurityOptions}}'
++ docker compose --project-directory /srv/parity/services/demo --env-file /dev/null -f /srv/parity/services/demo/compose.yaml config --format json
++ btrfs subvolume show /proc/self/fd/<FD>
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs/data
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots
++ docker ps -q
++ btrfs subvolume snapshot -r /proc/self/fd/<FD> /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ btrfs subvolume show /proc/self/fd/<FD>
++ docker ps -q
++ docker ps -q
++ rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/demo/paths/data/
++ rsync -aHAX --numeric-ids --delete --one-file-system /proc/self/fd/<FD>/ /var/lib/homelab-backup/staging/demo/paths/plain/
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots
++ findmnt --noheadings --output UUID --target /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ btrfs subvolume show /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ btrfs subvolume delete /srv/parity-btrfs/.homelab-backup-snapshots/demo-<HEX32>-data
++ btrfs subvolume sync /srv/parity-btrfs/.homelab-backup-snapshots
++ restic backup . --host parity-host --tag service:demo
+
+== stderr (selected lines) ==
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/demo (unchanged)
+f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
+f 0644 0:0 /srv/parity/services/demo/compose.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+f 0600 0:0 /var/lib/homelab-backup/state/demo.json
+    | {
+    |   "first_seen_at": "<TS:sec.6+08:00>",
+    |   "last_attempt_at": "<TS:sec.6+08:00>",
+    |   "last_duration_seconds": "<FLOAT>",
+    |   "last_error": null,
+    |   "last_finished_at": "<TS:sec.6+08:00>",
+    |   "last_result": "success",
+    |   "last_success_at": "<TS:sec.6+08:00>",
+    |   "service": "demo"
+    | }
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+d 0755 0:0 /srv/parity-btrfs/data (unchanged)
+f 0644 0:0 /srv/parity-btrfs/data/a.txt (unchanged)
+d 0755 0:0 /srv/parity-btrfs/data/sub (unchanged)
+f 0644 0:0 /srv/parity-btrfs/data/sub/b.txt (unchanged)
+d 0755 0:0 /srv/parity-btrfs/plain (unchanged)
+f 0644 0:0 /srv/parity-btrfs/plain/c.txt (unchanged)
+/tmp entries: (none)

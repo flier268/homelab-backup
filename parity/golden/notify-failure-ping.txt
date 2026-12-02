@@ -1,0 +1,40 @@
+scenario: notify-failure-ping
+description: notify-failure logs an ALERT, reads 30 journal lines and posts them to /fail with the MONITOR_* summary
+command: backupctl notify-failure homelab-backup.service
+exit: 0
+
+== calls ==
+[1] journalctl --unit homelab-backup.service --lines 30 --no-pager --output cat
+    cwd: /
+    id: 0:0
+
+== http ==
+POST https://hc-ping.com/0b1c2d3e-aaaa-bbbb-cccc-000000000001/fail content-type=text/plain; charset=utf-8
+    body: <TEXT> [alpha homelab-backup.service parity-host]
+
+== stdout (selected lines) ==
++ journalctl --unit homelab-backup.service --lines 30 --no-pager --output cat
+
+== stderr (selected lines) ==
+ALERT: [homelab-backup.service]
+
+== files ==
+d 0700 0:0 /etc/homelab-backup (unchanged)
+f 0600 0:0 /etc/homelab-backup/config.yaml (unchanged)
+f 0600 0:0 /etc/homelab-backup/notify-url (unchanged)
+d 0700 0:0 /etc/homelab-backup/rclone (unchanged)
+f 0600 0:0 /etc/homelab-backup/rclone/rclone.conf (unchanged)
+f 0600 0:0 /etc/homelab-backup/restic-password (unchanged)
+d 0755 0:0 /srv/parity (unchanged)
+d 0755 0:0 /srv/parity/services (unchanged)
+d 0755 0:0 /srv/parity/services/alpha (unchanged)
+f 0600 0:0 /srv/parity/services/alpha/backup.yaml (unchanged)
+d 0700 0:0 /var/lib/homelab-backup (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/restores (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/staging (unchanged)
+d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
+d 0700 0:0 /var/cache/homelab-backup (unchanged)
+d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
+d 0700 0:0 /run/homelab-backup (unchanged)
+d 0755 0:0 /srv/parity-btrfs (unchanged)
+/tmp entries: (none)

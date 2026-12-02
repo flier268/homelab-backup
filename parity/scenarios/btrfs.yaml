@@ -1,0 +1,70 @@
+# snapshot mode on a real Btrfs mount. run.sh mounts a fresh Docker volume
+# at /srv/parity-btrfs; when the Docker host's storage is not Btrfs these
+# scenarios are reported as skipped (verify prints them). mountinfo is
+# real; every btrfs and findmnt call is faked: `subvolume snapshot -r SRC
+# DST` copies the source through the passed /proc/self/fd/N into DST.
+defaults:
+  requires: btrfs
+  command: [backup, demo]
+  files:
+    /srv/parity-btrfs/data: {type: dir, mode: '0755'}
+    /srv/parity-btrfs/data/a.txt: "on btrfs\n"
+    /srv/parity-btrfs/data/sub: {type: dir}
+    /srv/parity-btrfs/data/sub/b.txt: "bravo\n"
+    /srv/parity-btrfs/plain: {type: dir}
+    /srv/parity-btrfs/plain/c.txt: "plain dir\n"
+  services:
+    - dir: demo
+      compose_model: {name: demo, services: {app: {}}}
+      manifest: |
+        version: 1
+        service: demo
+        schedule: {cron: "0 3 * * *"}
+        retention: {keep_last: 3}
+        consistency: {mode: snapshot}
+        sources:
+          paths:
+            - {id: data, path: /srv/parity-btrfs/data}
+            - {id: plain, path: /srv/parity-btrfs/plain}
+  fakes:
+    - {tool: findmnt, stdout: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE\n"}
+    - {tool: btrfs, prefix: [subvolume, list, -o], stdout: ""}
+    # first source (data) is a subvolume, the second (plain) is not
+    - tool: btrfs
+      regex: '^subvolume show /proc/self/fd/\d+$'
+      times: 1
+      stdout: "data\n\tName: \t\t\tdata\n\tUUID: \t\t\t11111111-2222-3333-4444-555555555555\n\tParent UUID: \t\t-\n\tSubvolume ID: \t\t257\n\tFlags: \t\t\t-\n"
+    - tool: btrfs
+      regex: '^subvolume show /proc/self/fd/\d+$'
+      exit: 1
+      stderr: "ERROR: Not a Btrfs subvolume: Invalid argument\n"
+    - tool: btrfs
+      prefix: [subvolume, snapshot, -r]
+      effects: [{kind: copy_path, from: 'arg:-2', at: 'arg:-1'}]
+      stdout: "Create a readonly snapshot\n"
+    - tool: btrfs
+      regex: '^subvolume show /srv/parity-btrfs/\.homelab-backup-snapshots/'
+      stdout: "snap\n\tUUID: \t\t\t99999999-2222-3333-4444-555555555555\n\tParent UUID: \t\t11111111-2222-3333-4444-555555555555\n\tSubvolume ID: \t\t300\n\tFlags: \t\t\treadonly\n"
+    - tool: btrfs
+      prefix: [subvolume, delete]
+      effects: [{kind: remove, at: 'arg:-1'}]
+    - {tool: btrfs, prefix: [subvolume, sync]}
+
+scenarios:
+- name: backup-snapshot-mode-btrfs
+  description: snapshot mode snapshots a Btrfs subvolume source, copies from the snapshot, journals and deletes it; a plain directory is copied directly
+  expect_exit: 0
+
+- name: backup-snapshot-mode-btrfs-writable-snapshot
+  description: a snapshot reported writable aborts the backup and the journal cleanup refuses to delete it
+  expect_exit: 1
+  fakes:
+    - tool: btrfs
+      regex: '^subvolume show /srv/parity-btrfs/\.homelab-backup-snapshots/'
+      stdout: "snap\n\tUUID: \t\t\t99999999-2222-3333-4444-555555555555\n\tParent UUID: \t\t11111111-2222-3333-4444-555555555555\n\tSubvolume ID: \t\t300\n\tFlags: \t\t\t-\n"
+
+- name: backup-snapshot-mode-btrfs-nested-subvolume
+  description: a nested subvolume below a source is refused
+  expect_exit: 1
+  fakes:
+    - {tool: btrfs, prefix: [subvolume, list, -o], stdout: "ID 258 gen 10 top level 257 path data/nested\n"}
