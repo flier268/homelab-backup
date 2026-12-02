@@ -18,5 +18,8 @@
 // Python arguments that default to None and mean "work it out" are
 // explicit here: callers pass the resolved volumes and the Compose model.
 //
-// Allowed internal imports: errs, manifest, runner, security, stdio, types.
+// inventory is imported by the tests only, to check that the entries load
+// as inventory models.
+//
+// Allowed internal imports: errs, inventory, manifest, runner, security, stdio, types.
 package storage

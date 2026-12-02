@@ -382,8 +382,7 @@ func TestVolumeRestoreRejectsStagedSymlink(t *testing.T) {
 	}
 }
 
-// Argv checked against parity/golden/apply-rebuild.txt and
-// restore-apply-docker-existing.txt.
+// Argv checked against parity/golden/restore-apply-docker-existing.txt.
 func TestVolumeRestorePreservesExcludedTargets(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "restore")
 	must(t, os.MkdirAll(filepath.Join(root, "volumes", "db"), 0o700))
