@@ -18,7 +18,7 @@ func resetInterrupt(t *testing.T) {
 }
 
 // A SIGINT since the last blocking point stops the next command before it
-// starts (Python raises KeyboardInterrupt before subprocess.run); the one
+// starts; the one
 // after that runs normally, which is how cleanup commands still run.
 func TestRunPendingInterruptStartsNothingAndIsDeliveredOnce(t *testing.T) {
 	resetInterrupt(t)
@@ -46,8 +46,7 @@ func processGone(pid int) bool {
 	return err != nil || strings.Contains(string(stat), ") Z ")
 }
 
-// subprocess.run on KeyboardInterrupt: wait _sigint_wait_secs for the child,
-// then SIGKILL it. Here only backupctl was signalled (kill -INT <pid>), so
+// On a SIGINT Run waits sigintWait for the child, then SIGKILLs it. Here only backupctl was signalled (kill -INT <pid>), so
 // the child has to be killed.
 func TestRunInterruptDuringChildKillsItAndReturnsKeyboardInterrupt(t *testing.T) {
 	resetInterrupt(t)
@@ -115,7 +114,7 @@ func TestRunFailureWithoutInterruptIsCommandError(t *testing.T) {
 	}
 }
 
-// run_cleanup catches only Exception: a second Ctrl-C during a cleanup
+// RunCleanup catches only Exception: a second Ctrl-C during a cleanup
 // command replaces the error in flight.
 func TestRunCleanupLetsASecondInterruptThrough(t *testing.T) {
 	resetInterrupt(t)
@@ -142,8 +141,7 @@ func TestRunCleanupLetsASecondInterruptThrough(t *testing.T) {
 }
 
 // A SIGINT during Go-only work in the protected block is the error in
-// flight; the cleanup command still runs (Python raised it before the
-// finally).
+// flight; the cleanup command still runs.
 func TestRunCleanupRunsAfterAnUndeliveredInterrupt(t *testing.T) {
 	resetInterrupt(t)
 	capture(t)

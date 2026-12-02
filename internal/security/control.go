@@ -19,7 +19,7 @@ func reviewDirectory(message, path string) error {
 			"do not automatically modify directory permissions: "+path)
 }
 
-// ValidateControlDirectory ports security.validate_control_directory: every
+// ValidateControlDirectory checks that every
 // existing component from "/" must be a real directory (lstat, no symlink
 // followed), owned by root and not group/world writable. With allowMissing
 // the check stops at the first missing component. It returns the lexically
@@ -63,7 +63,7 @@ func ValidateControlDirectory(path string, allowMissing bool) (string, error) {
 	return p.String(), nil
 }
 
-// openControlFile ports security._open_control_file: open a regular file
+// openControlFile opens a regular file
 // without following its leaf symlink and check it with fstat on the
 // returned descriptor.
 func openControlFile(path string, requireProtected, private bool) (int, error) {
@@ -122,20 +122,19 @@ func checkControlFile(fd int, path string, requireProtected, private bool) error
 	return nil
 }
 
-// ControlFileOptions are read_control_text's keyword arguments; the zero
-// value is Python's default.
+// ControlFileOptions tune ReadControlText; the zero value requires a
+// protected file and does not require private mode.
 type ControlFileOptions struct {
-	// AllowUnprotected is require_protected=False: skip the parent
+	// AllowUnprotected skips the parent
 	// directory and the file owner/mode checks. The file must still be a
 	// regular file reached without following its leaf symlink.
 	AllowUnprotected bool
-	// Private is private=True: also refuse any group/other permission bit.
+	// Private also refuses any group/other permission bit.
 	Private bool
 }
 
-// ReadControlText ports security.read_control_text. The content must be
-// UTF-8 (a ValueError otherwise); "\r\n" and "\r" become "\n", as in
-// Python's text mode.
+// ReadControlText returns the content of a control file. The content must
+// be UTF-8 (a ValueError otherwise); "\r\n" and "\r" become "\n".
 func ReadControlText(path string, opts ControlFileOptions) (string, error) {
 	fd, err := openControlFile(path, !opts.AllowUnprotected, opts.Private)
 	if err != nil {
@@ -165,8 +164,8 @@ func readAll(fd int) ([]byte, error) {
 	}
 }
 
-// ValidateControlFile ports security.validate_control_file (callers only
-// use require_protected=True) and returns the lexically absolute path.
+// ValidateControlFile checks a protected control file (parent directory,
+// owner and mode) and returns the lexically absolute path.
 func ValidateControlFile(path string) (string, error) {
 	fd, err := openControlFile(path, true, false)
 	if err != nil {
@@ -176,7 +175,7 @@ func ValidateControlFile(path string) (string, error) {
 	return LexicalAbsolute(path)
 }
 
-// ValidateControlRoot ports security.validate_control_root: path (or with
+// ValidateControlRoot checks that path (or with
 // allowMissing and path absent, its parent) must be a valid control
 // directory, and no other mount may sit below path.
 func ValidateControlRoot(path string, allowMissing bool) (string, error) {
@@ -209,8 +208,8 @@ func validateControlRoot(path string, allowMissing bool, records []MountRecord) 
 	return p.String(), nil
 }
 
-// exists is "path.exists() or path.is_symlink()": errors that mean "no such
-// path" give false, other errors are raised, as in pathlib.
+// exists reports whether path exists, counting a dangling symlink: errors
+// that mean "no such path" give false, other errors are returned.
 func exists(path string) (bool, error) {
 	var st unix.Stat_t
 	for _, call := range []func() error{
@@ -228,7 +227,7 @@ func exists(path string) (bool, error) {
 	return false, nil
 }
 
-// ClearControlLeaf ports security.clear_control_leaf: remove path (a whole
+// ClearControlLeaf removes path (a whole
 // tree if it is a directory, never crossing a device boundary) relative to
 // its opened parent. A missing entry is not an error.
 func ClearControlLeaf(path string) error {
@@ -244,7 +243,7 @@ func ClearControlLeaf(path string) error {
 	return RemoveDataEntry(parentFD, p.name())
 }
 
-// EnsurePrivateDirectory ports security.ensure_private_directory: create
+// EnsurePrivateDirectory creates
 // (or with replace, recreate) a root-owned 0700 directory inside a validated
 // control root.
 func EnsurePrivateDirectory(path string, replace bool) (string, error) {
@@ -297,15 +296,15 @@ func EnsurePrivateDirectory(path string, replace bool) (string, error) {
 	return ValidateControlRoot(target, false)
 }
 
-// EnsureControlDirectory ports security.ensure_control_directory (mode
-// 0o700): create the missing tail of a control directory chain one
-// component at a time relative to the opened parent, refuse a created
-// directory that is not root-owned and protected, then validate the chain.
+// EnsureControlDirectory creates (mode 0o700) the missing tail of a control
+// directory chain one component at a time relative to the opened parent,
+// refuses a created directory that is not root-owned and protected, then
+// validates the chain.
 func EnsureControlDirectory(path string) (string, error) {
 	return ensureControlDirectory(path, 0o700)
 }
 
-// EnsureControlParent ports security.ensure_control_parent (mode 0o755).
+// EnsureControlParent is EnsureControlDirectory with mode 0o755.
 func EnsureControlParent(path string) (string, error) {
 	return ensureControlDirectory(path, 0o755)
 }

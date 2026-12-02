@@ -13,23 +13,21 @@ import (
 // these format, version and root values.
 const Header = `{"format": "homelab-backup-inventory", "version": 1, "root": "."}`
 
-// OutputName is the file the old Python command wrote in the listed
+// OutputName is the file the old python3 command wrote in the listed
 // directory. A top-level entry with this name is never listed, so a saved
 // listing does not describe itself.
 const OutputName = "homelab-backup-inventory.jsonl"
 
-// Write lists the tree under root (the Python script's "."), one JSON
-// object per line after Header, and writes it to w only when the whole walk
-// succeeded, as the Python script published its file only at the end.
+// Write lists the tree under root, one JSON object per line after Header,
+// and writes it to w only when the whole walk succeeded, so a failed walk
+// leaves no partial listing.
 //
-// Order matches os.walk(topdown=True, followlinks=False): the sorted names
-// of a directory (by code point, which for valid UTF-8 is byte order), then
+// Order: the sorted names of a directory (by code point, which for valid UTF-8 is byte order), then
 // each real subdirectory in that order, depth first. Symlinks are listed but
 // not entered, entries that are neither regular files, directories nor
 // symlinks (FIFOs, sockets, devices) are left out, and a directory that
-// cannot be read is listed but contributes no children (os.walk ignores
-// scandir errors). A name that is not valid UTF-8 aborts with an error, as
-// the Python script died with UnicodeEncodeError when writing it.
+// cannot be read is listed but contributes no children. A name that is not
+// valid UTF-8 aborts with an error.
 func Write(w io.Writer, root string) error {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -101,9 +99,10 @@ func join(rel, name string) string {
 	return rel + "/" + name
 }
 
-// appendString writes s as Python's json.dumps(s, ensure_ascii=False) does:
-// only the quote, the backslash and C0 control characters are escaped, and
-// everything else (including DEL and U+2028) is written as is.
+// appendString writes s as a JSON string the way the old python3 command
+// did (non-ASCII text unescaped): only the quote, the backslash and C0
+// control characters are escaped, and everything else (including DEL and
+// U+2028) is written as is.
 func appendString(buf *bytes.Buffer, s string) {
 	const hex = "0123456789abcdef"
 	buf.WriteByte('"')

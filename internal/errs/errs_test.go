@@ -75,7 +75,7 @@ func TestKindOfFallbacks(t *testing.T) {
 }
 
 func TestErrnoClasses(t *testing.T) {
-	// Python's errno -> OSError subclass table (PEP 3151).
+	// Each errno maps to the matching OSError subkind.
 	cases := map[syscall.Errno]string{
 		syscall.ENOENT: "FileNotFoundError", syscall.EEXIST: "FileExistsError",
 		syscall.EACCES: "PermissionError", syscall.EPERM: "PermissionError",
@@ -103,12 +103,12 @@ func TestOSErrorMessages(t *testing.T) {
 		kind *Kind
 		msg  string
 	}{
-		{OSErrorFor(syscall.ENOENT, "restic"), FileNotFoundError, "[Errno 2] No such file or directory: 'restic'"},
-		{OSErrorFor(syscall.EACCES, "./x"), PermissionError, "[Errno 13] Permission denied: './x'"},
-		{OSErrorFor(syscall.EXDEV, "a", "b"), OSError, "[Errno 18] Invalid cross-device link: 'a' -> 'b'"},
-		{OSErrorFor(syscall.ENOTDIR), NotADirectoryError, "[Errno 20] Not a directory"},
-		{FromOS(&fs.PathError{Op: "open", Path: "/srv/a", Err: syscall.EEXIST}), FileExistsError, "[Errno 17] File exists: '/srv/a'"},
-		{FromOS(&os.LinkError{Op: "rename", Old: "x", New: "y", Err: syscall.ENOTEMPTY}), OSError, "[Errno 39] Directory not empty: 'x' -> 'y'"},
+		{OSErrorFor(syscall.ENOENT, "restic"), FileNotFoundError, "restic: no such file or directory"},
+		{OSErrorFor(syscall.EACCES, "./x"), PermissionError, "./x: permission denied"},
+		{OSErrorFor(syscall.EXDEV, "a", "b"), OSError, "a -> b: invalid cross-device link"},
+		{OSErrorFor(syscall.ENOTDIR), NotADirectoryError, "not a directory"},
+		{FromOS(&fs.PathError{Op: "open", Path: "/srv/a", Err: syscall.EEXIST}), FileExistsError, "open /srv/a: file exists"},
+		{FromOS(&os.LinkError{Op: "rename", Old: "x", New: "y", Err: syscall.ENOTEMPTY}), OSError, "rename x y: directory not empty"},
 	}
 	for _, c := range cases {
 		if KindOf(c.err) != c.kind || c.err.Error() != c.msg {
@@ -121,7 +121,7 @@ func TestOSErrorMessages(t *testing.T) {
 	}
 }
 
-func TestPyRepr(t *testing.T) {
+func TestQuote(t *testing.T) {
 	cases := map[string]string{
 		"abc":   `'abc'`,
 		"a'b":   `"a'b"`,
@@ -133,8 +133,8 @@ func TestPyRepr(t *testing.T) {
 		"":      `''`,
 	}
 	for in, want := range cases {
-		if got := PyRepr(in); got != want {
-			t.Errorf("PyRepr(%q) = %s, want %s", in, got, want)
+		if got := Quote(in); got != want {
+			t.Errorf("Quote(%q) = %s, want %s", in, got, want)
 		}
 	}
 }
@@ -181,20 +181,20 @@ func TestFormatRemediable(t *testing.T) {
 	if !Is(cmd, ValueError) || KindOf(cmd).Name() != "RemediableValidationError" {
 		t.Fatal("remediable error kind")
 	}
-	want := "RemediableValidationError: directory is group writable: /srv/a b\n    suggested fix: sudo chmod go-w -- '/srv/a b'"
-	if got := FormatRemediable(KindOf(cmd).Name(), cmd); got != want {
+	want := "directory is group writable: /srv/a b\n    suggested fix: sudo chmod go-w -- '/srv/a b'"
+	if got := cmd.Error() + Suggestion(cmd); got != want {
 		t.Fatalf("got %q", got)
 	}
 	action := NewRemediableAction("bad owner", "review this directory manually")
 	if got := FormatRemediable("config", action); got != "config: bad owner\n    suggested action: review this directory manually" {
 		t.Fatalf("got %q", got)
 	}
-	if got := FormatRemediable("ValueError", Value("plain")); got != "ValueError: plain" {
+	if got := FormatRemediable("context", Value("plain")); got != "context: plain" {
 		t.Fatalf("got %q", got)
 	}
 	// Only the raised error counts, not one in its cause chain.
 	wrapped := Errorf(RuntimeError, "outer: %w", cmd)
-	if got := FormatRemediable("RuntimeError", wrapped); got != "RuntimeError: outer: directory is group writable: /srv/a b" {
+	if got := FormatRemediable("context", wrapped); got != "context: outer: directory is group writable: /srv/a b" {
 		t.Fatalf("got %q", got)
 	}
 }

@@ -216,8 +216,8 @@ func TestDisabledScheduleIsNeverDue(t *testing.T) {
 	}
 }
 
-// Python's fromisoformat accepts more than RFC 3339; state files written by
-// either side must load.
+// State files written by earlier (Python) releases use ISO 8601 forms that
+// go beyond RFC 3339; they must still load.
 func TestParseISOForms(t *testing.T) {
 	want := utc(2026, 7, 13, 19, 0)
 	for _, s := range []string{

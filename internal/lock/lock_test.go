@@ -78,7 +78,8 @@ func TestGlobalLockIsReentrantForCommandLevelLocking(t *testing.T) {
 	}
 }
 
-// Ports tests/test_maintenance.py test_global_lock_creates_custom_private_parent.
+// A lock file in a missing custom directory creates that directory as a
+// private one.
 func TestGlobalLockCreatesCustomPrivateParent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "custom", "locks", "backupctl.lock")
 	l, err := Acquire(path, Options{})

@@ -100,8 +100,8 @@ func mapList(v any) []map[string]any {
 	return out
 }
 
-// fixtureInventory converts a fixture inventory (a dict, as Python also
-// accepts) into the model; a conversion failure is a rejection.
+// fixtureInventory converts a fixture inventory (a decoded JSON object) into
+// the model; a conversion failure is a rejection.
 func fixtureInventory(v any) (*Inventory, error) { return inventory.FromSnapshotData(v) }
 
 // rewrite replaces the fixture root in every string of v.

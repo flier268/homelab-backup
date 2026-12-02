@@ -7,9 +7,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/security"
 )
 
-// Test seams, one per Python mock.patch target. run is replaced by tests;
-// see package runner. Every command here goes through common.run in Python
-// (with the "+ cmd" line).
+// Test seams. run executes every command here (echoed with the "+ cmd"
+// line); tests replace it. See package runner.
 var (
 	run             runner.Func = runner.Run
 	containingMount             = security.ContainingMount
@@ -17,7 +16,7 @@ var (
 	getegid                     = os.Getegid
 )
 
-// allowedOwner is Python's allowed_owners/allowed_groups check: root, or
+// allowedOwner reports whether uid and gid are root, or
 // the effective user and group when not running as root (tests).
 func allowedOwner(uid, gid uint32) bool {
 	euid := geteuid()

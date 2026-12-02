@@ -8,13 +8,13 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// CronSimError is cronsim.CronSimError. Its message is surfaced to operators
-// ("Bad day-of-month").
+// CronSimError is the kind of a rejected cron expression. Its message is
+// surfaced to operators ("Bad day-of-month").
 var CronSimError = errs.NewKind("CronSimError", errs.Exception)
 
 const (
-	lastDay     = -1000 // CronSim.LAST
-	lastWeekday = -1001 // CronSim.LAST_WEEKDAY
+	lastDay     = -1000 // "L" in day-of-month, or the nth of "5L" in day-of-week
+	lastWeekday = -1001 // "LW" in day-of-month
 )
 
 type fieldKind int
@@ -48,7 +48,7 @@ type itemSet map[item]struct{}
 
 func (f fieldKind) err() error { return errs.New(CronSimError, "Bad "+fieldNames[f]) }
 
-// atoi is Field._int: digits only. Huge values saturate; they are out of
+// atoi converts digits only. Huge values saturate; they are out of
 // range everywhere except as a step, where any huge value behaves alike.
 func (f fieldKind) atoi(s string) (int, error) {
 	if s == "" {
@@ -76,7 +76,7 @@ func indexOf(list []string, s string) int {
 	return -1
 }
 
-// intValue is Field.int.
+// intValue converts a number or, for months and weekdays, a symbolic name.
 func (f fieldKind) intValue(s string) (int, error) {
 	if f == fMonth {
 		if i := indexOf(symbolicMons, s); i >= 0 {
@@ -115,7 +115,7 @@ func sortedInts(set itemSet) []int {
 	return out
 }
 
-// parse is Field.parse.
+// parse parses one whole field into its set of items.
 func (f fieldKind) parse(s string) (itemSet, error) {
 	if s == "*" {
 		return f.full(), nil
@@ -240,9 +240,10 @@ func isASCIIDigits(s string) bool {
 	return true
 }
 
-// cronSim is cronsim.CronSim.
+// cronSim iterates the times matching a cron expression, forward or in
+// reverse, from a starting time.
 type cronSim struct {
-	dt      pdt
+	dt      wallClock
 	dir     int64
 	seconds itemSet
 	minutes itemSet
@@ -264,12 +265,12 @@ func (c *cronSim) hasTuple(a, b int) bool {
 	return ok
 }
 
-func newCronSim(expr string, dt pdt, reverse bool) (*cronSim, error) {
+func newCronSim(expr string, dt wallClock, reverse bool) (*cronSim, error) {
 	c := &cronSim{dt: dt, dir: 1}
 	if reverse {
 		c.dir = -1
 	}
-	parts := pySplit(strings.ToUpper(expr))
+	parts := splitFields(strings.ToUpper(expr))
 	if len(parts) == 5 {
 		parts = append([]string{"0"}, parts...)
 	}
@@ -303,10 +304,10 @@ func newCronSim(expr string, dt pdt, reverse bool) (*cronSim, error) {
 		}
 	}
 	if c.dt.loc != nil && c.dt.loc != time.UTC {
-		if !strings.HasPrefix(parts[1], "*") && !strings.HasPrefix(parts[2], "*") && len(pySplit(expr)) == 5 {
+		if !strings.HasPrefix(parts[1], "*") && !strings.HasPrefix(parts[2], "*") && len(splitFields(expr)) == 5 {
 			// Debian-cron quirk: iterate on the naive wall clock.
 			c.fixup = c.dt.loc
-			c.dt = pdt{wall: c.dt.wall}
+			c.dt = wallClock{wall: c.dt.wall}
 		}
 	}
 	return c, nil
@@ -435,7 +436,7 @@ func lastDayOfMonth(y int, m time.Month) int {
 	return time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }
 
-// lastWeekdayOf is cronsim.last_weekday.
+// lastWeekdayOf is the last Monday-to-Friday day of the month.
 func lastWeekdayOf(y int, m time.Month) int {
 	last := lastDayOfMonth(y, m)
 	switch time.Date(y, m, last, 0, 0, 0, 0, time.UTC).Weekday() {
@@ -461,7 +462,7 @@ func (c *cronSim) matchDom(d time.Time) bool {
 }
 
 func (c *cronSim) matchDow(d time.Time) bool {
-	dow := (int(d.Weekday())+6)%7 + 1 // Python weekday() + 1: Monday=1 .. Sunday=7
+	dow := (int(d.Weekday())+6)%7 + 1 // Monday=1 .. Sunday=7
 	if has(c.weekday, dow) || has(c.weekday, dow%7) {
 		return true
 	}
@@ -498,7 +499,7 @@ func (c *cronSim) advanceDay() bool {
 			break
 		}
 	}
-	c.dt = pdt{wall: needle, loc: c.dt.loc}
+	c.dt = wallClock{wall: needle, loc: c.dt.loc}
 	return true
 }
 
@@ -514,7 +515,7 @@ func (c *cronSim) reverseDay() bool {
 			break
 		}
 	}
-	c.dt = pdt{wall: needle.Add(endOfDay), loc: c.dt.loc}
+	c.dt = wallClock{wall: needle.Add(endOfDay), loc: c.dt.loc}
 	return true
 }
 
@@ -526,7 +527,7 @@ func (c *cronSim) advanceMonth() {
 	for !has(c.months, int(needle.Month())) {
 		needle = time.Date(needle.Year(), needle.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 	}
-	c.dt = pdt{wall: needle, loc: c.dt.loc}
+	c.dt = wallClock{wall: needle, loc: c.dt.loc}
 }
 
 func (c *cronSim) reverseMonth() {
@@ -537,11 +538,11 @@ func (c *cronSim) reverseMonth() {
 	for !has(c.months, int(needle.Month())) {
 		needle = time.Date(needle.Year(), needle.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
 	}
-	c.dt = pdt{wall: needle.Add(endOfDay), loc: c.dt.loc}
+	c.dt = wallClock{wall: needle.Add(endOfDay), loc: c.dt.loc}
 }
 
 // advance rolls forward until all constraints hold; false means "give up"
-// (Python's StopIteration after 50 years).
+// (nothing matched within 50 years).
 func (c *cronSim) advance() bool {
 	startYear := c.dt.wall.Year()
 	for {
@@ -575,31 +576,33 @@ func (c *cronSim) reverse() bool {
 	}
 }
 
-// next is CronSim.__next__; ok is false on StopIteration.
-func (c *cronSim) next() (pdt, bool) {
+// next returns the next matching time; ok is false when advance gave up.
+func (c *cronSim) next() (wallClock, bool) {
 	c.tick(1)
 	if c.dir == 1 {
 		if !c.advance() {
-			return pdt{}, false
+			return wallClock{}, false
 		}
 	} else if !c.reverse() {
-		return pdt{}, false
+		return wallClock{}, false
 	}
 	if c.fixup != nil {
 		for isImaginary(c.dt.wall, c.fixup) {
 			c.dt.wall = c.dt.wall.Add(time.Minute)
 		}
-		return pdt{wall: c.dt.wall, loc: c.fixup}, true
+		return wallClock{wall: c.dt.wall, loc: c.fixup}, true
 	}
 	return c.dt, true
 }
 
-// pySplit is str.split() with no arguments (Python's whitespace set).
-func pySplit(s string) []string {
-	return strings.FieldsFunc(s, isPySpace)
+// splitFields splits s on runs of Unicode whitespace as isSpace defines it.
+func splitFields(s string) []string {
+	return strings.FieldsFunc(s, isSpace)
 }
 
-func isPySpace(r rune) bool {
+// isSpace reports whitespace for cron fields and durations: ASCII and
+// Unicode spaces plus the \x1c-\x1f separators.
+func isSpace(r rune) bool {
 	switch r {
 	case '\t', '\n', '\v', '\f', '\r', ' ', 0x1c, 0x1d, 0x1e, 0x1f, 0x85, 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000:
 		return true

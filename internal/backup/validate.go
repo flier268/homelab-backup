@@ -13,12 +13,13 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// caught reports whether "except (kinds...)" catches err.
+// caught reports whether err is one of kinds.
 func caught(err error, kinds ...*errs.Kind) bool {
 	return slices.ContainsFunc(kinds, func(k *errs.Kind) bool { return errs.Is(err, k) })
 }
 
-// validationKinds is the except tuple of the per-manifest checks.
+// validationKinds are the errors of the per-manifest checks that CmdValidate
+// reports as problems instead of ending the command.
 var validationKinds = []*errs.Kind{errs.OSError, errs.ValueError, errs.RuntimeError, errs.KeyError, errs.TypeError}
 
 func consistencyMode(m types.ServiceManifest) any {
@@ -55,7 +56,7 @@ func validateActions(m types.ServiceManifest) error {
 					return err
 				}
 				if executable == "" {
-					return errs.Runtime("action %s executable is missing: %s", errs.PyRepr(str(action["name"])), command[0])
+					return errs.Runtime("action %s executable is missing: %s", errs.Quote(str(action["name"])), command[0])
 				}
 			}
 		}
@@ -63,7 +64,8 @@ func validateActions(m types.ServiceManifest) error {
 	return nil
 }
 
-// validateSchema is the per-manifest try block of cmd_validate.
+// validateSchema runs the per-manifest checks of CmdValidate. schemaValid
+// tells whether the manifest itself was valid.
 func validateSchema(m types.ServiceManifest) (schemaValid bool, err error) {
 	if err := manifest.ValidateManifest(m); err != nil {
 		return false, err
@@ -87,11 +89,11 @@ type readyManifest struct {
 	label string
 }
 
-// CmdValidate ports cmd_validate: check every manifest (disabled ones
+// CmdValidate checks every manifest (disabled ones
 // included), the control roots and files, the required commands and the
 // Docker preflight, then each runtime source. Every problem is collected;
 // any problem prints the VALIDATION FAILED summary and returns
-// SystemExit(1).
+// exit status 1.
 func CmdValidate(c types.GlobalConfig) error {
 	var problems []string
 	report := func(context string, err error) {
@@ -175,7 +177,7 @@ func CmdValidate(c types.GlobalConfig) error {
 			problems = append(problems, errs.FormatRemediable("unsafe config file "+str(c[key]), err))
 		}
 	}
-	enabled := func(m types.ServiceManifest) bool { // m.get('enabled', True)
+	enabled := func(m types.ServiceManifest) bool { // enabled unless set to false
 		v, ok := m["enabled"]
 		return !ok || (v != nil && v != false)
 	}

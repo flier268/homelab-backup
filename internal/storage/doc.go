@@ -1,4 +1,5 @@
-// Package storage replaces homelab_backup/storage.py.
+// Package storage covers everything between the sources and the staging
+// tree.
 //
 // Docker environment and helper-image checks, volume inspection, creation
 // and identity, container-writer detection, the path-source policy, rsync
@@ -15,7 +16,7 @@
 // JSON names and omission rules of _meta/inventory.json (see package
 // inventory), so staging can pass them to inventory.FromSnapshotData.
 //
-// Python arguments that default to None and mean "work it out" are
+// Where a caller could leave a value for the package to work out, it is
 // explicit here: callers pass the resolved volumes and the Compose model.
 //
 // inventory is imported by the tests only, to check that the entries load

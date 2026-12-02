@@ -16,7 +16,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// readlinkFD is os.readlink(”, dir_fd=fd) on an O_PATH symlink fd.
+// readlinkFD reads the target of a symlink held as an O_PATH descriptor.
 func readlinkFD(fd int) (string, error) {
 	for size := 256; ; size *= 2 {
 		buf := make([]byte, size)
@@ -52,7 +52,7 @@ func listNames(fd int) ([]string, error) {
 	}
 }
 
-// estimateOpenSource ports _estimate_open_source: apparent or allocated
+// estimateOpenSource returns the apparent or allocated
 // size, whichever is larger, summed over the tree below fd without
 // following symlinks. Sockets, FIFOs and devices count their blocks only.
 func estimateOpenSource(fd int, st unix.Stat_t, displayPath string) (int64, error) {
@@ -116,11 +116,11 @@ var (
 	totalFileSize = regexp.MustCompile(`(?m)^Total file size:\s+([0-9][0-9,]*)\s+bytes$`)
 )
 
-// parseFilteredSizeStats ports _parse_filtered_size_stats: the created
+// parseFilteredSizeStats returns the created
 // item count and total file size from "rsync --stats".
 func parseFilteredSizeStats(output string, source map[string]any) (count, size int64, err error) {
 	files, total := createdFiles.FindStringSubmatch(output), totalFileSize.FindStringSubmatch(output)
-	invalid := errs.Runtime("invalid filtered size estimate for path source %s", errs.PyRepr(str(source["id"])))
+	invalid := errs.Runtime("invalid filtered size estimate for path source %s", errs.Quote(str(source["id"])))
 	if files == nil || total == nil {
 		return 0, 0, invalid
 	}
@@ -132,7 +132,7 @@ func parseFilteredSizeStats(output string, source map[string]any) (count, size i
 	return count, size, nil
 }
 
-// estimateFilteredDirectory ports _estimate_filtered_directory: rsync
+// estimateFilteredDirectory runs rsync
 // --dry-run --stats with the source's filters into an empty temporary
 // directory, under LC_ALL=C so the stats are parseable.
 func estimateFilteredDirectory(fd int, source map[string]any, allocationUnit int64) (int64, error) {
@@ -154,8 +154,8 @@ func estimateFilteredDirectory(fd int, source map[string]any, allocationUnit int
 	return size + count*allocationUnit, err
 }
 
-// EstimatePathSource ports estimate_path_source. physicalSource "" is
-// None: the logical source is estimated after the path policy check;
+// EstimatePathSource estimates one path source. physicalSource "" means
+// not given: the logical source is estimated after the path policy check;
 // otherwise the given path (a Btrfs snapshot) is estimated as is. A
 // missing optional source is 0.
 func EstimatePathSource(c types.GlobalConfig, m types.ServiceManifest, source map[string]any, physicalSource string, allocationUnit int64) (int64, error) {
@@ -202,7 +202,7 @@ func EstimatePathSource(c types.GlobalConfig, m types.ServiceManifest, source ma
 	return size, nil
 }
 
-// parseDuSize ports _parse_du_size.
+// parseDuSize reads the size from du's output.
 func parseDuSize(result runner.Result, name string) (int64, error) {
 	fields := strings.Fields(result.Stdout)
 	if len(fields) > 0 {
@@ -214,7 +214,7 @@ func parseDuSize(result runner.Result, name string) (int64, error) {
 	return 0, errs.Runtime("invalid size estimate for Docker volume: %s", name)
 }
 
-// EstimateVolumeSource ports estimate_volume_source: the larger of du's
+// EstimateVolumeSource returns the larger of du's
 // allocated and apparent size inside the helper image. A missing optional
 // volume is 0.
 func EstimateVolumeSource(c types.GlobalConfig, source map[string]any, name string) (int64, error) {
@@ -251,7 +251,7 @@ func EstimateVolumeSource(c types.GlobalConfig, source map[string]any, name stri
 	return max(allocated, apparent), err
 }
 
-// EstimateBackupSize ports estimate_backup_size: every path source (its
+// EstimateBackupSize sums every path source (its
 // override from sourceOverrides when present) and every resolved volume.
 // The allocation unit is the f_frsize of stagingPath ("" means
 // c["staging_root"]).

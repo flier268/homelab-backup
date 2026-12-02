@@ -6,10 +6,11 @@ import (
 	"unicode/utf8"
 )
 
-// ParseISO ports backup_state.parse_iso: a non-empty string that Python
-// 3.12's datetime.fromisoformat accepts and that carries a UTC offset
-// becomes that instant in UTC. Anything else, including a naive timestamp,
-// yields ok=false.
+// ParseISO parses the ISO 8601 timestamps that state files have held since
+// the Python releases (the forms Python 3.12's datetime.fromisoformat
+// accepts): a non-empty string that carries a UTC offset becomes that
+// instant in UTC. Anything else, including a naive timestamp, yields
+// ok=false.
 //
 // Accepted: YYYY-MM-DD, YYYYMMDD, YYYY-Www[-D] and YYYYWww[D] dates; any
 // single character before the time; HH[:MM[:SS[.f]]] or compact
@@ -158,9 +159,9 @@ func parseClock(s string) (h, m, sec, micro int, ok bool) {
 	return h, m, sec, 0, s == ""
 }
 
-// FormatISO is datetime.isoformat() for an aware time: microseconds only
-// when non-zero, offset as +HH:MM. ParseISO and Python's fromisoformat
-// accept the result.
+// FormatISO formats an aware time as ISO 8601: microseconds only when
+// non-zero, offset as +HH:MM. This is the form earlier releases wrote;
+// ParseISO accepts it.
 func FormatISO(t time.Time) string {
 	if t.Nanosecond()/1000 == 0 {
 		return t.Format("2006-01-02T15:04:05-07:00")

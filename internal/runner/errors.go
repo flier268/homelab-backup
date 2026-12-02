@@ -11,18 +11,18 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
-// CommandErrorKind is the Python class of CommandError, a RuntimeError
-// subclass, so errs.Is(err, errs.RuntimeError) matches command failures as
-// "except RuntimeError" does.
+// CommandErrorKind is the failure kind of CommandError. It is a
+// RuntimeError kind, so errs.Is(err, errs.RuntimeError) matches command
+// failures.
 var CommandErrorKind = errs.NewKind("CommandError", errs.RuntimeError)
 
-// CommandError ports common.CommandError: a command that exited non-zero
-// while check was on. Always handle it as a pointer; Reported is set by
+// CommandError is a command that exited non-zero while its exit status was
+// being checked. Always handle it as a pointer; Reported is set by
 // PrintCommandFailure so the top level does not print it twice.
 type CommandError struct {
 	Cmd        []string
 	ReturnCode int
-	Cwd        string // "" is Python's None
+	Cwd        string // "" when the command ran in the inherited directory
 	Stdout     string
 	Stderr     string
 	Reported   bool
@@ -35,10 +35,9 @@ func (e *CommandError) Error() string {
 // Kind implements errs.Kinded.
 func (e *CommandError) Kind() *errs.Kind { return CommandErrorKind }
 
-// AsCommandError returns the CommandError if err is one, the Go form of
-// isinstance(err, CommandError). Like isinstance it looks only at the
-// raised error itself (the outermost error carrying a Python class), not at
-// a CommandError that is merely the cause of, say, a RuntimeError.
+// AsCommandError returns the CommandError if err is one. It looks only at
+// the outermost error carrying a kind, not at a CommandError that is merely
+// the cause of, say, a RuntimeError.
 func AsCommandError(err error) (*CommandError, bool) {
 	var kinded errs.Kinded
 	if errs.Is(err, errs.KeyboardInterrupt) || !errors.As(err, &kinded) {
@@ -48,8 +47,8 @@ func AsCommandError(err error) (*CommandError, bool) {
 	return ce, ok
 }
 
-// PrintCommandFailure ports common._print_command_failure: the multi-line
-// report on stdio.Err. context "" is Python's None.
+// PrintCommandFailure writes the multi-line failure report to stdio.Err.
+// An empty context omits the leading context line.
 func PrintCommandFailure(err *CommandError, context string) {
 	err.Reported = true
 	w := stdio.Err
@@ -75,8 +74,8 @@ func printBlock(name, text string) {
 	}
 }
 
-// splitLines is Python's str.splitlines for the separators that survive
-// universal-newline translation and are common in tool output.
+// splitLines splits s at "\n" and the other line separators that can occur
+// in tool output. An empty s yields no lines.
 func splitLines(s string) []string {
 	if s == "" {
 		return nil
@@ -87,10 +86,10 @@ func splitLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// RunCleanup ports common.run_cleanup: run a cleanup action without
-// replacing an error already in flight. primary points at the caller's
+// RunCleanup runs a cleanup action without replacing an error already in
+// flight. primary points at the caller's
 // in-flight error (usually its named return value); *primary == nil means
-// no error is in flight. Typical use, replacing Python's try/finally:
+// no error is in flight. Typical use, as a deferred call:
 //
 //	func capture(...) (err error) {
 //		defer runner.RunCleanup(&err, "Btrfs snapshot", transaction.Cleanup)
@@ -101,12 +100,11 @@ func splitLines(s string) []string {
 // If something is in flight, the cleanup failure is printed (a
 // CommandError as a full failure report) and attached as a note to
 // *primary, whose message and class stay unchanged. A cleanup failure that
-// is not an Exception (SystemExit) always replaces *primary, as in Python,
-// where "except Exception" does not catch it.
+// is not an Exception (SystemExit) always replaces *primary.
 func RunCleanup(primary *error, context string, action func() error) {
-	// A SIGINT that arrived during Go-only work in the protected block was
-	// raised there in Python, before the finally: it becomes the error in
-	// flight instead of stopping the cleanup's first command.
+	// A SIGINT that arrived during Go-only work in the protected block
+	// becomes the error in flight instead of stopping the cleanup's first
+	// command.
 	if interrupt := errs.TakeInterrupt(); interrupt != nil {
 		*primary = interrupt
 	}
@@ -119,13 +117,12 @@ func RunCleanup(primary *error, context string, action func() error) {
 		return
 	}
 	message := context + " cleanup also failed"
-	typeName := errs.KindOf(cleanupErr).Name()
 	if ce, ok := AsCommandError(cleanupErr); ok {
 		PrintCommandFailure(ce, message)
 	} else {
-		fmt.Fprintf(stdio.Err, "ERROR: %s: %s: %s\n", message, typeName, cleanupErr)
+		fmt.Fprintf(stdio.Err, "ERROR: %s: %s\n", message, cleanupErr)
 	}
-	*primary = errs.AddNote(*primary, fmt.Sprintf("%s: %s: %s", message, typeName, cleanupErr))
+	*primary = errs.AddNote(*primary, fmt.Sprintf("%s: %s", message, cleanupErr))
 }
 
 // Failure is one FailureSummary entry: an operation and str(error).
@@ -134,23 +131,21 @@ type Failure struct {
 	Error     string
 }
 
-// FailureSummary ports common.FailureSummary, which collects per-item
-// failures and reports them together at the end of a multi-service
-// command.
+// FailureSummary collects per-item failures and reports them together at
+// the end of a multi-service command.
 type FailureSummary struct {
 	Items []Failure
 }
 
-// Append records a failure. Python stores the exception and prints
-// str(error) later; Go stores the string.
+// Append records a failure; the error is kept as its text.
 func (s *FailureSummary) Append(operation, errorText string) {
 	s.Items = append(s.Items, Failure{Operation: operation, Error: errorText})
 }
 
-// RecordOptions are record_exception's keyword arguments.
+// RecordOptions configure RecordException.
 type RecordOptions struct {
 	// Message is printed to stderr with "{error}" replaced by the error
-	// text (Python's message.format(error=error)).
+	// text.
 	Message string
 	// CommandContext, when non-empty and err is a CommandError, prints the
 	// full command failure report with this context instead of Message.
@@ -159,7 +154,7 @@ type RecordOptions struct {
 	SummaryError string
 }
 
-// RecordException ports FailureSummary.record_exception.
+// RecordException reports err on stderr and records it under operation.
 func (s *FailureSummary) RecordException(operation string, err error, opts RecordOptions) {
 	ce, isCommand := AsCommandError(err)
 	if opts.CommandContext != "" && isCommand {

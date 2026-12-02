@@ -1,7 +1,5 @@
 package restore
 
-// Ports homelab_backup/restore.py.
-
 import (
 	"bufio"
 	"encoding/json"
@@ -29,12 +27,11 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// MinRestoreFreeBytes is MIN_RESTORE_FREE_BYTES: the free space a restore
+// MinRestoreFreeBytes is the free space a restore
 // must leave on restore_root.
 const MinRestoreFreeBytes = runner.MinFreeBytes
 
-// Seams for the Python mock.patch targets of restore.py (and the
-// RestoreDownloadDependencies of RestoreDownloadWorkflow).
+// Test seams for the collaborators of the download and cleanup commands.
 var (
 	resticEnv                 = restic.Env
 	ensurePrivateDirectory    = func(path string) (string, error) { return security.EnsurePrivateDirectory(path, false) }
@@ -64,7 +61,6 @@ var (
 		return err == nil
 	}
 	stdin  io.Reader = os.Stdin
-	stdinF           = os.Stdin
 	stdout           = os.Stdout
 )
 
@@ -110,15 +106,14 @@ type DeleteSnapshotArgs struct {
 	Prune, Yes        bool
 }
 
-// readLine is input(): one line from stdin without its newline; EOF is an
-// EOFError.
+// readLine reads one line from stdin without its newline; EOF is an
+// eofError.
 func readLine() (string, error) {
 	if lineSource != stdin {
 		lineSource, lineReader, pendingLine = stdin, bufio.NewReader(stdin), nil
 	}
-	// The read runs in a goroutine so that a SIGINT ends the prompt with a
-	// KeyboardInterrupt, as it ends input(); an abandoned read is picked
-	// up by the next prompt.
+	// The read runs in a goroutine so that a SIGINT ends the prompt with an
+	// interrupt; an abandoned read is picked up by the next prompt.
 	if pendingLine == nil {
 		ch, reader := make(chan lineRead, 1), lineReader
 		go func() {
@@ -142,10 +137,10 @@ func readLine() (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-// PromptYesNo ports prompt_yes_no: ask until the answer is y/yes/n/no; an
+// PromptYesNo asks until the answer is y/yes/n/no; an
 // empty answer or a non-TTY stdin gives def.
 func PromptYesNo(question string, def bool) (bool, error) {
-	if !isTTY(stdinF) {
+	if !isTTY(os.Stdin) {
 		return def, nil
 	}
 	suffix := " [y/N] "
@@ -170,7 +165,8 @@ func PromptYesNo(question string, def bool) (bool, error) {
 	}
 }
 
-// repositorySnapshots ports _repository_snapshots.
+// repositorySnapshots lists this host's restic snapshots, optionally
+// narrowed by the extra restic arguments in filters.
 func repositorySnapshots(c types.GlobalConfig, filters ...string) ([]map[string]any, error) {
 	env, err := resticEnv(c)
 	if err != nil {
@@ -209,7 +205,7 @@ func tags(snapshot map[string]any) []any {
 	return items
 }
 
-// RepositoryServices ports repository_services: the service names in this
+// RepositoryServices returns the service names in this
 // host's snapshot tags, sorted.
 func RepositoryServices(c types.GlobalConfig) ([]string, error) {
 	snapshots, err := repositorySnapshots(c)
@@ -224,7 +220,7 @@ func RepositoryServices(c types.GlobalConfig) ([]string, error) {
 				continue
 			}
 			if !manifest.ValidServiceName(tag[8:]) {
-				return nil, errs.Runtime("invalid service tag in repository: %s", errs.PyRepr(tag))
+				return nil, errs.Runtime("invalid service tag in repository: %s", errs.Quote(tag))
 			}
 			services = append(services, tag[8:])
 		}
@@ -233,7 +229,7 @@ func RepositoryServices(c types.GlobalConfig) ([]string, error) {
 	return slices.Compact(services), nil
 }
 
-// ResolveExplicitSnapshot ports resolve_explicit_snapshot: the full ID of
+// ResolveExplicitSnapshot returns the full ID of
 // the one snapshot of service on this host that starts with selector.
 func ResolveExplicitSnapshot(c types.GlobalConfig, service, selector string) (string, error) {
 	if !snapshotIDRE.MatchString(selector) {
@@ -255,24 +251,24 @@ func ResolveExplicitSnapshot(c types.GlobalConfig, service, selector string) (st
 	}
 	switch {
 	case len(matches) == 0:
-		return "", errs.Die(fmt.Sprintf("snapshot %s does not belong to service %s on this host", errs.PyRepr(selector), errs.PyRepr(service)))
+		return "", errs.Die(fmt.Sprintf("snapshot %s does not belong to service %s on this host", errs.Quote(selector), errs.Quote(service)))
 	case len(matches) > 1:
-		return "", errs.Die(fmt.Sprintf("snapshot prefix %s is ambiguous for service %s", errs.PyRepr(selector), errs.PyRepr(service)))
+		return "", errs.Die(fmt.Sprintf("snapshot prefix %s is ambiguous for service %s", errs.Quote(selector), errs.Quote(service)))
 	}
 	return matches[0], nil
 }
 
-// CmdDeleteSnapshot ports cmd_delete_snapshot.
+// CmdDeleteSnapshot deletes one snapshot of a service from the repository.
 func CmdDeleteSnapshot(c types.GlobalConfig, args DeleteSnapshotArgs) error {
 	if !manifest.ValidServiceName(args.Service) {
-		return errs.Die("invalid service name: " + errs.PyRepr(args.Service))
+		return errs.Die("invalid service name: " + errs.Quote(args.Service))
 	}
 	snapshot, err := ResolveExplicitSnapshot(c, args.Service, args.Snapshot)
 	if err != nil {
 		return err
 	}
 	if !args.Yes {
-		if !isTTY(stdinF) {
+		if !isTTY(os.Stdin) {
 			return errs.Die("non-interactive snapshot deletion requires --yes")
 		}
 		ok, err := PromptYesNo(fmt.Sprintf("Delete snapshot %s for service %s?", snapshot, args.Service), false)
@@ -300,7 +296,7 @@ func CmdDeleteSnapshot(c types.GlobalConfig, args DeleteSnapshotArgs) error {
 		if ce, ok := runner.AsCommandError(err); ok {
 			runner.PrintCommandFailure(ce, context)
 		} else if errs.Is(err, errs.Exception) {
-			fmt.Fprintf(stdio.Err, "ERROR: %s: %s: %s\n", context, errs.KindOf(err).Name(), err)
+			fmt.Fprintf(stdio.Err, "ERROR: %s: %s\n", context, err)
 		}
 		return err
 	}
@@ -308,7 +304,7 @@ func CmdDeleteSnapshot(c types.GlobalConfig, args DeleteSnapshotArgs) error {
 	return nil
 }
 
-// EstimateRestoreSize ports estimate_restore_size: restic's expanded size
+// EstimateRestoreSize returns restic's expanded size
 // of one service snapshot.
 func EstimateRestoreSize(c types.GlobalConfig, service, snapshot string) (int64, error) {
 	env, err := resticEnv(c)
@@ -335,7 +331,7 @@ func EstimateRestoreSize(c types.GlobalConfig, service, snapshot string) (int64,
 	return size, nil
 }
 
-// CheckRestoreSpace ports check_restore_space: the restore must leave
+// CheckRestoreSpace requires that the restore leaves
 // MinRestoreFreeBytes free on restore_root unless allowLowSpace is set or
 // the operator confirms on a TTY.
 func CheckRestoreSpace(c types.GlobalConfig, service, snapshot string, allowLowSpace bool) error {
@@ -362,7 +358,7 @@ func CheckRestoreSpace(c types.GlobalConfig, service, snapshot string, allowLowS
 		warn("continuing because --allow-low-space was specified.")
 		return nil
 	}
-	if isTTY(stdinF) {
+	if isTTY(os.Stdin) {
 		ok, err := PromptYesNo("Continue despite insufficient restore space?", false)
 		if err != nil || ok {
 			return err
@@ -371,15 +367,15 @@ func CheckRestoreSpace(c types.GlobalConfig, service, snapshot string, allowLowS
 	return errs.Runtime("insufficient restore space; free additional space or explicitly use --allow-low-space")
 }
 
-// selectServicesInteractively replaces Python's curses selector with a
-// line prompt offering the same choices: every service starts selected,
-// numbers toggle entries, "a" toggles all, an empty line confirms and "q"
+// selectServicesInteractively is a line prompt for choosing services:
+// every service starts selected, numbers toggle entries, "a" toggles all,
+// an empty line confirms and "q"
 // cancels. It returns nil, false on cancel.
 func selectServicesInteractively(services []string) ([]string, bool, error) {
 	if len(services) == 0 {
 		return []string{}, true, nil
 	}
-	if !isTTY(stdinF) || !isTTY(stdout) {
+	if !isTTY(os.Stdin) || !isTTY(stdout) {
 		return nil, false, errs.Die("interactive service selection requires a TTY; specify service names or use --all")
 	}
 	selected := make([]bool, len(services))
@@ -432,16 +428,16 @@ func selectServicesInteractively(services []string) ([]string, bool, error) {
 	}
 }
 
-func restoredManifestPath(root string) string { return pyJoin(root, "_meta", "backup.yaml") }
+func restoredManifestPath(root string) string { return joinPath(root, "_meta", "backup.yaml") }
 
-// PrepareRestoredManifest ports prepare_restored_manifest: the manifest an
+// PrepareRestoredManifest returns the manifest an
 // apply of the restore in root uses, either the local one or (by policy
 // "restore", "keep" or "ask") the snapshot's _meta/backup.yaml placed at the
 // local service directory.
 func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string) (types.ServiceManifest, error) {
 	source := restoredManifestPath(root)
 	if !manifest.ValidServiceName(service) {
-		return nil, errs.Value("invalid service name from repository: %s", errs.PyRepr(service))
+		return nil, errs.Value("invalid service name from repository: %s", errs.Quote(service))
 	}
 	local, err := manifest.FindManifest(c, service, true)
 	if err != nil {
@@ -456,7 +452,7 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 		if serviceDir, err = security.LexicalAbsolute(str(local["_dir"])); err != nil {
 			return nil, err
 		}
-		relativeDir = pyJoin(str(local["_relative_dir"]))
+		relativeDir = joinPath(str(local["_relative_dir"]))
 	} else {
 		inv, err := LoadRestoreInventory(root, "")
 		if err != nil {
@@ -465,7 +461,7 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 		if relativeDir, err = RestoreInventoryServiceDirectory(inv, service); err != nil {
 			return nil, err
 		}
-		if serviceDir, err = security.LexicalAbsolute(pyJoin(servicesRoot, relativeDir)); err != nil {
+		if serviceDir, err = security.LexicalAbsolute(joinPath(servicesRoot, relativeDir)); err != nil {
 			return nil, err
 		}
 	}
@@ -474,7 +470,7 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	} else if !inside {
 		return nil, errs.Value("restored service directory escapes services_root: %s", serviceDir)
 	}
-	target := pyJoin(serviceDir, "backup.yaml")
+	target := joinPath(serviceDir, "backup.yaml")
 	_, statErr := os.Stat(target)
 	restoreIt := statErr != nil
 	if statErr == nil {
@@ -512,7 +508,7 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	m["_dir"] = serviceDir
 	m["_relative_dir"] = relativeDir
 	if m["service"] != service {
-		return nil, errs.Value("%s: service is %s, expected %s", target, reprAny(m["service"]), errs.PyRepr(service))
+		return nil, errs.Value("%s: service is %s, expected %s", target, reprAny(m["service"]), errs.Quote(service))
 	}
 	if err := manifest.ValidateManifest(m); err != nil {
 		return nil, err
@@ -525,12 +521,12 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	return m, nil
 }
 
-// RestoreOne ports restore_one (RestoreDownloadWorkflow.restore): download
-// one service snapshot into a new restore directory under restore_root and
-// prepare its manifest. It returns the manifest and the directory.
+// RestoreOne downloads one service snapshot into a new restore directory
+// under restore_root and prepares its manifest. It returns the manifest and
+// the directory.
 func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLowSpace bool) (types.ServiceManifest, string, error) {
 	if !manifest.ValidServiceName(service) {
-		return nil, "", errs.Value("invalid service name from repository: %s", errs.PyRepr(service))
+		return nil, "", errs.Value("invalid service name from repository: %s", errs.Quote(service))
 	}
 	if err := checkRestoreSpaceFn(c, service, snapshot, allowLowSpace); err != nil {
 		return nil, "", err
@@ -539,11 +535,11 @@ func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLow
 	if err != nil {
 		return nil, "", err
 	}
-	serviceRoot, err := ensurePrivateDirectory(pyJoin(restoreRoot, service))
+	serviceRoot, err := ensurePrivateDirectory(joinPath(restoreRoot, service))
 	if err != nil {
 		return nil, "", err
 	}
-	root := pyJoin(serviceRoot, newRestoreID())
+	root := joinPath(serviceRoot, newRestoreID())
 	if _, err := ensurePrivateDirectory(root); err != nil {
 		return nil, "", err
 	}
@@ -563,10 +559,10 @@ func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLow
 	return m, root, nil
 }
 
-// parseRestoreTarget ports _parse_restore_target: SERVICE/RESTORE_ID.
+// parseRestoreTarget splits a SERVICE/RESTORE_ID target.
 func parseRestoreTarget(value string) ([2]string, error) {
-	invalid := errs.Value("invalid restore target %s; expected SERVICE/RESTORE_ID", errs.PyRepr(value))
-	parts := strings.Split(pyJoin(value), "/")
+	invalid := errs.Value("invalid restore target %s; expected SERVICE/RESTORE_ID", errs.Quote(value))
+	parts := strings.Split(joinPath(value), "/")
 	if strings.HasPrefix(value, "/") || value == "" || len(parts) != 2 {
 		return [2]string{}, invalid
 	}
@@ -588,7 +584,8 @@ func sortedNames(dir string) ([]string, error) {
 	return names, nil
 }
 
-// allRestoreTargets ports _all_restore_targets.
+// allRestoreTargets lists every SERVICE/RESTORE_ID directory under
+// restoreRoot.
 func allRestoreTargets(restoreRoot string) ([][2]string, error) {
 	if !lexists(restoreRoot) {
 		return nil, nil
@@ -602,7 +599,7 @@ func allRestoreTargets(restoreRoot string) ([][2]string, error) {
 	}
 	var targets [][2]string
 	for _, service := range services {
-		serviceRoot := pyJoin(restoreRoot, service)
+		serviceRoot := joinPath(restoreRoot, service)
 		if !manifest.ValidServiceName(service) {
 			return nil, errs.Value("invalid service directory in restore root: %s", serviceRoot)
 		}
@@ -614,7 +611,7 @@ func allRestoreTargets(restoreRoot string) ([][2]string, error) {
 			return nil, err
 		}
 		for _, id := range ids {
-			target := pyJoin(serviceRoot, id)
+			target := joinPath(serviceRoot, id)
 			if !restoreIDRE.MatchString(id) {
 				return nil, errs.Value("invalid restore directory: %s", target)
 			}
@@ -636,7 +633,7 @@ func acquire(c types.GlobalConfig) (*lock.Lock, error) {
 	return l, err
 }
 
-// CmdCleanupRestores ports cmd_cleanup_restores.
+// CmdCleanupRestores removes the named restore directories, or all of them.
 func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 	if !args.Yes {
 		return errs.Die("cleanup-restores requires --yes")
@@ -644,7 +641,7 @@ func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 	if args.All == (len(args.Targets) > 0) {
 		return errs.Die("specify restore targets or --all, but not both")
 	}
-	restoreRoot := pyJoin(str(c["restore_root"]))
+	restoreRoot := joinPath(str(c["restore_root"]))
 	var targets [][2]string
 	var err error
 	if args.All {
@@ -673,7 +670,7 @@ func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 	}
 	for _, target := range targets {
 		label := target[0] + "/" + target[1]
-		path := pyJoin(restoreRoot, target[0], target[1])
+		path := joinPath(restoreRoot, target[0], target[1])
 		_, err := security.ValidateControlRoot(path, false)
 		if err == nil {
 			err = clearControlLeaf(path)
@@ -695,7 +692,7 @@ func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 
 type restoredItem struct{ label, result string }
 
-// CmdRestore ports cmd_restore: select services and a snapshot, download
+// CmdRestore selects services and a snapshot, downloads
 // each service into restore_root and, with Apply, apply and remove it.
 // One service failing does not stop the others; failures are summarised
 // at the end.
@@ -764,7 +761,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	}
 	fmt.Fprintln(stdio.Out, "Selected services: "+strings.Join(selected, ", "))
 	if !args.Yes {
-		if !isTTY(stdinF) {
+		if !isTTY(os.Stdin) {
 			return errs.Die("non-interactive restore requires --yes")
 		}
 		ok, err := PromptYesNo("Continue with restore?", false)
@@ -800,8 +797,9 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	return failures.RaiseIfAny("RESTORE FAILURES")
 }
 
-// restoreSelected is the locked part of cmd_restore. It returns only
-// errors that are not an Exception (SystemExit), which end the command.
+// restoreSelected is the locked part of CmdRestore. Failures of one
+// service are recorded in failures; it returns only errors outside
+// errs.Exception, which end the command.
 func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, snapshot, policy string,
 	restored *[]restoredItem, failures *runner.FailureSummary) error {
 	l, err := acquire(c)
@@ -865,11 +863,11 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 	return nil
 }
 
-// validatedApplyWorkspace ports _validated_apply_workspace: value must be
+// validatedApplyWorkspace checks that value is
 // restore_root/SERVICE/RESTORE_ID, each level a valid control root.
 func validatedApplyWorkspace(c types.GlobalConfig, service, value string) (string, error) {
 	if !manifest.ValidServiceName(service) {
-		return "", errs.Value("invalid service name: %s", errs.PyRepr(service))
+		return "", errs.Value("invalid service name: %s", errs.Quote(service))
 	}
 	restoreRoot, err := security.LexicalAbsolute(str(c["restore_root"]))
 	if err != nil {
@@ -879,15 +877,15 @@ func validatedApplyWorkspace(c types.GlobalConfig, service, value string) (strin
 	if err != nil {
 		return "", err
 	}
-	restoreID := pyName(candidate)
+	restoreID := baseName(candidate)
 	if !restoreIDRE.MatchString(restoreID) {
-		return "", errs.Value("invalid restore directory %s; expected %s/RESTORE_ID", errs.PyRepr(value), pyJoin(restoreRoot, service))
+		return "", errs.Value("invalid restore directory %s; expected %s/RESTORE_ID", errs.Quote(value), joinPath(restoreRoot, service))
 	}
-	expected := pyJoin(restoreRoot, service, restoreID)
+	expected := joinPath(restoreRoot, service, restoreID)
 	if candidate != expected {
 		return "", errs.Value("restore directory must be under configured restore root: %s", expected)
 	}
-	for _, path := range []string{restoreRoot, pyParent(expected), candidate} {
+	for _, path := range []string{restoreRoot, parentDir(expected), candidate} {
 		if _, err := security.ValidateControlRoot(path, false); err != nil {
 			return "", err
 		}
@@ -895,7 +893,7 @@ func validatedApplyWorkspace(c types.GlobalConfig, service, value string) (strin
 	return candidate, nil
 }
 
-// CmdApply ports cmd_apply: apply a downloaded restore directory.
+// CmdApply applies a downloaded restore directory.
 func CmdApply(c types.GlobalConfig, args ApplyArgs) error {
 	if !args.Yes {
 		return errs.Die("apply requires --yes")

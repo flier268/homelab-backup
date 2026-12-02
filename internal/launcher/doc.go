@@ -1,5 +1,6 @@
-// Package launcher replaces the Python launcher script that install.sh
-// used to put at /usr/local/sbin/backupctl.
+// Package launcher pins the release a backupctl process runs from, so that
+// install and uninstall see it as in use. /usr/local/sbin/backupctl is a
+// symlink to the current release's binary.
 //
 // The installed layout is
 //
@@ -15,9 +16,10 @@
 // Prepare runs before anything else. When the running executable is the
 // backupctl of a release directory it pins that release (the one the
 // executable belongs to, never whatever current points to by then): it
-// takes a shared flock on .lease for the life of the process, so install.sh
-// and uninstall.sh see the release as in use, and sets the
-// HOMELAB_BACKUP_RELEASE_* variables the rest of the program reads. Any
+// takes a shared flock on .lease for the life of the process, so install
+// and uninstall (and the shell scripts of 1.1.0 and earlier) see the
+// release as in use, and sets the HOMELAB_BACKUP_RELEASE_* variables the
+// rest of the program reads. Any
 // other executable (dist/ in a checkout, go run, the parity harness) is a
 // development run and the environment is left alone.
 //

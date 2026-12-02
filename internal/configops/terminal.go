@@ -20,7 +20,7 @@ var (
 	// private key is read by age itself from this descriptor, so prompts
 	// read it one byte at a time and never buffer past their line.
 	stdin = os.Stdin
-	// isTerminal is [[ -t 0 ]] for stdin.
+	// isTerminal reports whether f is a terminal.
 	isTerminal = func(f *os.File) bool {
 		_, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS)
 		return err == nil
@@ -32,10 +32,9 @@ type lineRead struct {
 	err  error
 }
 
-// prompt is bash's `read -r -p PROMPT`: the prompt goes to stderr when
-// stdin is a terminal, then one line is read without its newline. The
-// read can be interrupted (SIGINT, SIGTERM, SIGHUP). At end of input
-// without a line it fails with status 1, as read does under set -e.
+// prompt reads one line without its newline; the prompt text goes to
+// stderr when stdin is a terminal. The read can be interrupted (SIGINT, SIGTERM, SIGHUP). At end of input
+// without a line it fails with status 1.
 func prompt(text string) (string, error) {
 	if isTerminal(stdin) {
 		fmt.Fprint(stdio.Err, text)
@@ -74,9 +73,8 @@ func prompt(text string) (string, error) {
 }
 
 // echoOff disables terminal echo on stdin while a private key is pasted
-// and returns the function that restores it and ends the line, as the
-// scripts' stty -echo and restore_terminal did. Without a terminal it
-// does nothing.
+// and returns the function that restores it and ends the line. Without a
+// terminal it does nothing.
 func echoOff() func() {
 	if !isTerminal(stdin) {
 		return func() {}
@@ -100,7 +98,7 @@ func echoOff() func() {
 }
 
 // tool runs an external tool (age, runuser) with explicit stdio and
-// returns its exit status the way bash reports it (128+N for a signal).
+// returns its exit status the way a shell reports it (128+N for a signal).
 // The wait can be interrupted: the child is killed and the
 // KeyboardInterrupt returned.
 func tool(argv []string, in io.Reader, out, errOut io.Writer) (int, error) {

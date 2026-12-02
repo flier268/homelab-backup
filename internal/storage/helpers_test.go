@@ -11,7 +11,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// testManifest ports tests/helpers.manifest: a service directory
+// testManifest builds a manifest for a service directory
 // root/demo with backup.yaml and compose.yaml.
 func testManifest(t *testing.T, root string, overrides map[string]any) types.ServiceManifest {
 	t.Helper()

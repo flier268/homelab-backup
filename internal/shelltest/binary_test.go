@@ -9,11 +9,9 @@ import (
 	"testing"
 )
 
-// Replaces tests/test_cli.py test_repository_launcher_supports_help_and_version,
-// which ran the repository's Python launcher: the built binary (what
-// install.sh installs and the config scripts run from a checkout) answers
-// --help and --version without root, and --version names the source
-// version.
+// The built binary (what install installs and the config commands run from
+// a checkout) answers --help and --version without root, and --version
+// names the source version.
 func TestBuiltBinarySupportsHelpAndVersion(t *testing.T) {
 	binary := filepath.Join(checkout(t), "dist", "backupctl-linux-"+runtime.GOARCH)
 	m := regexp.MustCompile(`(?m)^const Version = "([0-9.]+)"$`).FindStringSubmatch(readRepo(t, "internal/version/version.go"))

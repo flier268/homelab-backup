@@ -366,7 +366,7 @@ func TestSourcePathAndRelativeDirectory(t *testing.T) {
 	}
 }
 
-// Documented examples must stay valid (tests/test_docs_contract.py).
+// Documented examples must stay valid.
 func TestDocumentedServiceExamplesAreRuntimeValid(t *testing.T) {
 	files, err := filepath.Glob("../../examples/*.backup.yaml")
 	if err != nil || len(files) == 0 {

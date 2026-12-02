@@ -1,7 +1,6 @@
 package restore
 
-// Ports the rebuild rollback tests of tests/test_restore_apply.py: real
-// claims on temporary trees, fakes for Docker.
+// Rebuild rollback tests: real claims on temporary trees, fakes for Docker.
 
 import (
 	"os"

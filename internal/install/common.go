@@ -80,7 +80,7 @@ var (
 	helperTagRE    = regexp.MustCompile(`^homelab/volume-rsync:release\.[A-Za-z0-9]+$`)
 	metadataTagRE  = regexp.MustCompile(`(^\{|,)[[:space:]]*"tag"[[:space:]]*:[[:space:]]*"([^"\\]*)"`)
 	imageIDRE      = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	shellSpaceTrim = " \t\n\r\v\f"
+	asciiSpaceTrim = " \t\n\r\v\f"
 )
 
 // helperTagFromMetadata reads the helper image tag recorded in a
@@ -95,7 +95,7 @@ func helperTagFromMetadata(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw := strings.Trim(string(data), shellSpaceTrim)
+	raw := strings.Trim(string(data), asciiSpaceTrim)
 	if !strings.HasPrefix(raw, "{") {
 		return raw, nil
 	}
@@ -124,7 +124,7 @@ func isRegular(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// releases lists releases/release.* (the shell glob, sorted).
+// releases lists releases/release.* (sorted).
 func releases() ([]string, error) {
 	matches, err := filepath.Glob(filepath.Join(at(releasesRoot), "release.*"))
 	sort.Strings(matches)
@@ -261,12 +261,12 @@ func warn(format string, args ...any) {
 	fmt.Fprintf(stdio.Err, "WARNING: "+format+"\n", args...)
 }
 
-// fail is `echo "ERROR: ..." >&2; exit 1`.
+// fail returns an exit-1 error that prints "ERROR: ..." to stderr.
 func fail(format string, args ...any) error {
 	return errs.ExitMessage("ERROR: " + fmt.Sprintf(format, args...))
 }
 
-// quiet runs a command as the scripts did: no "+ cmd" echo line, output
+// quiet runs a command without the "+ cmd" echo line, output
 // inherited, a failure is a CommandError.
 func quiet(argv ...string) error {
 	_, err := run(argv, runner.Options{Quiet: true})
@@ -279,9 +279,9 @@ func capture(argv ...string) (string, error) {
 	return result.Stdout, err
 }
 
-// succeeds runs a probe quietly (check=False, output discarded) and
-// reports whether it exited 0. Only an interrupt is returned as an error;
-// a probe that cannot start counts as failed, as in the shell.
+// succeeds runs a probe quietly (output discarded, a non-zero exit is not
+// an error) and reports whether it exited 0. Only an interrupt is returned
+// as an error; a probe that cannot start counts as failed.
 func succeeds(argv ...string) (bool, error) {
 	result, err := run(argv, runner.Options{Quiet: true, Capture: true, NoCheck: true})
 	if err != nil {

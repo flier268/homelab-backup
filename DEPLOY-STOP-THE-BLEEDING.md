@@ -126,10 +126,11 @@ actions:
 cd <repo-dir>
 git status --short          # 應該是乾淨的
 git log --oneline -8        # 確認在 fix/stop-the-bleeding
-sudo ./install.sh
+scripts/go-test.sh build    # 產生 dist/backupctl-linux-<arch>
+sudo dist/backupctl-linux-amd64 install   # ARM 主機用 backupctl-linux-arm64
 ```
 
-`install.sh` 會跑 `apt-get update/install`、放入新的 Go binary 並建 helper image、把
+`backupctl install` 會跑 `apt-get update/install`、放入新的 Go binary 並建 helper image、把
 `Dockerfile.volume-rsync` 一起放進 release（之後 helper 被清掉時可自動重建）、
 發布新的 launcher 和 systemd unit（含 `daemon-reload`），並把舊 release 保留成
 `previous`。失敗時會自動回復。

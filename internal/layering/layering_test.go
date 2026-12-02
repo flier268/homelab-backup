@@ -1,13 +1,12 @@
-// Package layering checks the package boundaries of the Go port. Every
+// Package layering checks the package boundaries under internal/. Every
 // package under internal/ declares in its package comment a line
 //
 //	Allowed internal imports: a, b, c.
 //
-// (or "none."), derived from the Python import graph. This test fails when
-// a package imports something it did not declare, when a declared package
-// does not exist, or when the declared graph has a cycle. Change the
-// declaration deliberately, in the package's doc comment, when the Python
-// graph really allows it.
+// (or "none."). This test fails when a package imports something it did not
+// declare, when a declared package does not exist, or when the declared
+// graph has a cycle. Change the declaration deliberately, in the package's
+// doc comment, when the dependency is really intended.
 //
 // Test files may additionally import their own package and, when runner is
 // allowed, runner/runnertest.

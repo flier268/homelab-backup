@@ -30,10 +30,10 @@ var allowedFields = map[string]bool{
 	"last_duration_seconds": true, "last_error": true, "last_retention_error": true,
 }
 
-// StatePath ports backup_state.state_path: <state_root>/<service>.json.
+// StatePath returns <state_root>/<service>.json.
 func StatePath(c types.GlobalConfig, service string) (string, error) {
 	if !manifest.ValidServiceName(service) {
-		return "", errs.Value("invalid service name for backup state: %s", errs.PyRepr(service))
+		return "", errs.Value("invalid service name for backup state: %s", errs.Quote(service))
 	}
 	root, _ := c["state_root"].(string)
 	root, err := security.LexicalAbsolute(root)
@@ -41,11 +41,11 @@ func StatePath(c types.GlobalConfig, service string) (string, error) {
 		return "", err
 	}
 	// The service name has no separator and does not start with a dot, so
-	// the result cannot leave root (Python re-checks with path_contains).
+	// the result cannot leave root.
 	return filepath.Join(root, service+".json"), nil
 }
 
-// LoadState ports backup_state.load_state. A missing file is an empty state.
+// LoadState reads the state of a service. A missing file is an empty state.
 // Numbers stay json.Number so that load, modify and save keeps them as
 // written.
 func LoadState(c types.GlobalConfig, service string) (types.BackupState, error) {
@@ -88,7 +88,7 @@ func LoadState(c types.GlobalConfig, service string) (types.BackupState, error) 
 	return ValidateState(data, service, path)
 }
 
-// SaveState ports backup_state.save_state.
+// SaveState writes the state of a service.
 func SaveState(c types.GlobalConfig, service string, state types.BackupState) error {
 	path, err := StatePath(c, service)
 	if err != nil {
@@ -120,7 +120,7 @@ func number(v any) (float64, bool) {
 	return 0, false
 }
 
-// ValidateState ports backup_state.validate_state. data is a decoded JSON
+// ValidateState checks a loaded state document. data is a decoded JSON
 // document (numbers as json.Number or Go numbers); it is returned as the
 // state when valid.
 func ValidateState(data any, service, source string) (types.BackupState, error) {
@@ -141,13 +141,10 @@ func ValidateState(data any, service, source string) (types.BackupState, error) 
 	}
 	sort.Strings(unknown)
 	if len(unknown) > 0 {
-		for i, k := range unknown {
-			unknown[i] = errs.PyRepr(k)
-		}
-		return nil, errs.Value("%s: unsupported backup state fields: [%s]", source, strings.Join(unknown, ", "))
+		return nil, errs.Value("%s: unsupported backup state fields: %s", source, strings.Join(unknown, ", "))
 	}
 	if v, ok := m["service"]; ok && v != service {
-		return nil, errs.Value("%s: service does not match %s", source, errs.PyRepr(service))
+		return nil, errs.Value("%s: service does not match %s", source, errs.Quote(service))
 	}
 	if v, ok := m["last_result"]; ok && v != "running" && v != "success" && v != "failed" {
 		return nil, errs.Value("%s: last_result is invalid", source)

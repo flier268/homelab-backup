@@ -18,14 +18,14 @@ const DefaultSuccessGraceSeconds = 3600
 type StateLoader func(c types.GlobalConfig, service string) (types.BackupState, error)
 
 // Due is the result of DueStatus. At is the retry time, the due or missed
-// occurrence, or the next occurrence; the zero time is Python's None.
+// occurrence, or the next occurrence; the zero time means none.
 type Due struct {
 	Due    bool
 	Reason string
 	At     time.Time
 }
 
-// Staleness is the success_staleness result; nil pointers are Python's None.
+// Staleness is the SuccessStaleness result; nil pointers mean unknown.
 // The JSON tags are the keys maintenance status prints.
 type Staleness struct {
 	Stale          bool   `json:"stale"`
@@ -33,7 +33,7 @@ type Staleness struct {
 	MaxSuccessAge  *int64 `json:"max_success_age_seconds"`
 }
 
-// lookup is dict.get on a decoded mapping; ok is false for a missing key
+// lookup returns m[key] for a decoded mapping; ok is false for a missing key
 // or a value that is not a mapping.
 func lookup(m any, key string) (v any, ok bool) {
 	switch x := m.(type) {
@@ -54,7 +54,8 @@ func get(m any, key string) any {
 	return v
 }
 
-// truthy is bool(v) for decoded values.
+// truthy reports whether a decoded value counts as set: false for nil,
+// false, zero, "" and empty collections.
 func truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -77,7 +78,7 @@ func truthy(v any) bool {
 	return true
 }
 
-// scheduleOf is (m.get('schedule') or {}).
+// scheduleOf returns m's schedule, or an empty mapping when it is unset.
 func scheduleOf(m types.ServiceManifest) any {
 	if s := m["schedule"]; truthy(s) {
 		return s
@@ -85,7 +86,7 @@ func scheduleOf(m types.ServiceManifest) any {
 	return map[string]any{}
 }
 
-// disabled is schedule.get('enabled', True) is False.
+// disabled reports whether the schedule has "enabled" set to false.
 func disabled(schedule any) bool {
 	enabled, ok := get(schedule, "enabled").(bool)
 	return ok && !enabled
@@ -104,9 +105,9 @@ func nextText(next time.Time, ok bool) string {
 	return minutes(next)
 }
 
-// DueStatus ports backup_state.due_status. A zero now means LocalNow and a
-// nil loader means LoadState. The reasons carry the same decision and times
-// as Python's; nothing parses them.
+// DueStatus decides whether a service is due for a scheduled backup. A zero
+// now means LocalNow and a nil loader means LoadState. The reasons are for
+// people; nothing parses them.
 func DueStatus(c types.GlobalConfig, m types.ServiceManifest, now time.Time, loader StateLoader) (Due, error) {
 	if now.IsZero() {
 		now = schedule.LocalNow()
@@ -188,11 +189,11 @@ func DueStatus(c types.GlobalConfig, m types.ServiceManifest, now time.Time, loa
 	return Due{Reason: "next at " + nextText(next, ok), At: next}, nil
 }
 
-// SuccessAgeThreshold ports backup_state.success_age_threshold: the seconds
+// SuccessAgeThreshold returns the seconds
 // after which a missing successful backup must alert. Two schedule periods
 // plus one hour of grace; alert.max_success_age can only raise that floor.
-// ok is false where Python returns None (no usable schedule, no global
-// value). A zero now means LocalNow.
+// ok is false when there is no usable schedule and no global value. A zero
+// now means LocalNow.
 func SuccessAgeThreshold(c types.GlobalConfig, m types.ServiceManifest, now time.Time) (seconds int64, ok bool, err error) {
 	var configured int64
 	hasConfigured := false
@@ -231,7 +232,7 @@ func SuccessAgeThreshold(c types.GlobalConfig, m types.ServiceManifest, now time
 	return max(configured, derived), true, nil
 }
 
-// SuccessStaleness ports backup_state.success_staleness: whether a service
+// SuccessStaleness reports whether a service
 // has gone too long without a success. maxAgeSeconds overrides the derived
 // threshold unless it is 0. A zero now means LocalNow.
 func SuccessStaleness(c types.GlobalConfig, m types.ServiceManifest, state types.BackupState, now time.Time, maxAgeSeconds int64) (Staleness, error) {
@@ -271,12 +272,13 @@ func SuccessStaleness(c types.GlobalConfig, m types.ServiceManifest, state types
 	return result, nil
 }
 
-// seconds is timedelta.total_seconds(): whole microseconds as a float.
+// seconds returns d as a float number of seconds, to whole microseconds.
 func seconds(d time.Duration) float64 { return float64(d.Microseconds()) / 1e6 }
 
-// DurationNumber is round(seconds, 3) written the way Python's repr writes a
-// float ("12.0", "0.333"), for last_duration_seconds. A plain float64 would
-// be written as "12" and read back as an integer.
+// DurationNumber is d in seconds rounded to three decimals, written the way
+// earlier releases wrote the float ("12.0", "0.333"), for
+// last_duration_seconds. A plain float64 would be written as "12" and read
+// back as an integer.
 func DurationNumber(d time.Duration) json.Number {
 	s := strconv.FormatFloat(math.Round(d.Seconds()*1000)/1000, 'f', -1, 64)
 	if !strings.Contains(s, ".") {

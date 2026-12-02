@@ -12,8 +12,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// ActionOperations and ActionPhases port ACTION_OPERATIONS and
-// ACTION_PHASES.
+// ActionOperations and ActionPhases list the operations and phases that
+// actions can be declared for.
 var (
 	ActionOperations = []string{"backup", "restore"}
 	ActionPhases     = []string{"before", "after", "finally", "on_success", "on_failure"}
@@ -30,10 +30,12 @@ type Failure struct {
 	Result string `json:"result"`
 }
 
-// ActionTimeoutErrorKind is the Python class ActionTimeoutError.
+// ActionTimeoutErrorKind is the kind of ActionTimeoutError. Its name is the
+// BACKUPCTL_FAILURE_TYPE value on_failure actions see, as in earlier
+// releases.
 var ActionTimeoutErrorKind = errs.NewKind("ActionTimeoutError", errs.RuntimeError)
 
-// ActionTimeoutError ports ActionTimeoutError. Its message reaches
+// ActionTimeoutError is the error of an action that ran out of time. Its message reaches
 // on_failure actions as BACKUPCTL_FAILURE_REASON.
 type ActionTimeoutError struct {
 	Name    string
@@ -41,16 +43,16 @@ type ActionTimeoutError struct {
 }
 
 func (e *ActionTimeoutError) Error() string {
-	return fmt.Sprintf("action %s timed out after %d seconds", errs.PyRepr(e.Name), e.Timeout)
+	return fmt.Sprintf("action %s timed out after %d seconds", errs.Quote(e.Name), e.Timeout)
 }
 
 // Kind implements errs.Kinded.
 func (e *ActionTimeoutError) Kind() *errs.Kind { return ActionTimeoutErrorKind }
 
-// Test seams, one per Python mock.patch target.
+// Test seam for running one action.
 var runAction = runOneAction
 
-// ActionStyle ports action_style: "nested" when actions has a backup or
+// ActionStyle returns "nested" when actions has a backup or
 // restore key, otherwise "legacy".
 func ActionStyle(m types.ServiceManifest) string {
 	actions := mapping(m["actions"])
@@ -62,7 +64,7 @@ func ActionStyle(m types.ServiceManifest) string {
 	return "legacy"
 }
 
-// ActionEntries ports action_entries: the actions of one operation and
+// ActionEntries returns the actions of one operation and
 // phase. Legacy flat actions only exist for backup.
 func ActionEntries(m types.ServiceManifest, operation, phase string) []map[string]any {
 	actions := mapping(m["actions"])
@@ -75,7 +77,8 @@ func ActionEntries(m types.ServiceManifest, operation, phase string) []map[strin
 	return nil
 }
 
-// LegacyActionMessages ports legacy_action_messages.
+// LegacyActionMessages returns the deprecation messages for the legacy flat
+// actions form and its related settings.
 func LegacyActionMessages(m types.ServiceManifest) []string {
 	var messages []string
 	if len(mapping(m["actions"])) > 0 && ActionStyle(m) == "legacy" {
@@ -90,14 +93,14 @@ func LegacyActionMessages(m types.ServiceManifest) []string {
 	return messages
 }
 
-// WarnLegacyActions ports warn_legacy_actions.
+// WarnLegacyActions prints the LegacyActionMessages as warnings.
 func WarnLegacyActions(m types.ServiceManifest) {
 	for _, message := range LegacyActionMessages(m) {
 		fmt.Fprintf(stdio.Err, "WARNING: %s: %s\n", text(m["service"]), message)
 	}
 }
 
-// RunActions ports run_actions: run the actions of one operation and phase
+// RunActions runs the actions of one operation and phase
 // in manifest order. A failing required action stops the phase and its
 // error is returned; an optional one is reported and recorded, and so is
 // an action skipped by skip_if_not_running.
@@ -111,7 +114,7 @@ func RunActions(m types.ServiceManifest, operation, phase string, extraEnv map[s
 		}
 		if len(stopped) > 0 {
 			fmt.Fprintf(stdio.Err, "WARNING: skipping %s action %s for %s: container not running: %s\n",
-				phase, errs.PyRepr(name), text(m["service"]), strings.Join(stopped, ", "))
+				phase, errs.Quote(name), text(m["service"]), strings.Join(stopped, ", "))
 			// Recorded like an optional failure so the snapshot is marked
 			// best-effort; "failed" keeps inventories readable by older
 			// releases.
@@ -130,40 +133,40 @@ func RunActions(m types.ServiceManifest, operation, phase string, extraEnv map[s
 			result = "timeout"
 		}
 		if ce, ok := runner.AsCommandError(err); ok {
-			runner.PrintCommandFailure(ce, fmt.Sprintf("Optional %s action %s failed", phase, errs.PyRepr(name)))
+			runner.PrintCommandFailure(ce, fmt.Sprintf("Optional %s action %s failed", phase, errs.Quote(name)))
 		}
-		fmt.Fprintf(stdio.Err, "WARNING: optional %s action %s %s: %s\n", phase, errs.PyRepr(name), result, err)
+		fmt.Fprintf(stdio.Err, "WARNING: optional %s action %s %s: %s\n", phase, errs.Quote(name), result, err)
 		failures = append(failures, Failure{Phase: phase, Name: name, Result: result})
 	}
 	return failures, nil
 }
 
-// RunBeforeActions ports run_before_actions.
+// RunBeforeActions runs the backup before actions.
 func RunBeforeActions(m types.ServiceManifest) ([]Failure, error) {
 	return RunActions(m, "backup", "before", nil)
 }
 
-// RunAfterActions ports run_after_actions.
+// RunAfterActions runs the backup after actions.
 func RunAfterActions(m types.ServiceManifest) ([]Failure, error) {
 	return RunActions(m, "backup", "after", nil)
 }
 
-// RunFinallyActions ports run_finally_actions.
+// RunFinallyActions runs the backup finally actions.
 func RunFinallyActions(m types.ServiceManifest) ([]Failure, error) {
 	return RunActions(m, "backup", "finally", nil)
 }
 
-// RunSuccessActions ports run_success_actions.
+// RunSuccessActions runs the backup on_success actions.
 func RunSuccessActions(m types.ServiceManifest) ([]Failure, error) {
 	return RunActions(m, "backup", "on_success", nil)
 }
 
-// RunFailureActions ports run_failure_actions.
+// RunFailureActions runs the backup on_failure actions for err in phase.
 func RunFailureActions(m types.ServiceManifest, err error, phase string) ([]Failure, error) {
 	return RunActions(m, "backup", "on_failure", FailureEnvironment(m, err, phase))
 }
 
-// FailureEnvironment ports failure_environment: the BACKUPCTL_FAILURE_*
+// FailureEnvironment returns the BACKUPCTL_FAILURE_*
 // variables of on_failure actions. The reason is the error message without
 // NUL bytes, its lines joined by spaces; reason and secondary (the error's
 // notes) are cut to 4096 characters.
@@ -180,7 +183,7 @@ func FailureEnvironment(m types.ServiceManifest, err error, phase string) map[st
 
 var missingContainerMarkers = []string{"no such container", "no such object"}
 
-// containerRunning ports container_running. known is false when Docker
+// containerRunning reports whether a container is running. known is false when Docker
 // gave no definite answer (daemon unreachable, docker missing, odd
 // output): only a definite answer may skip an action.
 func containerRunning(name string) (running, known bool, err error) {
@@ -210,7 +213,7 @@ func containerRunning(name string) (running, known bool, err error) {
 	return false, false, nil
 }
 
-// stoppedContainers ports stopped_containers: the skip_if_not_running
+// stoppedContainers returns the skip_if_not_running
 // containers that are certainly not running. Every listed container is
 // queried.
 func stoppedContainers(action map[string]any) ([]string, error) {
@@ -231,7 +234,7 @@ func stoppedContainers(action map[string]any) ([]string, error) {
 		}
 		if !known {
 			fmt.Fprintf(stdio.Err, "WARNING: could not determine whether container %s is running; running action %s anyway\n",
-				errs.PyRepr(name), errs.PyRepr(text(action["name"])))
+				errs.Quote(name), errs.Quote(text(action["name"])))
 		} else if !running {
 			stopped = append(stopped, name)
 		}
@@ -295,7 +298,9 @@ func integer(value any, fallback int) (int, error) {
 	return 0, errs.Errorf(errs.TypeError, "expected an integer, got %T", value)
 }
 
-// splitLines is Python's str.splitlines (no trailing empty piece).
+// splitLines splits s at line boundaries (\n, \r, \v, \f, the FS/GS/RS
+// separators, NEL and the Unicode line and paragraph separators) with no
+// trailing empty piece.
 func splitLines(s string) []string {
 	var lines []string
 	for s != "" {

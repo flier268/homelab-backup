@@ -69,8 +69,8 @@ func shortGrace(t *testing.T) {
 	t.Cleanup(func() { killGrace = previous })
 }
 
-// Port of test_timeout_terminates_the_process_group: the grandchild does
-// not hold the output pipes, so only a kill of the whole group stops it.
+// The grandchild does not hold the output pipes, so only a kill of the
+// whole group stops it.
 func TestTimeoutTerminatesTheProcessGroup(t *testing.T) {
 	out, errOut := captureOutput(t)
 	m := realManifest(t)

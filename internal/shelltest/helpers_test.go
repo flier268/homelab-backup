@@ -31,8 +31,8 @@ func readRepo(t *testing.T, rel string) string {
 	return string(data)
 }
 
-// splitAfter is Python's s.split(sep, 1)[1]: the test fails when sep is
-// missing.
+// splitAfter returns the text after the first sep; the test fails when sep
+// is missing.
 func splitAfter(t *testing.T, s, sep string) string {
 	t.Helper()
 	_, after, ok := strings.Cut(s, sep)
@@ -42,7 +42,8 @@ func splitAfter(t *testing.T, s, sep string) string {
 	return after
 }
 
-// splitBefore is Python's s.split(sep, 1)[0].
+// splitBefore returns the text before the first sep (all of s when sep is
+// missing).
 func splitBefore(s, sep string) string {
 	before, _, _ := strings.Cut(s, sep)
 	return before

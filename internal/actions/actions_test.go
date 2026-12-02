@@ -53,7 +53,8 @@ func legacyManifest(t *testing.T, before ...map[string]any) types.ServiceManifes
 	}
 }
 
-// nestedManifest is test_skip_if_not_running.demo.
+// nestedManifest returns a demo manifest in the nested actions form with the
+// given before actions.
 func nestedManifest(t *testing.T, before ...map[string]any) types.ServiceManifest {
 	return types.ServiceManifest{
 		"service": "demo",
@@ -67,7 +68,7 @@ type actionCall struct {
 	extraEnv               map[string]string
 }
 
-// fakeRunAction replaces _run_action; fail decides the error per action.
+// fakeRunAction replaces runAction; fail decides the error per action.
 func fakeRunAction(t *testing.T, fail func(name string) error) *[]actionCall {
 	calls := &[]actionCall{}
 	previous := runAction
@@ -97,9 +98,8 @@ func names(calls []actionCall) []string {
 	return out
 }
 
-// Ports of tests/test_actions.py (BeforeActionTests). The first case,
-// test_numeric_uid_gid_does_not_require_passwd_entry, tests identity only
-// and is ported in internal/identity.
+// Tests of the before actions. A numeric uid/gid not needing a passwd
+// entry concerns identity only and is tested in internal/identity.
 
 func TestActionsRunInManifestOrder(t *testing.T) {
 	calls := fakeRunAction(t, nil)
@@ -201,7 +201,7 @@ func TestRequiredFailureAborts(t *testing.T) {
 
 var errNotStarted = errors.New("not started")
 
-// recordStart replaces Popen: it records the command and, unless start is
+// recordStart replaces startProcess: it records the command and, unless start is
 // set, refuses to run it.
 func recordStart(t *testing.T, start bool) **exec.Cmd {
 	var got *exec.Cmd
@@ -360,7 +360,7 @@ func TestRelativeExecutableIsRejected(t *testing.T) {
 	}
 }
 
-// test_timeout_terminates_the_process_group is ported with real processes
+// Terminating the process group on timeout is tested with real processes
 // in process_test.go (TestTimeoutTerminatesTheProcessGroup).
 
 func TestRootActionRejectsSymlinkAndWritableExecutable(t *testing.T) {
@@ -383,7 +383,7 @@ func TestRootActionRejectsSymlinkAndWritableExecutable(t *testing.T) {
 	}
 }
 
-// Further cases for action_executable, policy and failure_environment.
+// Further cases for ActionExecutable, policy and FailureEnvironment.
 
 func TestRootExecutableChecks(t *testing.T) {
 	if got, err := validateRootExecutable("/usr/bin/env"); got != "/usr/bin/env" || err != nil {
@@ -439,8 +439,8 @@ func TestPurePath(t *testing.T) {
 		"/usr/bin/env": "/usr/bin/env", "/usr//bin/./env/": "/usr/bin/env",
 		"/a/../b": "/a/../b", "//bin/bash": "//bin/bash", "///bin/bash": "/bin/bash",
 	} {
-		if got := purePath(in); got != want {
-			t.Errorf("purePath(%q) = %q, want %q", in, got, want)
+		if got := cleanPath(in); got != want {
+			t.Errorf("cleanPath(%q) = %q, want %q", in, got, want)
 		}
 	}
 	for in, want := range map[string]string{"/usr/bin": "/usr", "/usr": "/", "/": "/", "//bin": "//", "/a/..": "/a"} {
@@ -486,7 +486,7 @@ func TestOptionalCommandFailureIsReportedAndRecorded(t *testing.T) {
 		t.Fatal(failures)
 	}
 	got := errOut.String()
-	// _print_command_failure gives two ERROR lines, then one WARNING per action.
+	// A command failure gives two ERROR lines, then one WARNING per action.
 	if strings.Count(got, "\nERROR:")+boolInt(strings.HasPrefix(got, "ERROR:")) != 2 || strings.Count(got, "WARNING:") != 2 {
 		t.Fatal(got)
 	}
@@ -552,9 +552,8 @@ func TestLegacyActionsSelection(t *testing.T) {
 	}
 }
 
-// Ports of tests/test_skip_if_not_running.py (SkipIfNotRunningTests). The
-// ManifestSchemaTests cases validate backup.yaml and belong to the manifest
-// package.
+// Tests of skip_if_not_running. Validating it in backup.yaml belongs to the
+// manifest package.
 
 // dockerState answers docker inspect for the named containers; others are
 // missing.

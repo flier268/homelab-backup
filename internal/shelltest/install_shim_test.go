@@ -56,8 +56,7 @@ func runShim(t *testing.T, tree, cwd, machine string, args ...string) result {
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
-// Replaces TestInstallerMapsOnlySupportedArchitectures and
-// TestInstallerAnchorsRelativeSourcesToItsOwnDirectory: the shim picks the
+// The shim picks the
 // binary of the host architecture next to itself, whatever the working
 // directory, and runs its install with the arguments passed through.
 func TestInstallShimRunsTheHostArchitecturesBinary(t *testing.T) {

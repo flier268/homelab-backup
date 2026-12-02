@@ -48,7 +48,8 @@ func TestEntriesLoadAsInventoryModels(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	// Python's raw entries carry explicit nulls for None; so do these.
+	// Unset names are written as explicit nulls, as in inventories from
+	// earlier releases.
 	raw, _ := json.Marshal(VolumeEntry{ID: "x", ActualName: "x"})
 	if string(raw) != `{"id":"x","name":null,"compose_volume":null,"actual_name":"x","present":false,"capture_method":""}` {
 		t.Fatal(string(raw))

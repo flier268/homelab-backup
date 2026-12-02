@@ -39,7 +39,7 @@ func TestInterruptIsDeliveredOnce(t *testing.T) {
 	}
 }
 
-// Python never wraps a KeyboardInterrupt, so a Go wrapper must not hide it.
+// An interrupt is never meant to be re-wrapped, so a wrapper must not hide it.
 func TestWrappedInterruptKeepsItsKind(t *testing.T) {
 	resetInterrupt(t)
 	Interrupt()

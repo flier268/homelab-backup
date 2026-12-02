@@ -23,7 +23,7 @@ func emptyCompose() map[string]any {
 		"compose_files": []any{"compose.yaml"}, "volumes": []any{}}
 }
 
-// Ports tests/test_restore_inventory.py test_service_relative_directory_is_validated.
+// The service-relative directory of an inventory is validated.
 func TestServiceRelativeDirectoryIsValidated(t *testing.T) {
 	m := testManifest(t, t.TempDir())
 	data := map[string]any{"version": 1, "service": "demo",
@@ -40,10 +40,9 @@ func TestServiceRelativeDirectoryIsValidated(t *testing.T) {
 	}
 }
 
-// Ports tests/test_restore_inventory.py test_capture_and_consistency_metadata_are_validated.
-// Python reports the invalid capture method as a RuntimeError from
-// validate_restore_inventory; Go rejects it when the inventory is parsed.
-// Either way the restore is refused before anything is touched.
+// Capture and consistency metadata of an inventory are validated. An
+// invalid capture method is rejected when the inventory is parsed; either
+// way the restore is refused before anything is touched.
 func TestCaptureAndConsistencyMetadataAreValidated(t *testing.T) {
 	m := testManifest(t, t.TempDir())
 	m["consistency"] = map[string]any{"mode": "snapshot"}

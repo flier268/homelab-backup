@@ -1,7 +1,6 @@
 package shelltest
 
-// The systemd units, ported from tests/test_systemd_units.py (and the unit
-// case of tests/test_files_mode.py). The Python case that compares the
+// The systemd units. The case that compares the
 // lock-holding units' TimeoutStartSec with maintenance's default
 // alert.max_lock_age lives in internal/maintenance (units_test.go), next to
 // the unexported default it reads.
@@ -24,9 +23,8 @@ var alertingServices = []string{
 	"homelab-backup-status.service",
 }
 
-// unitFile is a parsed unit: section -> key -> value. It reads units the way
-// the Python test did with configparser(strict=False): a repeated key keeps
-// its last value.
+// unitFile is a parsed unit: section -> key -> value. It reads units like an INI
+// file that tolerates duplicates: a repeated key keeps its last value.
 type unitFile map[string]map[string]string
 
 func parseUnit(t *testing.T, name string) unitFile {
@@ -174,7 +172,7 @@ func TestUnitsPassSystemdAnalyzeVerify(t *testing.T) {
 	}
 }
 
-// Ported from tests/test_files_mode.py.
+// The service starts after Docker without requiring it.
 func TestSystemdOrdersAfterDockerWithoutRequiringIt(t *testing.T) {
 	unit := readRepo(t, "systemd/homelab-backup.service")
 	assertContains(t, unit, "After=docker.service network-online.target")

@@ -44,8 +44,8 @@ func warnf(format string, args ...any) { fmt.Fprintf(stdio.Err, format, args...)
 
 func debug() bool { return os.Getenv("BACKUPCTL_DEBUG") == "1" }
 
-// record ports "failures.record_exception(...); if BACKUPCTL_DEBUG == '1':
-// raise". It returns err when it must propagate: a non-Exception, or debug.
+// record adds err to the failure summary. It returns err when it must
+// propagate: it is not an errs.Exception, or BACKUPCTL_DEBUG is 1.
 func record(f *runner.FailureSummary, operation string, err error, opts runner.RecordOptions) error {
 	if !errs.Is(err, errs.Exception) {
 		return err
@@ -57,7 +57,8 @@ func record(f *runner.FailureSummary, operation string, err error, opts runner.R
 	return nil
 }
 
-// manifestErrorRecorder ports _manifest_error_recorder.
+// manifestErrorRecorder returns the callback that notes a manifest that
+// failed to load in f and warns about it.
 func manifestErrorRecorder(f *runner.FailureSummary) func(string, error) {
 	return func(path string, err error) {
 		f.Append(path, "manifest loading failed: "+err.Error())
@@ -65,7 +66,7 @@ func manifestErrorRecorder(f *runner.FailureSummary) func(string, error) {
 	}
 }
 
-// manifestName is m.get('service', '<unnamed>').
+// manifestName returns m's service, or "<unnamed>" when it has none.
 func manifestName(m types.ServiceManifest) string {
 	v, ok := m["service"]
 	if !ok {
@@ -77,10 +78,10 @@ func manifestName(m types.ServiceManifest) string {
 	return fmt.Sprint(v)
 }
 
-// serviceName ports _service_name.
+// serviceName returns the validated service name of m.
 func serviceName(m types.ServiceManifest) (string, error) {
 	if !manifest.ValidServiceName(m["service"]) {
-		return "", errs.Value("invalid manifest service name: %s", errs.PyRepr(manifestName(m)))
+		return "", errs.Value("invalid manifest service name: %s", errs.Quote(manifestName(m)))
 	}
 	return str(m["service"]), nil
 }
@@ -105,7 +106,8 @@ func skip(message string) func() error {
 	}
 }
 
-// CmdList ports cmd_list. A failure is exit status 1 (SystemExit).
+// CmdList prints each enabled service with its cron schedule and whether it
+// is due. Failures are summarised at the end (exit status 1).
 func CmdList(c types.GlobalConfig) error {
 	at := now()
 	var failures runner.FailureSummary
@@ -127,7 +129,7 @@ func CmdList(c types.GlobalConfig) error {
 			sched, _ := m["schedule"].(map[string]any)
 			cron, ok := sched["cron"]
 			if !ok {
-				return errs.New(errs.KeyError, "'cron'")
+				return errs.Errorf(errs.KeyError, "schedule for service %s has no cron", service)
 			}
 			status := due.Reason
 			if due.Due {
@@ -148,14 +150,14 @@ func CmdList(c types.GlobalConfig) error {
 	return failures.RaiseIfAny("LIST FAILURES")
 }
 
-// stalledLockAlert ports _stalled_lock_alert: the alert text when the global
+// stalledLockAlert returns the alert text when the global
 // lock holder has held it longer than alert.max_lock_age, otherwise "".
 func stalledLockAlert(c types.GlobalConfig, at time.Time) (string, error) {
 	lockFile := str(c["lock_file"])
 	if lockFile == "" {
 		return "", nil
 	}
-	holder, err := lockHolder(lockFile)
+	holder, err := lock.Holder(lockFile)
 	if err != nil {
 		warnf("WARNING: could not inspect global lock %s: %v\n", lockFile, err)
 		return "", nil
@@ -196,7 +198,7 @@ func stalledLockAlert(c types.GlobalConfig, at time.Time) (string, error) {
 
 func isPySpace(r rune) bool { return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f) }
 
-// firstLine ports _first_line: the first non-empty line of an error,
+// firstLine returns the first non-empty line of an error,
 // truncated (by characters) for notification bodies.
 func firstLine(text string) string {
 	lines := strings.FieldsFunc(text, func(r rune) bool {
@@ -213,7 +215,7 @@ func firstLine(text string) string {
 	return "-"
 }
 
-// systemdFailedUnits ports _failed_units: the backup units systemd reports
+// systemdFailedUnits returns the backup units systemd reports
 // as failed. Without a usable systemctl nothing is reported.
 func systemdFailedUnits() []string {
 	units := []string{BackupUnit, MaintenanceUnit, CheckUnit}
@@ -247,7 +249,7 @@ type staleService struct {
 	max     *int64
 }
 
-// notifyStatus ports _notify_status: the success ping, or a /fail ping
+// notifyStatus sends the success ping, or a /fail ping
 // describing every problem. failing services and failed units only hold the
 // success ping back; they do not change the exit status.
 func notifyStatus(c types.GlobalConfig, stale []staleService, failing []staleService, lockAlert string, statusErrors []runner.Failure) {
@@ -304,7 +306,7 @@ type StatusArgs struct {
 	Notify bool
 }
 
-// CmdStatus ports cmd_status: one JSON line per service on stdout, ALERT
+// CmdStatus prints one JSON line per service on stdout, ALERT
 // lines on stderr. Exit status: 2 (errs.Exit(StaleExitCode)) when a service
 // is stale or the lock is stalled; 1 for status's own failures or an
 // invalid --max-age or alert.max_lock_age; 0 otherwise. A stale exit takes
@@ -349,7 +351,7 @@ func CmdStatus(c types.GlobalConfig, args StatusArgs) error {
 			if err != nil {
 				return nil, backupstate.Staleness{}, err
 			}
-			staleness, err := successStaleness(c, m, state, at, maxAge)
+			staleness, err := backupstate.SuccessStaleness(c, m, state, at, maxAge)
 			return state, staleness, err
 		}()
 		if err != nil {
@@ -400,7 +402,7 @@ func CmdStatus(c types.GlobalConfig, args StatusArgs) error {
 	}
 	if args.Notify {
 		notifyStatus(c, stale, failing, lockAlert, failures.Items)
-		// The ping leaves a KeyboardInterrupt pending (errs.KeepPending).
+		// The ping leaves an interrupt pending (errs.KeepPending).
 		if err := errs.TakeInterrupt(); err != nil {
 			return err
 		}
@@ -414,7 +416,7 @@ func CmdStatus(c types.GlobalConfig, args StatusArgs) error {
 	return nil
 }
 
-// PrintUnitFailureAlert ports print_unit_failure_alert.
+// PrintUnitFailureAlert prints the ALERT line for a failed systemd unit.
 func PrintUnitFailureAlert(unit string) {
 	warnf("ALERT: systemd unit failed: %s\n", unit)
 }
@@ -427,7 +429,7 @@ type NotifyFailureArgs struct {
 	AlertPrinted bool
 }
 
-// CmdNotifyFailure ports cmd_notify_failure, the OnFailure= entry point: log
+// CmdNotifyFailure is the OnFailure= entry point: log
 // the ALERT line and send a /fail ping with the unit and its journal tail.
 // A ping that is not delivered is a warning; the exit status stays 0.
 func CmdNotifyFailure(c types.GlobalConfig, args NotifyFailureArgs) error {
@@ -456,7 +458,7 @@ func CmdNotifyFailure(c types.GlobalConfig, args NotifyFailureArgs) error {
 	}
 	title := fmt.Sprintf("homelab-backup on %s: %s failed", or(c["host_id"], "?"), args.Unit)
 	delivered := notify(c, notificationBody(title, strings.Join(parts, ", "), journal), false)
-	// The ping leaves a KeyboardInterrupt pending (errs.KeepPending).
+	// The ping leaves an interrupt pending (errs.KeepPending).
 	if err := errs.TakeInterrupt(); err != nil {
 		return err
 	}
@@ -470,8 +472,8 @@ const marker = "…"
 
 func utf8Bytes(text string) []byte { return []byte(strings.ToValidUTF8(text, "�")) }
 
-// utf8Head ports _utf8_head: text cut to at most limit UTF-8 bytes, keeping
-// its start, on a character boundary.
+// utf8Head cuts text to at most limit UTF-8 bytes, keeping its start, on a
+// character boundary.
 func utf8Head(text string, limit int) string {
 	data := utf8Bytes(text)
 	if len(data) <= limit {
@@ -487,8 +489,8 @@ func utf8Head(text string, limit int) string {
 	return string(data) + marker
 }
 
-// utf8Tail ports _utf8_tail: text cut to at most limit UTF-8 bytes, keeping
-// its end, on a character boundary.
+// utf8Tail cuts text to at most limit UTF-8 bytes, keeping its end, on a
+// character boundary.
 func utf8Tail(text string, limit int) string {
 	data := utf8Bytes(text)
 	if len(data) <= limit {
@@ -504,7 +506,7 @@ func utf8Tail(text string, limit int) string {
 	return marker + string(data)
 }
 
-// notificationBody ports _notification_body: title, summary, then as much
+// notificationBody joins title, summary, then as much
 // of the journal's end as fits; the whole text stays within NotifyBodyLimit
 // bytes.
 func notificationBody(title, summary, journal string) string {
@@ -529,10 +531,10 @@ func notificationBody(title, summary, journal string) string {
 	return strings.Join(parts, sep)
 }
 
-// CmdRunDue ports cmd_run_due: back up every service whose schedule says it
+// CmdRunDue backs up every service whose schedule says it
 // is due, under the global lock with retries. A busy lock prints SKIP and
 // returns nil. One service failing does not stop the others; failures are
-// summarised at the end (SystemExit 1).
+// summarised at the end (exit status 1).
 func CmdRunDue(c types.GlobalConfig) error {
 	return locked(c, lock.Options{NonBlocking: true, Retries: lock.RunDueLockRetries},
 		skip("another backup or maintenance process is still running"), func() error {
@@ -591,7 +593,7 @@ func CmdRunDue(c types.GlobalConfig) error {
 // SnapshotsArgs are the arguments of "backupctl snapshots"; Service may be "".
 type SnapshotsArgs struct{ Service string }
 
-// CmdSnapshots ports cmd_snapshots: restic snapshots for this host, plus a
+// CmdSnapshots lists restic snapshots for this host, plus a
 // retention preview (forget --dry-run) for one service. A CommandError from
 // restic is returned as is (the CLI exits with its status).
 func CmdSnapshots(c types.GlobalConfig, args SnapshotsArgs) error {
@@ -626,10 +628,10 @@ func CmdSnapshots(c types.GlobalConfig, args SnapshotsArgs) error {
 // MaintenanceArgs are the arguments of "backupctl maintenance".
 type MaintenanceArgs struct{ NoWait, DryRun bool }
 
-// CmdMaintenance ports cmd_maintenance: recover leftover Btrfs snapshot
+// CmdMaintenance recovers leftover Btrfs snapshot
 // journals (not with DryRun), forget per service, clear a stale
 // last_retention_error, then prune. Failures are summarised at the end
-// (SystemExit 1); a busy lock with NoWait prints SKIP and returns nil.
+// (exit status 1); a busy lock with NoWait prints SKIP and returns nil.
 func CmdMaintenance(c types.GlobalConfig, args MaintenanceArgs) error {
 	return locked(c, lock.Options{NonBlocking: args.NoWait},
 		skip("backup or maintenance is still running"), func() error {
@@ -728,7 +730,7 @@ func retain(c types.GlobalConfig, m types.ServiceManifest, dryRun bool, failures
 // CheckArgs are the arguments of "backupctl check".
 type CheckArgs struct{ NoWait bool }
 
-// CmdCheck ports cmd_check: restic check, with --read-data-subset from the
+// CmdCheck runs restic check, with --read-data-subset from the
 // config. A busy lock with NoWait prints SKIP and returns nil; a failing
 // restic returns its CommandError (the CLI exits with its status).
 func CmdCheck(c types.GlobalConfig, args CheckArgs) error {
@@ -749,7 +751,7 @@ func CmdCheck(c types.GlobalConfig, args CheckArgs) error {
 		})
 }
 
-// CmdUnlock ports cmd_unlock: plain restic unlock; refused (exit 1) while
+// CmdUnlock runs a plain restic unlock; refused (exit 1) while
 // another process holds the global lock.
 func CmdUnlock(c types.GlobalConfig) error {
 	return locked(c, lock.Options{NonBlocking: true},

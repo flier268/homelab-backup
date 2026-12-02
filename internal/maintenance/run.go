@@ -15,8 +15,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// Test seams: one variable per mock.patch target of maintenance.py. Tests
-// that replace them must not call t.Parallel().
+// Test seams for the collaborators of the maintenance commands. Tests that
+// replace them must not call t.Parallel().
 var (
 	run                   runner.Func = runner.Run
 	now                               = schedule.LocalNow
@@ -25,14 +25,12 @@ var (
 	validateManifest                  = manifest.ValidateManifest
 	loadState                         = backupstate.LoadState
 	saveState                         = backupstate.SaveState
-	successStaleness                  = backupstate.SuccessStaleness
 	backupOne                         = backup.BackupOne
 	notify                            = alerting.Notify
 	resticEnv                         = restic.Env
 	clearStaleLocks                   = restic.ClearStaleLocks
 	snapshotStateServices             = btrfs.SnapshotStateServices
 	cleanupSnapshotState              = btrfs.CleanupSnapshotState
-	lockHolder                        = lock.Holder
 	acquire                           = lock.Acquire
 	failedUnits                       = systemdFailedUnits
 	dueStatus                         = func(c types.GlobalConfig, m types.ServiceManifest, at time.Time) (backupstate.Due, error) {

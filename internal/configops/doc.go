@@ -1,11 +1,9 @@
 // Package configops implements "backupctl config backup" and "backupctl
-// config restore", which replace backup-configs.sh and restore-configs.sh
-// (and homelab_backup/config_ops.py before them): the age-encrypted
-// disaster-recovery archive of restic-password, rclone.conf and
-// config.yaml.
+// config restore": the age-encrypted disaster-recovery archive of
+// restic-password, rclone.conf and config.yaml.
 //
-//   - command.go, backup.go, restore.go: the two commands, with the
-//     scripts' prompts, checks and exit codes (2 for usage, 75 for an
+//   - command.go, backup.go, restore.go: the two commands, with their
+//     prompts, checks and exit codes (2 for usage, 75 for an
 //     archive publication in an uncertain state, age's status for a failed
 //     decryption, 130 for an interrupt). Plaintext exists only in private
 //     0700 work directories on tmpfs below /run, removed on every exit.

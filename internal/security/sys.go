@@ -6,8 +6,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Test seams, one per Python mock.patch target. Tests that replace them must
-// not call t.Parallel().
+// Test seams for the system calls and the effective uid. Tests that
+// replace them must not call t.Parallel().
 var (
 	geteuid       = os.Geteuid
 	lstat         = rawLstat
@@ -16,13 +16,13 @@ var (
 	renameat      = unix.Renameat
 	components    = pathComponents
 	mountInfoPath = "/proc/self/mountinfo"
-	// rootDirectoryUID is ROOT_DIRECTORY_UID: the owner of "/" at start-up.
+	// rootDirectoryUID is the owner of "/" at start-up.
 	// A user-namespace sandbox may show host root as an overflow uid.
 	rootDirectoryUID = statUID("/")
 )
 
-// dirFlags is _DIR_FLAGS. openat adds O_CLOEXEC to every open, as Python's
-// os.open does; descriptors reach children only through
+// dirFlags opens a directory without following a symlink. openat adds
+// O_CLOEXEC to every open; descriptors reach children only through
 // runner.Options.PassFDs.
 const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW
 
@@ -34,7 +34,7 @@ func statUID(path string) int {
 	return int(st.Uid)
 }
 
-// retry repeats a call interrupted by a signal, as CPython does (PEP 475).
+// retry repeats a call interrupted by a signal (EINTR).
 func retry(call func() error) error {
 	for {
 		if err := call(); err != unix.EINTR {
@@ -67,7 +67,7 @@ func fstat(fd int) (unix.Stat_t, error) {
 	return st, err
 }
 
-// fstatat is os.stat(name, dir_fd=dirfd, follow_symlinks=False).
+// fstatat stats name relative to dirfd without following a final symlink.
 func fstatat(dirfd int, name string) (unix.Stat_t, error) {
 	var st unix.Stat_t
 	err := pathError("fstatat", name, retry(func() error {

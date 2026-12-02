@@ -1,22 +1,24 @@
 # Parity harness
 
-This directory tests whether a `backupctl` implementation behaves like the
-Python one did. It treats `backupctl` purely as an executable and has two
-parts:
+This directory is the behaviour regression suite for the `backupctl` binary:
+it checks that a build still behaves as recorded, in the terms of "Comparison
+levels" below. (The reference data was recorded from the Python releases that
+preceded the Go binary.) It treats `backupctl` purely as an executable and
+has two parts:
 
 - **CLI scenarios** (`scenarios/*.yaml` → `golden/*.txt`). Each one runs a
   command line in a prepared sandbox, with fake external tools, and records
   what the command did.
-- **Golden fixtures** (`fixtures/*.json`). Table-driven cases for pure logic,
-  computed by Python, that a Go test can load directly.
+- **Golden fixtures** (`fixtures/*.json`). Table-driven cases for pure logic
+  (recorded from the earlier releases) that Go tests load directly.
 
 ## Frozen reference data
 
-The goldens and fixtures were recorded from the Python implementation. Go
-reproduces every golden byte for byte (`record --binary` from the Go binary
-writes identical files), and the Go tests load the fixtures directly. With
-the Python implementation gone they are the regression reference for the Go
-binary, maintained like this:
+The goldens and fixtures were recorded from the Python releases that
+preceded the Go binary. Go reproduces every golden byte for byte (`record
+--binary` from the Go binary writes identical files), and the Go tests load
+the fixtures directly. The recorders are gone, so this data is the regression
+reference for the Go binary, maintained like this:
 
 - **Goldens.** `verify --binary` must keep reporting 0 failed. A deliberate
   behaviour change is made by changing the code, re-recording the affected
@@ -26,20 +28,18 @@ binary, maintained like this:
   and the golden together. A diff you cannot explain is a regression, not a
   golden to update. `expect_exit` and `expect_text` are still checked at
   record time.
-- **Fixtures.** `fixtures/generate.py` imports `homelab_backup` and cannot
-  run any more; `fixtures` and `check-fixtures` stop with an error when the
-  Python implementation is absent. The JSON files are edited only by hand,
-  for a deliberate change, with the reason in the commit message.
-- `record` and `verify` without `--binary` run the Python implementation and
-  also stop with an error when it is absent. The harness itself
-  (`harness/*.py`) is still Python and runs only inside the throwaway
-  container, which installs its PyYAML from `requirements-harness.txt`.
+- **Fixtures.** `fixtures/generate.py` is kept as the record of how the
+  fixtures were computed. It imported the earlier implementation, which is no
+  longer in the tree, so it cannot run. The JSON files are edited only by
+  hand, for a deliberate change, with the reason in the commit message.
+- The harness itself (`harness/*.py`) is Python and runs only inside the
+  throwaway container, which installs its PyYAML from
+  `requirements-harness.txt`.
 
 Everything runs in one throwaway container, `parity/Dockerfile`, as root.
 That way the sandbox can sit at the real paths backupctl insists on:
 `/etc/homelab-backup`, `/var/lib/homelab-backup`, `/run/homelab-backup` and
-`/srv/parity`. Both implementations run through the same entry script,
-`harness/entry.sh`, in the same environment.
+`/srv/parity`. The binary runs through the entry script `harness/entry.sh`.
 
 ## Commands
 
@@ -47,15 +47,11 @@ That way the sandbox can sit at the real paths backupctl insists on:
 |---|---|
 | `parity/run.sh verify --binary PATH [NAME...]` | Verify any Linux binary. |
 | `parity/run.sh record --binary PATH [NAME...]` | Re-record goldens from a binary (see "Frozen reference data"). |
-| `parity/run.sh record [NAME...]` | Record goldens from Python (needs the removed Python implementation; exits 2). |
-| `parity/run.sh verify [NAME...]` | Verify Python against the goldens (needs the removed Python implementation; exits 2). |
-| `parity/run.sh fixtures` | Regenerate `fixtures/*.json` (needs the removed Python implementation; exits 2). |
-| `parity/run.sh check-fixtures` | Regenerate the fixtures and diff them against the checked-in files (needs the removed Python implementation; exits 2). |
 | `parity/run.sh list` | List the scenarios. |
 | `parity/run.sh shell` | Open a container shell. |
 
-`--binary` must be a static Linux executable for the Docker server's
-architecture (`docker version --format '{{.Server.Arch}}'`).
+`--binary` (required for `verify` and `record`) must be a static Linux
+executable for the Docker server's architecture (`docker version --format '{{.Server.Arch}}'`).
 
 After a verify, `parity/out/` holds each scenario's actual normalised output
 and its raw stdout/stderr. Inside a root container that already has the tree
@@ -105,7 +101,7 @@ every rule here is either "exact" or a documented reduction.
 | What | Compared as |
 |---|---|
 | Exit code | Exact. |
-| Fake-tool calls | Exact, after the normalisation rules: argv, order, cwd, uid:gid and groups, env diff, fd targets, recorded trees. The one exception is `BACKUPCTL_FAILURE_REASON` (free text for `on_failure` actions): it becomes `+BACKUPCTL_FAILURE_REASON=<TEXT>`, or stays `+BACKUPCTL_FAILURE_REASON=` when empty. `BACKUPCTL_FAILURE_TYPE` stays exact, because scripts may branch on the Python class name. |
+| Fake-tool calls | Exact, after the normalisation rules: argv, order, cwd, uid:gid and groups, env diff, fd targets, recorded trees. The one exception is `BACKUPCTL_FAILURE_REASON` (free text for `on_failure` actions): it becomes `+BACKUPCTL_FAILURE_REASON=<TEXT>`, or stays `+BACKUPCTL_FAILURE_REASON=` when empty. `BACKUPCTL_FAILURE_TYPE` stays exact, because scripts may branch on the error-kind name (the class names of earlier releases). |
 | `+ ` echo lines | Exact, after the normalisation rules. |
 | `ALERT:` `SKIP:` `WARNING:` `ERROR:` lines | `PREFIX: [subjects]`. The prefix, the number of lines and their order per stream are compared. The text after the prefix is reduced to its subject keys. |
 | `  - ` summary items | `  - [subjects]`. Presence, count, order and subjects. |
@@ -198,7 +194,7 @@ None of these needs a code seam.
   `/flier268/homelab-backup/releases/latest/download/`.
 - **Root and control paths.** Real root in the container. The tree is
   `chown -R 0:0` and `chmod -R go-w` on arrival. The sandbox follows the
-  `install.sh` layout, and every file is created with an explicit mode and
+  layout the installer creates, and every file is created with an explicit mode and
   owner. Nothing lives under `/tmp`.
 - **Mounts.** `/proc/self/mountinfo` is real (overlayfs).
   - `run.sh` mounts a fresh Docker volume at `/srv/parity-btrfs`. If the
@@ -210,12 +206,11 @@ None of these needs a code seam.
   to the real now (`{{now-3d}}`), and crons are chosen with wide margins.
   Exact cron and DST arithmetic is covered in `fixtures/schedule.json`.
 - **Time zone.** `/etc/localtime` is Asia/Taipei (+08:00, no DST) and `TZ`
-  is unset. Local-vs-UTC mix-ups therefore show up, and the zone is read the
-  way Python reads it.
+  is unset. Local-vs-UTC mix-ups therefore show up.
 - **Environment.** backupctl runs under `env -i` with only `PATH`,
   `HOME=/root`, `LANG=C.UTF-8` and `PARITY_MARKER=1`. stdin is `/dev/null`
-  and the cwd is `/`. `LANG` is set because CPython would otherwise inject
-  `LC_CTYPE` into every child (PEP 538). `PARITY_MARKER` makes children that
+  and the cwd is `/`. `LANG` is set so the goldens do not depend on the
+  container's locale. `PARITY_MARKER` makes children that
   get a replaced environment (Compose, actions) visible as
   `-PARITY_MARKER`.
 
@@ -253,7 +248,7 @@ levels":
 What the fake logs is also limited:
 
 - `PWD` is dropped from environment diffs. Go's `exec.Cmd` sets it when
-  `Dir` is set and Python does not; the cwd is logged separately.
+  `Dir` is set; the cwd is logged separately.
 - mtimes are never recorded.
 - File sizes are shown only when the content is not shown.
 
@@ -287,7 +282,7 @@ Scenario keys:
 | `lock` | `{content}`: hold the global flock during the run. |
 | `env` | Extra environment variables. |
 | `remove_tools` | Fake tools to remove from PATH. |
-| `bare` | Skip the `install.sh` directory layout. |
+| `bare` | Skip the installed release directory layout. |
 | `requires: btrfs` | Run only when `/srv/parity-btrfs` is a Btrfs mount. |
 | `capture` | Extra stdout/stderr regexes to compare, as `<capture I: REGEX> (GROUPS) [subjects]`. Put the part that carries behaviour in a capture group, for example `(DUE\|skip)`. |
 | `expect_exit`, `expect_text` | Checked at record time so a scenario cannot silently test the wrong thing. |
@@ -297,8 +292,9 @@ read the golden, and commit both files.
 
 ## Golden fixtures
 
-`fixtures/generate.py` imports `homelab_backup` inside the container and
-writes one file per area:
+The fixtures were computed by `fixtures/generate.py` (kept as the record;
+it cannot run any more, see "Frozen reference data") and hold one file per
+area:
 
 - `config`, `manifest`: raw YAML text through the real loaders at real paths.
 - `schedule`: durations; cron parse, previous and next, including DST grids
@@ -369,7 +365,7 @@ them:
 Waived counts: `config` 2 (`version-0o1`, `version-underscore`), `manifest`
 11. No other area has waived cases.
 
-## What a Go port has to pass
+## What the binary has to pass
 
 1. `parity/run.sh verify --binary ./backupctl-linux-ARCH` reports 0 failed.
    On a host whose Docker volumes are not on Btrfs, the 3 `requires: btrfs`
@@ -379,15 +375,14 @@ Waived counts: `config` 2 (`version-0o1`, `version-underscore`), `manifest`
    `meta.enforcement`.
 3. Neither the goldens nor the fixtures are edited to make a port pass. If
    a difference is not behaviour, change the comparison rule in
-   `harness/normalize.py` or `runner.py`, document it here, re-record (from
-   Python while it existed; now with `record --binary`) and show that the
-   mutation checks below still fail. The mutation checks were run against
-   the Python code; after its removal, repeat them with wrappers around the
-   Go binary or with a patched Go build.
+   `harness/normalize.py` or `runner.py`, document it here, re-record with
+   `record --binary` and show that the mutation checks below still fail. The
+   mutation checks were first run against the earlier implementation;
+   repeat them with wrappers around the Go binary or with a patched Go build.
 
 **Mutation checks.** A comparison rule is only trustworthy if it still
 catches real changes. These were run with `verify --binary` wrappers that
-copy the Python code and apply one `sed`. Each wrapper exits 97 if its `sed`
+copy the implementation under test and apply one `sed`. Each wrapper exits 97 if its `sed`
 did not apply.
 
 | Mutation | Expected | Result |

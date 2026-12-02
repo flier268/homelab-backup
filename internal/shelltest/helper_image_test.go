@@ -1,8 +1,6 @@
 package shelltest
 
-// The volume helper Dockerfile and its installation, ported from
-// InstallerHelperImageTests and HelperDockerfilePinTests in
-// tests/test_helper_image.py.
+// The volume helper Dockerfile and its installation.
 //
 // The base image is pinned by digest; apk packages by major.minor. Alpine
 // removes superseded package revisions from its repositories, so exact
@@ -21,8 +19,8 @@ import (
 
 type instruction struct{ name, args string }
 
-// dockerfileInstructions ports dockerfile_instructions: (instruction,
-// arguments) with continuation lines joined.
+// dockerfileInstructions returns the (instruction, arguments) pairs of a
+// Dockerfile with continuation lines joined.
 func dockerfileInstructions(text string) []instruction {
 	var out []instruction
 	emit := func(logical string) {
@@ -52,7 +50,7 @@ func dockerfileInstructions(text string) []instruction {
 
 var commandSeparator = regexp.MustCompile(`&&|;`)
 
-// apkAddPackages ports apk_add_packages.
+// apkAddPackages returns the packages named by the apk add instructions.
 func apkAddPackages(instructions []instruction) []string {
 	var packages []string
 	for _, in := range instructions {
@@ -81,8 +79,7 @@ func helperInstructions(t *testing.T) []instruction {
 	return dockerfileInstructions(readRepo(t, "Dockerfile.volume-rsync"))
 }
 
-// Ports BindProbeRemovedTests.test_bind_probe_no_longer_exists_anywhere,
-// which searched the Python package: no product source mentions the
+// No product source mentions the
 // removed Docker bind probe.
 func TestBindProbeNoLongerExistsAnywhere(t *testing.T) {
 	for _, dir := range []string{"cmd", "internal"} {

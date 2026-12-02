@@ -9,8 +9,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// Ctrl-C interrupts urlopen; the KeyboardInterrupt is not a delivery
-// failure (notify's "except Exception" does not catch it).
+// Ctrl-C interrupts the request; the interrupt is not a delivery failure
+// that Notify turns into a warning.
 func TestInterruptCancelsTheRequest(t *testing.T) {
 	_ = errs.TakeInterrupt()
 	t.Cleanup(func() { _ = errs.TakeInterrupt() })

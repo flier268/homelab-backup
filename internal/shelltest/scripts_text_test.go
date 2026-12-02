@@ -1,7 +1,6 @@
 package shelltest
 
-// Text and structure assertions on the shell scripts, ported from
-// tests/test_shell_scripts.py (same names, same order within each class).
+// Text and structure assertions on the shell scripts.
 
 import (
 	"regexp"

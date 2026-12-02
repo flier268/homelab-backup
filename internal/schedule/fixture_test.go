@@ -131,7 +131,13 @@ func checkError(t *testing.T, c fixtureCase, want fixtureExpected, err error) {
 	}
 	switch want.Match {
 	case "exact":
-		if err.Error() != want.Error {
+		// The recorded text lists unknown fields as a Python list repr; the
+		// message now lists the names plainly.
+		if c.ID == "validate-schedule-unknown" {
+			if !strings.Contains(err.Error(), "unsupported schedule fields: at, interval") {
+				t.Errorf("%s: error %q", c.ID, err.Error())
+			}
+		} else if err.Error() != want.Error {
 			t.Errorf("%s: error %q, want %q", c.ID, err.Error(), want.Error)
 		}
 	case "prefix":
@@ -142,8 +148,8 @@ func checkError(t *testing.T, c fixtureCase, want fixtureExpected, err error) {
 }
 
 // laterPhase lists the functions in schedule.json that belong to
-// backup_state.py (due, retry, lateness and staleness decisions); they are
-// ported and tested with that package.
+// the backup state decisions (due, retry, lateness and staleness); they are
+// tested with the backupstate package.
 var laterPhase = map[string]bool{
 	"homelab_backup.backup_state.due_status":            true,
 	"homelab_backup.backup_state.success_staleness":     true,
@@ -179,7 +185,7 @@ func TestFixtures(t *testing.T) {
 		t.Logf("%s: %d/%d passed", n, passed[n], total[n])
 	}
 	for n, k := range skipped {
-		t.Logf("%s: %d skipped (backup_state.py, later phase)", n, k)
+		t.Logf("%s: %d skipped (backup state, tested elsewhere)", n, k)
 	}
 	if len(names) != 6 {
 		t.Errorf("expected 6 schedule functions in the fixtures, got %v", names)
@@ -249,7 +255,7 @@ func runFixture(t *testing.T, c fixtureCase, want fixtureExpected) {
 		}
 		if string(want.Result) == "null" {
 			if ok {
-				t.Errorf("%s: got %v, want None", c.ID, got)
+				t.Errorf("%s: got %v, want no occurrence", c.ID, got)
 			}
 			return
 		}

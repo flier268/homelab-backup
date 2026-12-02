@@ -26,8 +26,8 @@ type Ancestor struct {
 	Mode int64  `json:"mode"`
 }
 
-// PathEntry is one sync_paths inventory entry, shaped like
-// inventory.InventoryPathModel. Type "" is None (a missing source);
+// PathEntry is one SyncPaths inventory entry, shaped like
+// inventory.InventoryPathModel. Type "" is omitted (a missing source);
 // Writers and Ancestors are present only when non-empty.
 type PathEntry struct {
 	ID            string     `json:"id"`
@@ -39,8 +39,9 @@ type PathEntry struct {
 	Ancestors     []Ancestor `json:"ancestors,omitempty"`
 }
 
-// VolumeEntry is one sync_volumes inventory entry, shaped like
-// inventory.InventoryVolumeModel. Name and ComposeVolume nil are None.
+// VolumeEntry is one SyncVolumes inventory entry, shaped like
+// inventory.InventoryVolumeModel. Name and ComposeVolume nil are written
+// as JSON null.
 type VolumeEntry struct {
 	ID            string   `json:"id"`
 	Name          *string  `json:"name"`
@@ -51,7 +52,7 @@ type VolumeEntry struct {
 	Writers       []string `json:"writers,omitempty"`
 }
 
-// SyncOptions are the keyword arguments of sync_paths and sync_volumes.
+// SyncOptions tune SyncPaths and SyncVolumes.
 // Nil maps are empty.
 type SyncOptions struct {
 	// BeforeCopy runs before each source is copied (the low-space check).
@@ -80,8 +81,8 @@ func (o SyncOptions) writers(id string) []string {
 	return nil
 }
 
-// mkdirParents is Path(path).mkdir(parents=True, mode=mode, exist_ok=True):
-// missing parents get the default mode, path gets mode.
+// mkdirParents creates path with mode, and missing parents with the default
+// mode; an existing path is fine.
 func mkdirParents(path string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
@@ -95,28 +96,7 @@ func mkdirParents(path string, mode os.FileMode) error {
 	return nil
 }
 
-// Rsync ports storage.rsync: a plain path-based rsync of src into dst.
-// No production caller uses it.
-func Rsync(src, dst string, excludes []string, deleteExtra bool) error {
-	if err := os.MkdirAll(dst, 0o777); err != nil {
-		return err
-	}
-	cmd := []string{"rsync", runner.RsyncArchive, "--numeric-ids"}
-	if deleteExtra {
-		cmd = append(cmd, "--delete")
-	}
-	for _, item := range excludes {
-		cmd = append(cmd, "--exclude", item)
-	}
-	source, target := filepath.Clean(src), dst
-	if info, err := os.Stat(src); err == nil && info.IsDir() {
-		source, target = source+"/", target+"/"
-	}
-	_, err := run(append(cmd, source, target), runner.Options{})
-	return err
-}
-
-// copyOpenPathSource ports _copy_path_source for a source already opened
+// copyOpenPathSource copies a source already opened
 // as fd (described by st): dst is recreated and receives the directory's
 // content, or dst/<name of src> for a file or symlink. It returns the
 // inventory type.
@@ -177,7 +157,7 @@ func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.
 
 // copySymlink recreates the symlink pinned by fd as archived, with its
 // owner (tolerating EPERM when not root), timestamps and xattrs (read from
-// src, as Python does).
+// src).
 func copySymlink(src, archived string, fd int, st unix.Stat_t) error {
 	target, err := readlinkFD(fd)
 	if err != nil {
@@ -328,7 +308,7 @@ func xattrValue(path string, get func([]byte) (int, error)) ([]byte, error) {
 	}
 }
 
-// SyncPaths ports sync_paths: copy every path source into
+// SyncPaths copies every path source into
 // stage/paths/<id> through its pinned descriptor and return the inventory
 // entries. A missing optional source clears its slot and is recorded as
 // not present; a missing required one is a ValueError.
@@ -380,8 +360,8 @@ func SyncPaths(c types.GlobalConfig, m types.ServiceManifest, stage string, opts
 	return inventory, nil
 }
 
-// syncPath is the body of sync_paths' try block: every FileNotFoundError
-// it returns means the source is missing.
+// syncPath copies one path source; every FileNotFoundError it returns means
+// the source is missing.
 func syncPath(src, copySource string, overridden bool, dst string, source map[string]any, opts SyncOptions) (string, []security.AncestorMetadata, error) {
 	if opts.BeforeCopy != nil {
 		if err := opts.BeforeCopy(source); err != nil {
@@ -428,7 +408,7 @@ func realDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// SyncVolumes ports sync_volumes for already resolved volumes. A backup
+// SyncVolumes copies already resolved volumes. A backup
 // copies each Docker volume into stage/volumes/<id> with the helper image
 // and returns the inventory entries; with restore, each staged directory
 // (which must be a real directory) is copied back into its volume and no

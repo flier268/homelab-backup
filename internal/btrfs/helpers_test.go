@@ -121,7 +121,7 @@ func sandbox(t *testing.T) (string, types.GlobalConfig) {
 	return root, types.GlobalConfig{"state_root": root + "/state"}
 }
 
-// testEntry is the Python tests' entry(phase) with paths below root.
+// testEntry builds a journal entry in the given phase with paths below root.
 func testEntry(root, phase string) map[string]any {
 	workspace := root + "/" + SnapshotDirectory
 	e := map[string]any{

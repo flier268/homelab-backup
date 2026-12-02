@@ -11,21 +11,21 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// MaxID ports MAX_ID (2**32 - 2): 2**32-1 is the "no change" value of
-// setresuid and friends.
+// MaxID is the largest valid uid or gid (2**32 - 2): 2**32-1 is the "no
+// change" value of setresuid and friends.
 const MaxID = 1<<32 - 2
 
-// FixedPATH is the PATH of fixed_environment.
+// FixedPATH is the PATH of the fixed action environment.
 const FixedPATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// Test seams, one per Python mock.patch target.
+// Test seams for the process ids and the user database lookup.
 var (
 	geteuid    = os.Geteuid
 	getegid    = os.Getegid
 	lookupUser = user.Lookup
 )
 
-// Account ports identity.Account.
+// Account is a resolved user: name, ids and home directory.
 type Account struct {
 	Name string
 	UID  uint32
@@ -49,7 +49,7 @@ func isDigits(s string) bool {
 	return true
 }
 
-// splitNumeric ports NUMERIC_IDENTITY_RE.fullmatch: [0-9]+:[0-9]+.
+// splitNumeric splits a "UID:GID" value (the whole of [0-9]+:[0-9]+).
 func splitNumeric(value string) (uid, gid string, ok bool) {
 	uid, gid, found := strings.Cut(value, ":")
 	if !found || !isDigits(uid) || !isDigits(gid) {
@@ -58,7 +58,8 @@ func splitNumeric(value string) (uid, gid string, ok bool) {
 	return uid, gid, true
 }
 
-// userName ports USER_RE.fullmatch: [a-z_][a-z0-9_-]{0,31}.
+// userName reports whether value is a user name: the whole of
+// [a-z_][a-z0-9_-]{0,31}.
 func userName(value string) bool {
 	if len(value) == 0 || len(value) > 32 {
 		return false
@@ -98,9 +99,9 @@ func numericIdentity(value string) (uid, gid uint32, numeric, inRange bool) {
 	return uid, gid, true, uidOK && gidOK
 }
 
-// ValidateIdentity ports validate_identity. It returns value when it is a
+// ValidateIdentity returns value when it is a
 // string holding a user name or an in-range "UID:GID". field names the
-// manifest field in the error (Python's default is "user").
+// manifest field in the error (AccountFor uses "user").
 func ValidateIdentity(value any, field string) (string, error) {
 	text, isString := value.(string)
 	if !isString {
@@ -117,7 +118,7 @@ func ValidateIdentity(value any, field string) (string, error) {
 	return "", invalidIdentity(field)
 }
 
-// AccountFor ports identity.account. A numeric "UID:GID" has no user
+// AccountFor resolves a user name or "UID:GID". A numeric "UID:GID" has no user
 // database entry: its Name is the value itself and Home is "/". Names are
 // looked up in /etc/passwd only (see the package comment).
 func AccountFor(value any) (Account, error) {
@@ -145,12 +146,11 @@ func AccountFor(value any) (Account, error) {
 	return Account{Name: record.Username, UID: uint32(uidNum), GID: uint32(gidNum), Home: record.HomeDir}, nil
 }
 
-// SubprocessIdentity ports subprocess_identity, which returns Popen kwargs
-// that discard root and supplementary groups. The result is nil where Python
-// returns {} (the process already has that uid and gid). Otherwise the
-// credential has an empty Groups list with NoSetGroups false, so Go calls
-// setgroups(0, nil) like Python's extra_groups=[]. Assign it to
-// exec.Cmd.SysProcAttr.Credential.
+// SubprocessIdentity returns the credential that makes a child run as the
+// given user, discarding root and supplementary groups. The result is nil
+// when the process already has that uid and gid. Otherwise the credential
+// has an empty Groups list with NoSetGroups false, so Go calls
+// setgroups(0, nil). Assign it to exec.Cmd.SysProcAttr.Credential.
 func SubprocessIdentity(value any) (*syscall.Credential, error) {
 	record, err := AccountFor(value)
 	if err != nil {
@@ -166,9 +166,9 @@ func SubprocessIdentity(value any) (*syscall.Credential, error) {
 	return &syscall.Credential{Uid: record.UID, Gid: record.GID, Groups: []uint32{}}, nil
 }
 
-// FixedEnvironment ports fixed_environment. The entries are "KEY=value" in
-// the Python dict order: HOME, LANG, LC_ALL, PATH. Callers that add keys
-// (BACKUPCTL_*) append them after these, as dict.update does.
+// FixedEnvironment returns the fixed environment of an action run as the
+// given user. The entries are "KEY=value" in the order HOME, LANG, LC_ALL,
+// PATH. Callers that add keys (BACKUPCTL_*) append them after these.
 func FixedEnvironment(value any) ([]string, error) {
 	record, err := AccountFor(value)
 	if err != nil {
@@ -182,12 +182,12 @@ func FixedEnvironment(value any) ([]string, error) {
 	}, nil
 }
 
-// ActionUser ports action_user: action['run_as']. The raw value is returned
-// unvalidated, as in Python; AccountFor validates it.
+// ActionUser returns action["run_as"]. The raw value is returned
+// unvalidated; AccountFor validates it. A missing key is a KeyError.
 func ActionUser(action map[string]any) (any, error) {
 	value, ok := action["run_as"]
 	if !ok {
-		return nil, errs.New(errs.KeyError, "'run_as'")
+		return nil, errs.Errorf(errs.KeyError, "action has no run_as")
 	}
 	return value, nil
 }

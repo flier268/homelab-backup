@@ -15,13 +15,13 @@ import (
 // releaseBaseURL is RELEASE_BASE_URL; tests point it at an httptest server.
 var releaseBaseURL = releaseBaseURLDefault
 
-// requestTimeout is urlopen's timeout=30. It is applied per connect, read
+// requestTimeout is the network timeout. It is applied per connect, read
 // and write (as a socket timeout is), not to the whole transfer, so a large
 // archive that keeps arriving is not cut off.
 var requestTimeout = 30 * time.Second
 
-// openAsset is replaced by tests (Python's _open); it returns the response
-// body of one release asset.
+// openAsset is replaced by tests; it returns the response body of one
+// release asset.
 var openAsset = openHTTP
 
 // httpClient is replaced by tests that need another trust store.
@@ -55,10 +55,10 @@ func (c *deadlineConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-// openHTTP ports _open: GET releaseBaseURL/name with the homelab-backup
+// openHTTP fetches one release asset: GET releaseBaseURL/name with the homelab-backup
 // User-Agent; any non-2xx status after redirects is an error.
 // A SIGINT cancels the request and the body reads, which then return the
-// KeyboardInterrupt, as it interrupts urlopen and response.read.
+// KeyboardInterrupt error.
 func openHTTP(name string) (io.ReadCloser, error) {
 	ctx, cancel := errs.InterruptContext()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseBaseURL+"/"+name, nil)

@@ -15,8 +15,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/version"
 )
 
-// Packages are the APT packages install installs before anything else,
-// unchanged from install.sh.
+// Packages are the APT packages install installs before anything else.
 var Packages = []string{
 	"rsync", "restic", "rclone", "age", "ca-certificates", "curl", "openssl",
 	"btrfs-progs", "util-linux",
@@ -34,8 +33,8 @@ func asset(name string) ([]byte, error) {
 	return homelabbackup.Files.ReadFile(name)
 }
 
-// installer is the state of one installation; its fields are
-// install.sh's variables and *_PUBLISHED flags, which drive the rollback.
+// installer is the state of one installation; its fields record
+// what has been published so far, which drives the rollback.
 type installer struct {
 	oldRelease                              string // resolved current release, "" on a first install
 	releaseNext                             string // the new release directory, "" once published
@@ -48,8 +47,7 @@ type installer struct {
 	hadPrevious, hadLauncher                                               bool
 }
 
-// Install ports install.sh: install this binary as a new release and make
-// it current. See the package comment.
+// Install installs this binary as a new release and makes it current. See the package comment.
 func Install() (err error) {
 	if err := quiet("apt-get", "update"); err != nil {
 		return err
@@ -196,7 +194,7 @@ func copySelf(destination string) error {
 }
 
 // prepareHost creates the configuration, state and data directories and
-// the secrets install.sh created, leaving existing content alone.
+// the secrets, leaving existing content alone.
 func prepareHost() error {
 	steps := []struct {
 		mode os.FileMode
@@ -405,7 +403,7 @@ func restorePath(source, destination, description string) {
 	warn("could not roll back %s", description)
 }
 
-// rollback is install.sh's EXIT trap: undo every published step, then
+// rollback runs when Install fails or is interrupted: undo every published step, then
 // remove the temporary files, the unpublished release and its helper image.
 func (in *installer) rollback() {
 	if in.currentPublished {

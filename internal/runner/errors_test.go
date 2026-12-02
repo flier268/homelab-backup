@@ -80,7 +80,7 @@ func TestRunCleanupKeepsPrimaryAndNotes(t *testing.T) {
 	if !errors.Is(primary, original) || primary.Error() != "primary failure" || errs.KindOf(primary) != errs.ValueError {
 		t.Fatalf("primary replaced: %v", primary)
 	}
-	note := "after hook cleanup also failed: RuntimeError: hook exploded"
+	note := "after hook cleanup also failed: hook exploded"
 	if notes := errs.Notes(primary); len(notes) != 1 || notes[0] != note {
 		t.Fatalf("notes %q", notes)
 	}
@@ -101,7 +101,7 @@ func TestRunCleanupCommandErrorIsReported(t *testing.T) {
 		t.Fatalf("stderr %q", errOut.String())
 	}
 	if notes := errs.Notes(primary); len(notes) != 1 ||
-		notes[0] != "service restart cleanup also failed: CommandError: command failed with exit code 1" {
+		notes[0] != "service restart cleanup also failed: command failed with exit code 1" {
 		t.Fatalf("notes %q", notes)
 	}
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
-# In-container entry point shared by every implementation under test.
-# Usage: entry.sh scenarios|fixtures ARGS...
+# In-container entry point of the parity harness.
+# Usage: entry.sh scenarios|shell ARGS...
 # Expects the repository at /w, root, and PARITY_CONTAINER=1.
 set -eu
 if [ "$(id -u)" != 0 ] || [ "${PARITY_CONTAINER:-}" != 1 ]; then
@@ -27,11 +27,10 @@ done
 install -m 0755 "$H/fake.py" /usr/local/bin/parity-action
 
 # Local HTTPS stub for healthchecks pings and GitHub release downloads,
-# trusted through the system store (used by both Python urllib and Go).
+# trusted through the system store.
 if [ ! -f /opt/parity/ca.crt ]; then
     cd /opt/parity
-    # Python 3.13+ verifies with VERIFY_X509_STRICT, which rejects a CA
-    # certificate without a key usage extension.
+    # Strict verifiers reject a CA certificate without a key usage extension.
     openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj '/CN=parity CA' \
         -addext 'keyUsage=critical,keyCertSign,cRLSign' \
         -keyout ca.key -out ca.crt >/dev/null 2>&1
@@ -65,7 +64,6 @@ mode=$1
 shift
 case "$mode" in
     scenarios) python3 -I "$H/runner.py" "$@" ;;
-    fixtures) python3 -I "$W/parity/fixtures/generate.py" "$@" ;;
     shell) sh ;;
     *) echo "entry.sh: unknown mode $mode" >&2; exit 2 ;;
 esac

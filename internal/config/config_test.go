@@ -16,11 +16,11 @@ import (
 )
 
 // skipFixtures lists fixture cases whose outcome depends on a YAML 1.1
-// number form that Go's library resolves differently from PyYAML (the plan
-// leaves these to the library): 0o1 is an integer here and a string in
-// PyYAML. Nothing else is skipped.
+// number form that Go's library resolves differently from earlier
+// releases' YAML library (the difference is left to the library): 0o1 is an
+// integer here and was a string before. Nothing else is skipped.
 var skipFixtures = map[string]string{
-	"version-0o1": "0o1 is a YAML 1.2 octal integer in the Go library, a string in PyYAML",
+	"version-0o1": "Go library reads 0o1 as a YAML 1.2 octal integer; earlier releases read a string",
 }
 
 // capture swaps stdio and returns the stderr buffer.
@@ -258,7 +258,7 @@ func TestConfigFixtures(t *testing.T) {
 	})
 }
 
-// ports GlobalConfigValidationTests.
+// Global configuration validation.
 
 func TestSecureConfigReadErrorIncludesSuggestedFix(t *testing.T) {
 	errOut := capture(t)

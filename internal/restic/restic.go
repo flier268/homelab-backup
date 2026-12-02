@@ -18,7 +18,7 @@ func str(v any) string {
 	return s
 }
 
-// Env ports restic_env: the parent environment plus RESTIC_REPOSITORY,
+// Env returns the parent environment plus RESTIC_REPOSITORY,
 // RESTIC_PASSWORD_FILE, RESTIC_CACHE_DIR, RCLONE_CONFIG and, when
 // rclone.bwlimit is non-empty, RCLONE_BWLIMIT. The password file and the
 // rclone config must be protected regular files.
@@ -43,7 +43,7 @@ func Env(c types.GlobalConfig) (map[string]string, error) {
 	return env, nil
 }
 
-// ClearStaleLocks ports clear_stale_restic_locks: plain "restic unlock"
+// ClearStaleLocks runs plain "restic unlock"
 // (never --remove-all), best effort. A failure is a WARNING and false.
 func ClearStaleLocks(c types.GlobalConfig) bool {
 	env, err := Env(c)

@@ -15,11 +15,10 @@ import (
 	"github.com/flier268/homelab-backup/internal/storage"
 )
 
-// Test seams: the fields of Python's BackupDependencies and the other
-// mock.patch targets of backup.py. Tests that replace them must not call
-// t.Parallel().
+// Test seams for the collaborators of BackupOne and the commands. Tests that
+// replace them must not call t.Parallel().
 var (
-	// BackupDependencies.
+	// BackupOne.
 	now                           = time.Now
 	loadState                     = backupstate.LoadState
 	saveState                     = backupstate.SaveState
@@ -31,13 +30,13 @@ var (
 	runFailureActions             = actions.RunFailureActions
 	removeStage                   = security.ClearControlLeaf
 
-	// cmd_backup.
+	// CmdBackup.
 	loadManifest          = manifest.Manifest
 	loadManifests         = manifest.Manifests
 	backupOne             = BackupOne
 	clearStaleResticLocks = restic.ClearStaleLocks
 
-	// cmd_validate.
+	// CmdValidate.
 	validateControlRoot       = security.ValidateControlRoot
 	validateControlFile       = security.ValidateControlFile
 	which                     = func(name string) bool { _, err := exec.LookPath(name); return err == nil }

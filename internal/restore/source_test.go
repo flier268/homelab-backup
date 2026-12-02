@@ -1,7 +1,6 @@
 package restore
 
-// Ports RestoreSourceTests of tests/test_restore_apply.py: restore_path_source
-// on real temporary trees with real rsync.
+// Tests of restorePathSource on real temporary trees with real rsync.
 
 import (
 	"bytes"
@@ -26,7 +25,7 @@ func quiet(t *testing.T) (*bytes.Buffer, *bytes.Buffer) {
 	return &out, &errOut
 }
 
-// pathInventory ports tests.helpers.path_inventory.
+// pathInventory returns an inventory holding entries.
 func pathInventory(entries ...inventory.InventoryPathModel) *Inventory {
 	return &Inventory{Version: 1, Service: "demo", Paths: entries}
 }

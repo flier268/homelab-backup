@@ -14,8 +14,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// The models mirror the pydantic models (strict, extra='forbid'): no
-// coercion, unknown keys rejected, floats such as 1.0 rejected for integers.
+// The models are strict: no coercion, unknown keys rejected, floats such as
+// 1.0 rejected for integers (the rules earlier releases enforced).
 // Field tags drive the decoder:
 //
 //	inv:"nullable"  null or missing is accepted and gives the zero value
@@ -23,10 +23,11 @@ import (
 //	(none)          required, null rejected
 //	enum:"a,b"      string must be one of the values
 //
-// A *string is "str | None"; Type and CaptureMethod use "" for None.
-// json.Marshal(model) omits the defaults Python omits (to_snapshot_dict).
+// A *string is an optional string; Type and CaptureMethod use "" for absent.
+// json.Marshal(model) omits the defaults that earlier releases omitted.
 
-// InventoryAncestorModel ports InventoryAncestorModel.
+// InventoryAncestorModel is a directory above a path source and its
+// ownership and mode.
 type InventoryAncestorModel struct {
 	Path string `json:"path"`
 	UID  int64  `json:"uid"`
@@ -34,7 +35,7 @@ type InventoryAncestorModel struct {
 	Mode int64  `json:"mode"`
 }
 
-// InventoryPathModel ports InventoryPathModel.
+// InventoryPathModel is one path source of the snapshot.
 type InventoryPathModel struct {
 	ID            string                   `json:"id"`
 	Path          string                   `json:"path"`
@@ -45,7 +46,7 @@ type InventoryPathModel struct {
 	Writers       []string                 `json:"writers,omitempty" inv:"default"`
 }
 
-// InventoryVolumeModel ports InventoryVolumeModel.
+// InventoryVolumeModel is one volume source of the snapshot.
 type InventoryVolumeModel struct {
 	ID            string   `json:"id"`
 	Name          *string  `json:"name,omitempty" inv:"nullable"`
@@ -56,14 +57,14 @@ type InventoryVolumeModel struct {
 	Writers       []string `json:"writers,omitempty" inv:"default"`
 }
 
-// ComposeVolumeIdentityModel ports ComposeVolumeIdentityModel.
+// ComposeVolumeIdentityModel is a Compose volume's logical and actual name.
 type ComposeVolumeIdentityModel struct {
 	ID          string  `json:"id"`
 	LogicalName *string `json:"logical_name,omitempty" inv:"nullable"`
 	ActualName  string  `json:"actual_name"`
 }
 
-// ComposeIdentityModel ports ComposeIdentityModel.
+// ComposeIdentityModel is the Compose project identity of the snapshot.
 type ComposeIdentityModel struct {
 	ProjectName  string                       `json:"project_name"`
 	ComposeFiles []string                     `json:"compose_files"`
@@ -71,14 +72,14 @@ type ComposeIdentityModel struct {
 	Volumes      []ComposeVolumeIdentityModel `json:"volumes"`
 }
 
-// OptionalActionFailureModel ports OptionalActionFailureModel.
+// OptionalActionFailureModel is an optional action that did not succeed.
 type OptionalActionFailureModel struct {
 	Phase  string `json:"phase" enum:"before,after,finally,on_success,on_failure"`
 	Name   string `json:"name"`
 	Result string `json:"result" enum:"failed,timeout"`
 }
 
-// ConsistencyMetadataModel ports ConsistencyMetadataModel.
+// ConsistencyMetadataModel records how consistent the captured data is.
 type ConsistencyMetadataModel struct {
 	Mode                   string                       `json:"mode" enum:"stop,hooks,external,live,snapshot,files"`
 	Guarantee              string                       `json:"guarantee" enum:"btrfs-snapshot,quiesced-copy,best-effort"`
@@ -86,9 +87,10 @@ type ConsistencyMetadataModel struct {
 	Writers                []string                     `json:"writers"`
 }
 
-// RestoreInventoryModel ports RestoreInventoryModel. Compose and Consistency
-// are nil where Python has None. ServiceRelativeDirectorySet ports
-// 'service_relative_directory' in model_fields_set (an explicit null counts).
+// RestoreInventoryModel is the whole inventory of a snapshot. Compose and
+// Consistency are nil when absent. ServiceRelativeDirectorySet records
+// whether service_relative_directory was present in the document (an
+// explicit null counts).
 type RestoreInventoryModel struct {
 	Version                  int64                     `json:"version"`
 	Service                  string                    `json:"service"`
@@ -102,13 +104,13 @@ type RestoreInventoryModel struct {
 	ServiceRelativeDirectorySet bool `json:"-"`
 }
 
-// ModelDump ports model_dump() on an ancestor.
+// ModelDump returns the ancestor as a generic mapping.
 func (a InventoryAncestorModel) ModelDump() map[string]any {
 	return map[string]any{"path": a.Path, "uid": a.UID, "gid": a.GID, "mode": a.Mode}
 }
 
-// ModelDump ports model_dump(mode='json') on the Compose identity: every
-// field present, None as nil.
+// ModelDump returns the Compose identity as a generic mapping: every field
+// present, an absent logical name as nil.
 func (c ComposeIdentityModel) ModelDump() map[string]any {
 	toAny := func(values []string) []any {
 		out := make([]any, len(values))
@@ -133,7 +135,8 @@ func (c ComposeIdentityModel) ModelDump() map[string]any {
 	}
 }
 
-// PathsByID ports paths_by_id. The pointers address the model's own slice.
+// PathsByID indexes the path entries by ID. The pointers address the
+// model's own slice.
 func (m *RestoreInventoryModel) PathsByID() map[string]*InventoryPathModel {
 	out := make(map[string]*InventoryPathModel, len(m.Paths))
 	for i := range m.Paths {
@@ -142,7 +145,7 @@ func (m *RestoreInventoryModel) PathsByID() map[string]*InventoryPathModel {
 	return out
 }
 
-// VolumesByID ports volumes_by_id.
+// VolumesByID indexes the volume entries by ID.
 func (m *RestoreInventoryModel) VolumesByID() map[string]*InventoryVolumeModel {
 	out := make(map[string]*InventoryVolumeModel, len(m.Volumes))
 	for i := range m.Volumes {
@@ -151,7 +154,7 @@ func (m *RestoreInventoryModel) VolumesByID() map[string]*InventoryVolumeModel {
 	return out
 }
 
-// ComposeVolumesByID ports compose_volumes_by_id.
+// ComposeVolumesByID indexes the Compose volume identities by ID.
 func (m *RestoreInventoryModel) ComposeVolumesByID() map[string]*ComposeVolumeIdentityModel {
 	out := map[string]*ComposeVolumeIdentityModel{}
 	if m.Compose != nil {
@@ -162,9 +165,9 @@ func (m *RestoreInventoryModel) ComposeVolumesByID() map[string]*ComposeVolumeId
 	return out
 }
 
-// Parse ports model_validate_json: it decodes and validates an inventory
-// document. The error (a ValueError) names the first offending field. Unlike
-// Python, integers beyond int64 are rejected.
+// Parse decodes and validates an inventory document. The error (an
+// errs.ValueError) names the first offending field. Integers beyond int64
+// are rejected.
 func Parse(payload []byte) (*RestoreInventoryModel, error) {
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
@@ -188,7 +191,7 @@ func Parse(payload []byte) (*RestoreInventoryModel, error) {
 	return model, nil
 }
 
-// FromSnapshotData ports from_snapshot_data for callers that hold Go data
+// FromSnapshotData converts data for callers that hold Go data
 // (staging): the value is marshalled and parsed. A model passes through.
 func FromSnapshotData(data any) (*RestoreInventoryModel, error) {
 	if model, ok := data.(*RestoreInventoryModel); ok {
@@ -318,7 +321,7 @@ func ids[T any](items []T, id func(T) string) []string {
 	return out
 }
 
-// pathParts ports PurePosixPath(path).parts (empty and "." dropped).
+// pathParts splits path into its components (empty and "." dropped).
 func pathParts(path string) []string {
 	var parts []string
 	for _, part := range strings.Split(path, "/") {
@@ -336,7 +339,7 @@ func posix(parts []string) string {
 	return strings.Join(parts, "/")
 }
 
-// validate runs the field and model validators of the Python models.
+// validate runs the field and model validators.
 func (m *RestoreInventoryModel) validate() error {
 	if m.Version != 1 {
 		return fmt.Errorf("version must be 1")

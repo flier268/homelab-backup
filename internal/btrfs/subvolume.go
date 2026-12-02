@@ -18,7 +18,7 @@ import (
 
 var notSubvolumeRE = regexp.MustCompile(`(?i)\bnot (?:a )?(?:btrfs )?subvolume\b`)
 
-// subvolume is what "btrfs subvolume show" reports. ParentUUID "" is None.
+// subvolume is what "btrfs subvolume show" reports. ParentUUID "" means none.
 type subvolume struct {
 	ID         int64
 	UUID       string
@@ -26,7 +26,7 @@ type subvolume struct {
 	ReadOnly   bool
 }
 
-// filesystemUUID ports filesystem_uuid.
+// filesystemUUID returns the UUID of the filesystem containing path.
 func filesystemUUID(path string) (string, error) {
 	result, err := run([]string{"findmnt", "--noheadings", "--output", "UUID", "--target", path},
 		runner.Options{Capture: true})
@@ -59,7 +59,7 @@ func splitLines(s string) []string {
 	})
 }
 
-// parseSubvolumeShow ports _parse_subvolume_show.
+// parseSubvolumeShow parses the output of "btrfs subvolume show".
 func parseSubvolumeShow(path, output string) (subvolume, error) {
 	values := map[string]string{}
 	for _, line := range splitLines(output) {
@@ -96,18 +96,18 @@ func commandDiagnostic(result runner.Result) string {
 	return strings.Join(parts, "\n")
 }
 
-// detailsOptions are subvolume_details' keyword arguments.
+// detailsOptions tune subvolumeDetails.
 type detailsOptions struct {
 	allowPlain bool
-	// filesystemType "" looks the type up with containing_mount.
+	// filesystemType "" looks the type up with containingMount.
 	filesystemType string
 	passFDs        []int
-	// opened is opened_metadata: the fstat of an already opened path,
+	// opened is the fstat of an already opened path,
 	// which is then used as is (not made absolute, not lstat'ed).
 	opened *unix.Stat_t
 }
 
-// subvolumeDetails ports subvolume_details. It returns nil, nil for a
+// subvolumeDetails describes the subvolume at target. It returns nil, nil for a
 // plain directory or a missing path when allowPlain is set.
 func subvolumeDetails(target string, opts detailsOptions) (*subvolume, error) {
 	display := target
@@ -174,12 +174,12 @@ func lstat(name string) (unix.Stat_t, error) {
 	return st, nil
 }
 
-// snapshotParent ports snapshot_parent: the workspace below an anchor.
+// snapshotParent returns the workspace below an anchor.
 func snapshotParent(anchor string) (string, error) {
 	return security.LexicalAbsolute(path.Join(anchor, SnapshotDirectory))
 }
 
-// snapshotWorkspaceAnchor ports snapshot_workspace_anchor: the nearest
+// snapshotWorkspaceAnchor returns the nearest
 // parent of source (never "/") on the same Btrfs filesystem that passes
 // the control-directory checks.
 func snapshotWorkspaceAnchor(source string) (string, error) {
@@ -217,7 +217,7 @@ func anchorCandidate(candidate, sourceUUID string) (bool, error) {
 	return err == nil, err
 }
 
-// validateWorkspace ports _validate_workspace: create the workspace and
+// validateWorkspace creates the workspace and
 // require a root-owned (or, unprivileged, own) real directory of mode 0700.
 func validateWorkspace(workspace string) (string, error) {
 	workspace, err := security.EnsureControlDirectory(workspace)

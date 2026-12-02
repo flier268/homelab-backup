@@ -19,8 +19,9 @@ import (
 
 var noSuchVolume = regexp.MustCompile(`(?i)\bno such volume\b`)
 
-// DockerVolumeExists ports docker_volume_exists. Only a CommandError whose
-// output says "no such volume" means false; any other failure is returned.
+// DockerVolumeExists reports whether a Docker volume exists. Only a
+// CommandError whose output says "no such volume" means false; any other
+// failure is returned.
 func DockerVolumeExists(name string) (bool, error) {
 	_, err := run([]string{"docker", "volume", "inspect", name}, runner.Options{Capture: true})
 	if err == nil {
@@ -32,7 +33,7 @@ func DockerVolumeExists(name string) (bool, error) {
 	return false, err
 }
 
-// ValidateDockerEnvironment ports validate_docker_environment: no
+// ValidateDockerEnvironment checks that there is no
 // DOCKER_HOST/DOCKER_CONTEXT override, a local rootful Unix socket, and no
 // rootless daemon. It returns the endpoint.
 func ValidateDockerEnvironment() (string, error) {
@@ -72,7 +73,7 @@ func ValidateDockerEnvironment() (string, error) {
 // HelperDockerfileEnv names the release-bundled helper Dockerfile.
 const HelperDockerfileEnv = "HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_DOCKERFILE"
 
-// VolumeHelperDockerfile ports volume_helper_dockerfile: the absolute path
+// VolumeHelperDockerfile returns the absolute path
 // of an existing regular file named by HelperDockerfileEnv, or "".
 func VolumeHelperDockerfile() string {
 	value := os.Getenv(HelperDockerfileEnv)
@@ -85,7 +86,7 @@ func VolumeHelperDockerfile() string {
 	return value
 }
 
-// VolumeHelperImagePresent ports volume_helper_image_present. A failing
+// VolumeHelperImagePresent reports whether the helper image exists. A failing
 // inspect is false; a docker that cannot be started is an error.
 func VolumeHelperImagePresent(c types.GlobalConfig) (bool, error) {
 	_, err := run([]string{"docker", "image", "inspect", str(c["volume_helper_image"])}, runner.Options{Capture: true})
@@ -95,7 +96,7 @@ func VolumeHelperImagePresent(c types.GlobalConfig) (bool, error) {
 	return err == nil, err
 }
 
-// EnsureVolumeHelperImage ports ensure_volume_helper_image: rebuild the
+// EnsureVolumeHelperImage rebuilds the
 // rsync helper image from the bundled Dockerfile when it is missing.
 func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 	image := str(c["volume_helper_image"])
@@ -107,7 +108,7 @@ func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 	if dockerfile == "" {
 		return "", errs.Runtime("Docker helper image is missing: %s; rebuild it with "+
 			"`docker build -t %s -f Dockerfile.volume-rsync .` "+
-			"from the homelab-backup source or rerun install.sh", image, image)
+			"from the homelab-backup source or run `backupctl install` again", image, image)
 	}
 	fmt.Fprintf(stdio.Err, "WARNING: Docker helper image %s is missing; rebuilding it from %s\n", image, dockerfile)
 	ctx, err := os.MkdirTemp("", "homelab-backup-helper-")
@@ -121,7 +122,7 @@ func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 	return image, nil
 }
 
-// DockerVolumeDetails ports docker_volume_details: the single object of
+// DockerVolumeDetails returns the single object of
 // "docker volume inspect".
 func DockerVolumeDetails(name string) (map[string]any, error) {
 	result, err := run([]string{"docker", "volume", "inspect", name}, runner.Options{Capture: true})
@@ -143,8 +144,8 @@ func labelsOf(details map[string]any) map[string]any {
 	return labels
 }
 
-// ValidateVolumeIdentity ports validate_volume_identity: with a logical
-// name, the volume's Compose labels must name projectName and logicalName.
+// ValidateVolumeIdentity checks that, with a logical name, the volume's
+// Compose labels name projectName and logicalName.
 func ValidateVolumeIdentity(name, projectName, logicalName string) (map[string]any, error) {
 	details, err := DockerVolumeDetails(name)
 	if err != nil {
@@ -158,7 +159,8 @@ func ValidateVolumeIdentity(name, projectName, logicalName string) (map[string]a
 	return details, nil
 }
 
-// VolumeOwnedByOperation ports volume_owned_by_operation.
+// VolumeOwnedByOperation reports whether the volume was created by the
+// given operation.
 func VolumeOwnedByOperation(name, operationID string) (bool, error) {
 	details, err := DockerVolumeDetails(name)
 	if err != nil {
@@ -167,9 +169,9 @@ func VolumeOwnedByOperation(name, operationID string) (bool, error) {
 	return labelsOf(details)["io.homelab-backup.operation"] == operationID, nil
 }
 
-// RestoreVolumeOptions are create_restore_volume's keyword arguments.
-// Driver, DriverOpts and Labels are raw Compose model values; nil is
-// Python's None, which also decides whether the result is inspected.
+// RestoreVolumeOptions tune CreateRestoreVolume. Driver, DriverOpts and
+// Labels are raw Compose model values; nil means unset, which also
+// decides whether the result is inspected.
 type RestoreVolumeOptions struct {
 	ProjectName string
 	OperationID string
@@ -182,7 +184,7 @@ type RestoreVolumeOptions struct {
 
 type labelPair struct{ key, value string }
 
-// stringMapping is create_restore_volume.string_mapping, with keys
+// stringMapping converts a Compose string mapping to pairs, with keys
 // sorted (Compose emits its maps sorted, so this is the document order).
 func stringMapping(value any, field string, nullAsEmpty bool) ([]labelPair, error) {
 	if value == nil {
@@ -215,7 +217,7 @@ func stringMapping(value any, field string, nullAsEmpty bool) ([]labelPair, erro
 	return out, nil
 }
 
-// update is dict.update on an ordered mapping: existing keys keep their
+// update sets key in an ordered list of pairs: an existing key keeps its
 // position.
 func update(pairs []labelPair, key, value string) []labelPair {
 	for i := range pairs {
@@ -227,7 +229,7 @@ func update(pairs []labelPair, key, value string) []labelPair {
 	return append(pairs, labelPair{key, value})
 }
 
-// CreateRestoreVolume ports create_restore_volume: create a labelled
+// CreateRestoreVolume creates a labelled
 // Docker volume for a restore and verify what Docker created.
 func CreateRestoreVolume(name, service string, source map[string]any, opts RestoreVolumeOptions) error {
 	name, err := manifest.ValidateDockerVolumeName(name, "")
@@ -334,14 +336,14 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 	return nil
 }
 
-// MountConflictOptions are docker_mount_conflicts' keyword arguments; the
-// zero value is Python's default (running containers, writable mounts).
+// MountConflictOptions tune DockerMountConflicts; the zero value checks
+// running containers and writable mounts only.
 type MountConflictOptions struct {
 	IncludeStopped  bool
-	IncludeReadOnly bool // writable_only=False
+	IncludeReadOnly bool // count read-only mounts too
 }
 
-// DockerMountConflicts ports docker_mount_conflicts: the containers that
+// DockerMountConflicts returns the containers that
 // mount one of targetPaths or volumeNames. The docker commands are echoed
 // and their exit status is checked by security.DockerMountUsers.
 func DockerMountConflicts(targetPaths, volumeNames []string, opts MountConflictOptions) ([]string, error) {
@@ -354,7 +356,7 @@ func DockerMountConflicts(targetPaths, volumeNames []string, opts MountConflictO
 	})
 }
 
-// DockerProjectContainers ports docker_project_containers: the IDs of the
+// DockerProjectContainers returns the IDs of the
 // Compose project's (running, or with includeStopped all) containers.
 func DockerProjectContainers(projectName string, includeStopped bool) ([]string, error) {
 	command := []string{"docker", "ps"}
@@ -369,15 +371,15 @@ func DockerProjectContainers(projectName string, includeStopped bool) ([]string,
 	return strings.Fields(result.Stdout), nil
 }
 
-// ResolvedVolume is one (source, actual Docker volume name) pair of
-// resolved_volume_sources.
+// ResolvedVolume is one (source, actual Docker volume name) pair returned by
+// ResolvedVolumeSources.
 type ResolvedVolume struct {
 	Source map[string]any
 	Name   string
 }
 
-// ResolvedVolumeSources ports resolved_volume_sources. model nil asks
-// Compose for each compose_volume source, as Python's model=None does.
+// ResolvedVolumeSources resolves the volume sources to Docker volume
+// names. model nil asks Compose for each compose_volume source.
 func ResolvedVolumeSources(m types.ServiceManifest, model map[string]any) ([]ResolvedVolume, error) {
 	var resolved []ResolvedVolume
 	seen := map[string]string{}
@@ -389,7 +391,7 @@ func ResolvedVolumeSources(m types.ServiceManifest, model map[string]any) ([]Res
 		id := str(source["id"])
 		if previous, ok := seen[name]; ok {
 			return nil, errs.Value("duplicate Docker volume target %s for sources %s and %s",
-				errs.PyRepr(name), errs.PyRepr(previous), errs.PyRepr(id))
+				errs.Quote(name), errs.Quote(previous), errs.Quote(id))
 		}
 		seen[name] = id
 		resolved = append(resolved, ResolvedVolume{Source: source, Name: name})
@@ -405,10 +407,10 @@ func pathTargets(m types.ServiceManifest) []string {
 	return targets
 }
 
-// ValidateNoDockerWriters ports validate_no_docker_writers: refuse while
+// ValidateNoDockerWriters refuses while
 // the project still runs (if it must be stopped) or while a container
 // mounts a path or volume source writable. projectName is the Compose
-// identity's project_name.
+// identity's project name.
 func ValidateNoDockerWriters(m types.ServiceManifest, projectName string, resolved []ResolvedVolume, projectMustBeStopped bool) error {
 	if projectMustBeStopped {
 		running, err := DockerProjectContainers(projectName, false)
@@ -433,7 +435,7 @@ func ValidateNoDockerWriters(m types.ServiceManifest, projectName string, resolv
 	return nil
 }
 
-// DockerWriterMaps ports docker_writer_maps: per path source and per
+// DockerWriterMaps returns, per path source and per
 // volume source, the containers that mount it writable. Sources without
 // writers are absent.
 func DockerWriterMaps(m types.ServiceManifest, resolved []ResolvedVolume) (paths, volumes map[string][]string, err error) {
@@ -467,7 +469,7 @@ type ComposeVolumeIdentity struct {
 	ActualName  string  `json:"actual_name"`
 }
 
-// ComposeIdentity is compose_identity's mapping, shaped like
+// ComposeIdentity is the Compose identity recorded in the inventory, shaped like
 // inventory.ComposeIdentityModel.
 type ComposeIdentity struct {
 	ProjectName  string                  `json:"project_name"`
@@ -476,8 +478,8 @@ type ComposeIdentity struct {
 	Volumes      []ComposeVolumeIdentity `json:"volumes"`
 }
 
-// ComposeIdentityOf ports compose_identity for an already loaded Compose
-// model and resolved volumes (every production caller has both).
+// ComposeIdentityOf builds the Compose identity from an already loaded
+// Compose model and resolved volumes.
 func ComposeIdentityOf(m types.ServiceManifest, model map[string]any, resolved []ResolvedVolume) ComposeIdentity {
 	project := str(model["name"])
 	if !truthy(model["name"]) {
@@ -507,7 +509,7 @@ func ComposeIdentityOf(m types.ServiceManifest, model map[string]any, resolved [
 	return identity
 }
 
-// Hooks ports hooks: run each consistency.<key> hook with bash in the
+// Hooks runs each consistency.<key> hook with bash in the
 // service directory.
 func Hooks(m types.ServiceManifest, key string) error {
 	consistency, _ := m["consistency"].(map[string]any)
@@ -519,8 +521,7 @@ func Hooks(m types.ServiceManifest, key string) error {
 	return nil
 }
 
-// RunningServices ports running_services: the Compose services that are
-// running now.
+// RunningServices returns the Compose services that are running now.
 func RunningServices(m types.ServiceManifest) ([]string, error) {
 	result, err := manifest.ComposeRun(m, []string{"ps", "--services", "--filter", "status=running"},
 		runner.Options{Capture: true}, run)

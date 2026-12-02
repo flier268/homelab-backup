@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Python's tests build naive datetimes; they behave like UTC (no fixup, no
-// offsets), so the Go ports use UTC.
+// utc builds a naive-looking time that behaves like UTC (no fixup, no
+// offsets).
 func utc(y int, mo time.Month, d, h, mi int) time.Time {
 	return time.Date(y, mo, d, h, mi, 0, 0, time.UTC)
 }

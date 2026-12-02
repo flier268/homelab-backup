@@ -8,12 +8,12 @@ import (
 	"github.com/flier268/homelab-backup/internal/runner"
 )
 
-// DockerMountUsersOptions are docker_mount_users' keyword arguments; the
-// zero value is Python's default.
+// DockerMountUsersOptions tune DockerMountUsers; the zero value lists
+// running containers and counts writable mounts only.
 type DockerMountUsersOptions struct {
 	// IncludeStopped lists all containers (docker ps -aq).
 	IncludeStopped bool
-	// IncludeReadOnly is writable_only=False: read-only mounts count too.
+	// IncludeReadOnly counts read-only mounts too.
 	IncludeReadOnly bool
 	// Run replaces the package runner. It is called with Options{Quiet,
 	// Capture, NoCheck}; a caller's wrapper may override them (storage
@@ -32,9 +32,9 @@ type dockerContainer struct {
 	} `json:"Mounts"`
 }
 
-// DockerMountUsers ports security.docker_mount_users: the Id (or Name) of
-// every container with a bind mount overlapping one of targetPaths or a
-// volume mount of one of volumeNames.
+// DockerMountUsers returns the Id (or Name) of every container with a bind
+// mount overlapping one of targetPaths or a volume mount of one of
+// volumeNames.
 func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOptions) ([]string, error) {
 	if len(targetPaths) == 0 && len(volumeNames) == 0 {
 		return nil, nil
@@ -66,7 +66,7 @@ func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOp
 	if inspected.ReturnCode != 0 {
 		return nil, errs.Runtime("cannot inspect Docker containers")
 	}
-	targets := make([]pyPath, len(targetPaths))
+	targets := make([]posixPath, len(targetPaths))
 	for i, path := range targetPaths {
 		if targets[i], err = lexicalAbsolute(path); err != nil {
 			return nil, err
@@ -105,7 +105,7 @@ func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOp
 	return users, nil
 }
 
-func overlapsAny(source pyPath, targets []pyPath) bool {
+func overlapsAny(source posixPath, targets []posixPath) bool {
 	for _, target := range targets {
 		if source.contains(target) || target.contains(source) {
 			return true

@@ -2,6 +2,6 @@ package security
 
 import "github.com/flier268/homelab-backup/internal/runner"
 
-// run is replaced by tests; see package runner. Python falls back to
-// subprocess.run here (validate_source_tree, docker_mount_users).
+// run executes commands (validateSourceTree, DockerMountUsers); tests
+// replace it. See package runner.
 var run runner.Func = runner.Run

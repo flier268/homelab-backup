@@ -1,7 +1,7 @@
 """Normalisation of recorded scenario output.
 
 Every rule replaces a value that legitimately differs between runs (or
-between Python and Go for reasons that are not behaviour) with a
+between implementations for reasons that are not behaviour) with a
 placeholder that still keeps the *shape* of the value, so a format change
 (``Z`` instead of ``+08:00``, dropped microseconds, float vs int) is still a
 diff. Rules are applied line by line in this order; README.md lists them.
@@ -35,8 +35,7 @@ RULES = (
     #    all zero) are left alone so it stays visible which one was used.
     ('restore-id', re.compile(r'\b(?!\d{8}-000000-0{8}\d\b)\d{8}-\d{6}-\d{9}\b'),
      '<RESTORE_ID>'),
-    # 3. fd numbers: Python passes fds with their own number, Go's
-    #    ExtraFiles renumbers from 3. What the fd points at is logged
+    # 3. fd numbers: Go's ExtraFiles renumbers passed fds from 3. What the fd points at is logged
     #    separately ("fd: ... -> target") and is not normalised.
     ('fd', re.compile(r'/proc/self/fd/\d+'), '/proc/self/fd/<FD>'),
     # 4. Random temp directory suffixes (tempfile / os.MkdirTemp).

@@ -21,19 +21,20 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// Test seams, one per Python mock.patch target (subprocess_identity,
-// Popen) plus the kill grace period.
+// Test seams: the credential lookup, the process start, the kill grace
+// period and the wait after an interrupt.
 var (
 	subprocessIdentity = identity.SubprocessIdentity
 	startProcess       = (*exec.Cmd).Start
 	killGrace          = 2 * time.Second
-	// sigintWait is Popen._sigint_wait_secs.
+	// sigintWait is how long an interrupted wait gives the action to exit.
 	sigintWait = 250 * time.Millisecond
 )
 
 var bashArgv = []string{"/bin/bash", "-euo", "pipefail", "-c"}
 
-// runOneAction ports _run_action.
+// runOneAction runs one action in phase of operation, echoing its output
+// and returning its failure.
 func runOneAction(action map[string]any, m types.ServiceManifest, operation, phase string, extraEnv map[string]string) error {
 	name := text(action["name"])
 	script, isScript := action["script"]
@@ -44,7 +45,7 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 	} else {
 		argv = append([]string(nil), stringList(action["command"])...)
 		if len(argv) == 0 {
-			return errs.Value("action %s has no command", errs.PyRepr(name))
+			return errs.Value("action %s has no command", errs.Quote(name))
 		}
 	}
 	timeout, err := integer(action["timeout"], 30)
@@ -74,7 +75,7 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 		return err
 	}
 	if executable == "" {
-		return errs.Runtime("action %s executable was not found: %s", errs.PyRepr(name), argv[0])
+		return errs.Runtime("action %s executable was not found: %s", errs.Quote(name), argv[0])
 	}
 	argv[0] = executable
 	display := argv
@@ -83,7 +84,7 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 		display = append(append([]string(nil), bashArgv...), "<inline script>")
 		shown = "/bin/bash -euo pipefail -c <inline script>"
 	}
-	fmt.Fprintf(stdio.Out, "+ [%s.%s %s as %d:%d] %s\n", operation, phase, errs.PyRepr(name), record.UID, record.GID, shown)
+	fmt.Fprintf(stdio.Out, "+ [%s.%s %s as %d:%d] %s\n", operation, phase, errs.Quote(name), record.UID, record.GID, shown)
 
 	credential, err := subprocessIdentity(user)
 	if err != nil {
@@ -115,8 +116,8 @@ type outcome struct {
 	timedOut       bool
 }
 
-// spawn is the Popen(start_new_session=True, stdout=PIPE, stderr=PIPE) and
-// communicate(timeout) of _run_action. The wait covers the child's exit and
+// spawn starts argv in its own session with stdout and stderr captured and
+// waits for it, up to timeout. The wait covers the child's exit and
 // EOF on both pipes, so a grandchild still holding them keeps the action
 // running. On timeout the process group gets SIGTERM, then SIGKILL after
 // killGrace, and spawn waits for the output to be complete.
@@ -179,9 +180,9 @@ func spawn(argv []string, dir string, env []string, credential *syscall.Credenti
 	return out, nil
 }
 
-// interrupted is a KeyboardInterrupt in _run_action's communicate(): the
+// interrupted handles an interrupt while waiting for an action: the
 // action runs in its own session, so the terminal's SIGINT did not reach
-// it. Popen.communicate waits sigintWait for it to exit and re-raises;
+// it. It waits sigintWait for the action to exit and returns the interrupt;
 // nothing kills the process group and no output is echoed, so the action
 // keeps running on its own.
 func interrupted(done <-chan struct{}) error {
@@ -192,7 +193,7 @@ func interrupted(done <-chan struct{}) error {
 	return errs.TakeInterrupt()
 }
 
-// killGroup is os.killpg, ignoring ProcessLookupError as Python does.
+// killGroup signals a process group, ignoring a group that is already gone.
 func killGroup(pgid int, signal syscall.Signal) error {
 	if err := syscall.Kill(-pgid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return errs.FromOS(err)
@@ -200,7 +201,7 @@ func killGroup(pgid int, signal syscall.Signal) error {
 	return nil
 }
 
-// ActionExecutable ports action_executable: the trusted path to run for
+// ActionExecutable returns the trusted path to run for
 // command[0], or "" when there is none. A name without a slash is looked up
 // on the fixed PATH; a relative path is refused. For root the file must
 // pass validateRootExecutable (/bin/bash is first resolved to its
@@ -213,7 +214,7 @@ func ActionExecutable(command []string, runAs any) (string, error) {
 		if !strings.HasPrefix(executable, "/") {
 			return "", nil
 		}
-		candidate = purePath(executable)
+		candidate = cleanPath(executable)
 	} else {
 		if _, err := identity.AccountFor(runAs); err != nil {
 			return "", err
@@ -222,7 +223,7 @@ func ActionExecutable(command []string, runAs any) (string, error) {
 		if candidate == "" {
 			return "", nil
 		}
-		candidate = purePath(candidate)
+		candidate = cleanPath(candidate)
 	}
 	record, err := identity.AccountFor(runAs)
 	if err != nil {
@@ -247,8 +248,8 @@ func ActionExecutable(command []string, runAs any) (string, error) {
 	return candidate, nil
 }
 
-// validateRootExecutable ports _validate_root_executable: candidate and
-// every parent directory up to / must be root-owned, not symlinks and not
+// validateRootExecutable checks that candidate and
+// every parent directory up to / are root-owned, not symlinks and not
 // writable by group or others. A missing candidate is "", other lstat
 // errors are returned.
 func validateRootExecutable(candidate string) (string, error) {
@@ -281,7 +282,7 @@ func rootOwnedNotWritable(info os.FileInfo) bool {
 	return ok && st.Uid == 0 && st.Mode&0o022 == 0
 }
 
-// which is shutil.which(name, path=pathList) for a name without a slash.
+// which finds an executable file called name (no slash) in pathList.
 func which(name, pathList string) string {
 	for _, dir := range filepath.SplitList(pathList) {
 		candidate := filepath.Join(dir, name)
@@ -292,10 +293,10 @@ func which(name, pathList string) string {
 	return ""
 }
 
-// purePath is str(PurePosixPath(p)): empty and "." components and a
+// cleanPath normalises p lexically: empty and "." components and a
 // trailing slash are dropped, ".." is kept, and exactly two leading
 // slashes stay as they are.
-func purePath(p string) string {
+func cleanPath(p string) string {
 	root := ""
 	if strings.HasPrefix(p, "/") {
 		root = "/"
@@ -312,7 +313,7 @@ func purePath(p string) string {
 	return root + strings.Join(parts, "/")
 }
 
-// parent is PurePosixPath.parent for a purePath result.
+// parent is the lexical parent directory of a cleanPath result.
 func parent(p string) string {
 	i := strings.LastIndex(p, "/")
 	switch {
@@ -324,7 +325,7 @@ func parent(p string) string {
 	return p[:i]
 }
 
-// setEnv is dict.update for one key: an existing key keeps its position.
+// setEnv sets one key of env: an existing key keeps its position.
 func setEnv(env []string, key, value string) []string {
 	for i, kv := range env {
 		if strings.HasPrefix(kv, key+"=") {

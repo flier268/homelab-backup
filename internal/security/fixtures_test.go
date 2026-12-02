@@ -171,7 +171,7 @@ func checkFixtureOutcome(t *testing.T, c fixtureCase, result any, err error) {
 		}
 		// Error kinds stay behaviour: callers branch on them.
 		if errs.KindOf(err).Name() != c.Expected.ErrorType {
-			t.Errorf("error kind %s, Python raised %s", errs.KindOf(err).Name(), c.Expected.ErrorType)
+			t.Errorf("error kind %s, fixture expects %s", errs.KindOf(err).Name(), c.Expected.ErrorType)
 		}
 		return
 	}

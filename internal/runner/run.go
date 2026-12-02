@@ -21,30 +21,28 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
-// Options are common.run's keyword arguments. The zero value is
-// run(cmd): check=True, capture=False, inherited cwd and environment.
+// Options configure Run. The zero value checks the exit status, captures
+// and replays output, and uses the inherited cwd and environment.
 type Options struct {
-	// Dir is cwd=; "" runs in the current directory.
+	// Dir is the working directory; "" runs in the current directory.
 	Dir string
-	// Env is env=; nil inherits os.Environ(), a non-nil map (even an
-	// empty one) is the complete environment. Use Environ() for
-	// os.environ.copy().
+	// Env nil inherits os.Environ(); a non-nil map (even an empty one) is
+	// the complete environment. Use Environ() for a copy of the current one.
 	Env map[string]string
-	// NoCheck is check=False: a non-zero exit is not an error.
+	// NoCheck means a non-zero exit is not an error.
 	NoCheck bool
-	// Capture is capture=True: output is returned and not replayed.
+	// Capture returns the output in Result instead of replaying it.
 	Capture bool
-	// PassFDs is pass_fds=. See the package comment.
+	// PassFDs lists descriptors the child inherits. See the package comment.
 	PassFDs []int
-	// Quiet suppresses the "+ cmd" line. Use it where the Python code calls
-	// subprocess.run directly instead of common.run.
+	// Quiet suppresses the "+ cmd" line.
 	Quiet bool
-	// Timeout is subprocess.run's timeout=; 0 means none. When it expires
-	// the child is killed and a TimeoutExpired error is returned.
+	// Timeout of 0 means none. When it expires the child is killed and a
+	// TimeoutExpired error is returned.
 	Timeout time.Duration
 }
 
-// Result is the CompletedProcess Python returns.
+// Result describes a finished command.
 type Result struct {
 	// Argv is the command as the caller wrote it.
 	Argv []string
@@ -63,13 +61,13 @@ type Result struct {
 // for explicit runner parameters.
 type Func func(argv []string, opts Options) (Result, error)
 
-// Run ports common.run. See the package comment for the exact behaviour.
+// Run runs argv. See the package comment for the exact behaviour.
 func Run(argv []string, opts Options) (Result, error) {
 	if len(argv) == 0 {
 		panic("runner.Run: empty argv")
 	}
-	// A SIGINT that arrived since the last blocking point is Python's
-	// KeyboardInterrupt raised before subprocess.run: nothing is started.
+	// A SIGINT that arrived since the last blocking point is delivered as a
+	// KeyboardInterrupt before anything is started.
 	if err := errs.TakeInterrupt(); err != nil {
 		return Result{Argv: append([]string(nil), argv...)}, err
 	}
@@ -117,7 +115,7 @@ func Run(argv []string, opts Options) (Result, error) {
 		awaitInterruptRace()
 	}
 	// A SIGINT during the run is a KeyboardInterrupt whatever the child's
-	// status: Python raises it from communicate()/wait().
+	// status.
 	if err := errs.TakeInterrupt(); err != nil {
 		return result, err
 	}
@@ -155,24 +153,22 @@ func Run(argv []string, opts Options) (Result, error) {
 
 // Interrupt timing, replaced by tests.
 var (
-	// sigintWait is Popen._sigint_wait_secs: how long an interrupted run
-	// waits for the child, which normally got the terminal's SIGINT too,
+	// sigintWait is how long an interrupted run waits for the child, which normally got the terminal's SIGINT too,
 	// before killing it.
 	sigintWait = 250 * time.Millisecond
 	// interruptRace is how long a failed child's status waits for the
 	// SIGINT that may have killed it to be recorded. The terminal signals
 	// the child and backupctl at once, but the signal reaches Go code
 	// through a goroutine, which can lose the race against the child's
-	// exit; Python, blocked in waitpid, always sees the signal first.
+	// exit.
 	interruptRace = 50 * time.Millisecond
 )
 
-// wait waits for cmd, killing it when ctx expires (subprocess.run's
-// timeout kills with SIGKILL and then collects the output). On a SIGINT it
-// does what subprocess.run does for a KeyboardInterrupt: wait sigintWait
-// for the child, SIGKILL it if it is still running, and return without
-// reaping it or reading the rest of its output (interrupted is true; the
-// interrupt stays pending for the caller to take).
+// wait waits for cmd, killing it with SIGKILL when ctx expires and then
+// collecting its output. On a SIGINT it waits sigintWait for the child,
+// SIGKILLs it if it is still running, and returns without reaping it or
+// reading the rest of its output (interrupted is true; the interrupt stays
+// pending for the caller to take).
 func wait(ctx context.Context, cmd *exec.Cmd) (err error, killed, interrupted bool) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -206,8 +202,7 @@ func awaitInterruptRace() {
 	}
 }
 
-// Environ returns a copy of the current environment as a map, the Go form
-// of os.environ.copy().
+// Environ returns a copy of the current environment as a map.
 func Environ() map[string]string {
 	env := make(map[string]string)
 	for _, kv := range os.Environ() {
@@ -244,11 +239,11 @@ func envList(env map[string]string) []string {
 	return list
 }
 
-// lookPath resolves argv[0] like Python's subprocess: names containing a
-// slash are used as given; others are searched on PATH from env (or from
-// the process environment when env is nil), defaulting to /bin:/usr/bin.
-// As in CPython, a non-executable match only matters when nothing better is
-// found, and then yields PermissionError instead of FileNotFoundError.
+// lookPath resolves argv[0]: names containing a slash are used as given;
+// others are searched on PATH from env (or from the process environment
+// when env is nil), defaulting to /bin:/usr/bin. A non-executable match
+// only matters when nothing better is found, and then yields a
+// PermissionError instead of FileNotFoundError.
 func lookPath(name string, env map[string]string) (string, error) {
 	if strings.Contains(name, "/") {
 		return name, nil
@@ -281,7 +276,7 @@ func lookPath(name string, env map[string]string) (string, error) {
 	return "", errs.OSErrorFor(errno, name)
 }
 
-// startError maps an exec start failure to the OSError Python raises.
+// startError maps an exec start failure to an OSError-kind error.
 func startError(err error, argv0, dir string) error {
 	errno := syscall.Errno(0)
 	if !errors.As(err, &errno) {
@@ -296,8 +291,8 @@ func startError(err error, argv0, dir string) error {
 	}
 	filename := argv0
 	if dir != "" {
-		// Python reports cwd when the child's chdir failed. Go reports
-		// both cases the same way, so check the directory.
+		// The error should name cwd when the child's chdir failed. Go
+		// reports both cases the same way, so check the directory.
 		if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() || syscall.Access(dir, 1) != nil {
 			filename = dir
 		}
@@ -306,13 +301,9 @@ func startError(err error, argv0, dir string) error {
 }
 
 func timeoutError(argv []string, timeout time.Duration) error {
-	items := make([]string, len(argv))
-	for i, arg := range argv {
-		items[i] = errs.PyRepr(arg)
-	}
 	seconds := strconv.FormatFloat(timeout.Seconds(), 'f', -1, 64)
 	return errs.New(errs.TimeoutExpired, fmt.Sprintf(
-		"Command '[%s]' timed out after %s seconds", strings.Join(items, ", "), seconds))
+		"command timed out after %s seconds: %s", seconds, shlex.Join(argv)))
 }
 
 func returnCode(state *os.ProcessState) int {

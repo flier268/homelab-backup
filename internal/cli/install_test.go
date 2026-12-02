@@ -36,7 +36,7 @@ func TestInstallAndUninstallRequireRoot(t *testing.T) {
 	}
 }
 
-// Replaces TestUninstallerHelpDoesNotRequireRoot (uninstall.sh --help).
+// uninstall --help does not require root.
 func TestUninstallerHelpDoesNotRequireRoot(t *testing.T) {
 	patch(t, &geteuid, func() int { t.Error("root check reached"); return 1000 })
 	out, _ := capture(t)

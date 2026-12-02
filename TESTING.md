@@ -1,6 +1,6 @@
 # Testing
 
-## Go 實作（安裝與執行的實作）
+## Go 測試與建置
 
 macOS 開發機不需安裝 Go；所有 Go 指令都經 `scripts/go-test.sh` 在固定版本的
 `golang` container 內以非 root 執行：
@@ -153,8 +153,8 @@ binary（含尚未改名的 `backupctl-linux-*`）或腳本直接或間接啟動
 在舊 Python 版的 `install.sh` 執行期間暫時移除 sentinel（dpkg 無法替換被 bind
 mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再次以 canary 確認。
 
-這些檢查原本用來逐項比對 Go 與（已移除的）Python 實作；比對的兩邊現在都是
-已安裝的 `backupctl`，因此每個 phase 仍會執行，絕對性的斷言照樣成立。
+每個 phase 的斷言都是絕對性的：直接檢查已安裝的 `backupctl` 的輸出、檔案與外部
+指令，不與其他實作比對。
 
 接著建立 files、stop、hooks、live、Btrfs snapshot 等真實 Docker Compose 服務與
 本機 restic repository，逐項驗證：唯讀指令、備份內容與 inventory、服務狀態、

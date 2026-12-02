@@ -34,8 +34,8 @@ type run1 struct {
 	err       error
 }
 
-// runUpgrade ports UpgradeTests.run_upgrade: Upgrade() against fake release
-// assets. A value that is an error is returned by the fake _open.
+// runUpgrade runs Upgrade() against fake release assets. A value that is an
+// error is returned by the fake openAsset.
 func runUpgrade(t *testing.T, files map[string]any, installerStatus int) run1 {
 	t.Helper()
 	var result run1
@@ -323,7 +323,7 @@ func TestInstallerStartFailureIsAnUpgradeFailure(t *testing.T) {
 	assertUpgradeError(t, r.err, `^upgrade failed: .*/bin/bash`)
 	opts := r.installs[0].opts
 	if !opts.Quiet || !opts.NoCheck {
-		t.Fatalf("subprocess.run is called directly: no echo line, check=False; got %+v", opts)
+		t.Fatalf("the installer must run quietly without exit-status checking; got %+v", opts)
 	}
 }
 

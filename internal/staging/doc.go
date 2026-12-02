@@ -1,5 +1,5 @@
-// Package staging replaces homelab_backup/staging.py: StageService builds
-// <staging_root>/<service> for one backup.
+// Package staging builds the staging tree for one backup: StageService
+// creates <staging_root>/<service>.
 //
 // Order: legacy-action warnings, manifest validation, recovery of a stale
 // Btrfs snapshot journal, the overlap checks, then the stage is recreated

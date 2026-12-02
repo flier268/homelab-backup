@@ -21,8 +21,8 @@ func exit(format string, args ...any) error {
 	return errs.ExitMessage("ERROR: " + fmt.Sprintf(format, args...))
 }
 
-// ConfigLockPath ports config_lock_path: the lock_file of a protected
-// config.yaml, which must be an absolute path.
+// ConfigLockPath returns the lock_file of a protected config.yaml, which
+// must be an absolute path.
 func ConfigLockPath(configPath string) (string, error) {
 	v, err := config.LoadYAML(configPath, true)
 	if errs.Is(err, errs.OSError) || errs.Is(err, errs.ValueError) || errs.Is(err, config.YAMLError) {
@@ -39,7 +39,7 @@ func ConfigLockPath(configPath string) (string, error) {
 	return lock, nil
 }
 
-// ValidateLockPath ports validate_lock_path: the lock's parent must be a
+// ValidateLockPath checks a lock path: its parent must be a
 // private directory of the effective user and an existing lock a regular
 // file of that user.
 func ValidateLockPath(lock string) error {
@@ -65,14 +65,12 @@ func ValidateLockPath(lock string) error {
 	return nil
 }
 
-// PreflightBundle ports preflight_bundle: validate a restored configs/
-// directory (members, password, config.yaml, rclone.conf) before anything is
-// installed.
+// PreflightBundle validates a restored configs/ directory (members,
+// password, config.yaml, rclone.conf) before anything is installed.
 //
-// Deviation: config.yaml is validated through config.Cfg, which reads it as
-// a protected control file (root-owned, not writable by others) where
-// Python's load_yaml reads it unprotected, and which applies the
-// HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE override.
+// config.yaml is validated through config.Cfg, which reads it as a
+// protected control file (root-owned, not writable by others) and applies
+// the HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE override.
 func PreflightBundle(sourceRoot string) error {
 	root := filepath.Join(sourceRoot, "configs")
 	passwordPath := filepath.Join(root, "restic-password")
@@ -118,7 +116,7 @@ func PreflightBundle(sourceRoot string) error {
 	}
 	for name, typ := range remotes {
 		if strings.TrimSpace(typ) == "" {
-			return exit("rclone remote %s is missing a type", errs.PyRepr(name))
+			return exit("rclone remote %s is missing a type", errs.Quote(name))
 		}
 	}
 	repository, _ := cfg["repository"].(string)
@@ -172,7 +170,7 @@ func parseRcloneConfig(path string) (map[string]string, error) {
 			opt = ""
 			switch _, seen := options[name]; {
 			case seen:
-				return nil, errs.Value("section %s already exists", errs.PyRepr(name))
+				return nil, errs.Value("section %s already exists", errs.Quote(name))
 			case name == "DEFAULT":
 				cur = defaults
 			default:
@@ -187,11 +185,11 @@ func parseRcloneConfig(path string) (map[string]string, error) {
 		}
 		i := strings.IndexAny(value, "=:")
 		if i < 0 || strings.TrimSpace(value[:i]) == "" {
-			return nil, errs.Value("line %d: cannot parse %s", n+1, errs.PyRepr(value))
+			return nil, errs.Value("line %d: cannot parse %s", n+1, errs.Quote(value))
 		}
 		opt = strings.ToLower(strings.TrimSpace(value[:i]))
 		if _, dup := cur[opt]; dup {
-			return nil, errs.Value("option %s in section %s already exists", errs.PyRepr(opt), errs.PyRepr(curName))
+			return nil, errs.Value("option %s in section %s already exists", errs.Quote(opt), errs.Quote(curName))
 		}
 		cur[opt] = &strings.Builder{}
 		cur[opt].WriteString(strings.TrimSpace(value[i+1:]))

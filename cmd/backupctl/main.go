@@ -1,5 +1,5 @@
-// Command backupctl is the Go port of the Python backupctl CLI. It stays a
-// thin entry point; everything lives in internal/cli.
+// Command backupctl is the backup and restore CLI. It stays a thin entry
+// point; everything lives in internal/cli.
 package main
 
 import (
@@ -17,8 +17,7 @@ func main() {
 	// every time and keep install from replacing a broken release.
 	if !cli.ManagesReleases(os.Args[1:]) {
 		// Before the SIGINT handler: Ctrl-C while waiting for the release
-		// lease simply ends the process, as it did with the Python
-		// launcher.
+		// lease simply ends the process.
 		if err := launcher.Prepare(); err != nil {
 			fmt.Fprintf(stdio.Err, "ERROR: %v\n", err)
 			os.Exit(1)

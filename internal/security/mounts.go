@@ -10,8 +10,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// MountRecord ports security.MountRecord. FilesystemRoot and MountPoint are
-// the decoded, pathlib-normalised mountinfo fields.
+// MountRecord is one /proc/self/mountinfo line. FilesystemRoot and
+// MountPoint are the decoded, lexically normalised fields.
 type MountRecord struct {
 	MountID        int
 	ParentID       int
@@ -23,7 +23,7 @@ type MountRecord struct {
 }
 
 // decodeField is _decode_mountinfo: sequential replacement, so "\134040"
-// decodes to "\040", as in Python.
+// decodes to "\040".
 func decodeField(value string) string {
 	for _, r := range [][2]string{{`\040`, " "}, {`\011`, "\t"}, {`\012`, "\n"}, {`\134`, `\`}} {
 		value = strings.ReplaceAll(value, r[0], r[1])
@@ -31,7 +31,7 @@ func decodeField(value string) string {
 	return value
 }
 
-// mountRecords ports security.mount_records; path "" reads
+// mountRecords parses a mountinfo file; path "" reads
 // /proc/self/mountinfo.
 func mountRecords(path string) ([]MountRecord, error) {
 	if path == "" {
@@ -42,7 +42,7 @@ func mountRecords(path string) ([]MountRecord, error) {
 		return nil, errs.Runtime("cannot inspect mounted filesystems: %w", err)
 	}
 	if !utf8.Valid(data) {
-		// Python's read_text(encoding='utf-8') raises a ValueError here.
+		// Invalid UTF-8 is a ValueError.
 		return nil, errs.Value("%s is not valid UTF-8", path)
 	}
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
@@ -82,15 +82,14 @@ func parseMountLine(line string) (MountRecord, bool) {
 	}, true
 }
 
-// ContainingMount ports security.containing_mount: the mount with the
+// ContainingMount returns the mount with the
 // longest mount point containing path (the higher mount id on a tie), read
 // from /proc/self/mountinfo.
 func ContainingMount(path string) (MountRecord, error) {
 	return containingMount(path, nil)
 }
 
-// containingMount takes records for tests; nil or empty reads mountinfo,
-// as Python's "records or mount_records()".
+// containingMount takes records for tests; nil or empty reads mountinfo.
 func containingMount(path string, records []MountRecord) (MountRecord, error) {
 	p, err := lexicalAbsolute(path)
 	if err != nil {
@@ -120,7 +119,7 @@ func containingMount(path string, records []MountRecord) (MountRecord, error) {
 
 // nestedMount returns the first (sorted) mount point strictly below root,
 // skipping skip, or "".
-func nestedMount(root, skip pyPath, records []MountRecord) string {
+func nestedMount(root, skip posixPath, records []MountRecord) string {
 	var nested []string
 	for _, item := range records {
 		mount := parsePath(item.MountPoint)
@@ -134,7 +133,7 @@ func nestedMount(root, skip pyPath, records []MountRecord) string {
 	return slices.Min(nested)
 }
 
-// validateMountBoundary ports security.validate_mount_boundary: refuse a
+// validateMountBoundary refuses a
 // mount below root other than root's own mount. Nil or empty records read
 // mountinfo.
 func validateMountBoundary(root string, records []MountRecord) (MountRecord, error) {
@@ -158,9 +157,9 @@ func validateMountBoundary(root string, records []MountRecord) (MountRecord, err
 	return anchor, nil
 }
 
-// ValidateDataMountBoundary ports security.validate_data_mount_boundary:
-// refuse mounts nested below path, which may itself be a mount point
-// (rsync --one-file-system would silently skip them).
+// ValidateDataMountBoundary refuses mounts nested below path, which may
+// itself be a mount point (rsync --one-file-system would silently skip
+// them).
 func ValidateDataMountBoundary(path string) error {
 	records, err := mountRecords("")
 	if err != nil {
@@ -169,8 +168,8 @@ func ValidateDataMountBoundary(path string) error {
 	return validateDataMountBoundary(path, records)
 }
 
-// validateDataMountBoundary checks against the given records (Python's
-// records= argument; an empty slice means no mounts).
+// validateDataMountBoundary checks against the given records (an empty
+// slice means no mounts).
 func validateDataMountBoundary(path string, records []MountRecord) error {
 	p, err := lexicalAbsolute(path)
 	if err != nil {

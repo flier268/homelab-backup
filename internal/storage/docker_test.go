@@ -17,7 +17,7 @@ import (
 
 var helperConfig = types.GlobalConfig{"volume_helper_image": "helper"}
 
-// RuntimeValidationTests (tests/test_storage.py)
+// Runtime validation and volume cases.
 
 func TestRestoreVolumeMapsComposeDriverOptionsAndLabels(t *testing.T) {
 	fake := runnertest.Install(t, &run)
@@ -352,7 +352,7 @@ func TestVolumeRestoreRevalidatesStagedDirectoryWithoutFollowingLinks(t *testing
 	}
 }
 
-// tests/test_restore_apply.py, the cases that call storage.sync_volumes.
+// Restore cases that call SyncVolumes.
 
 func TestMissingVolumeSourceNeverRunsDocker(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "restore")
@@ -399,7 +399,7 @@ func TestVolumeRestorePreservesExcludedTargets(t *testing.T) {
 	}
 }
 
-// EnsureHelperImageTests (tests/test_helper_image.py)
+// Helper image rebuild cases.
 
 const helperTag = "homelab/volume-rsync:release.test"
 
@@ -446,7 +446,7 @@ func TestMissingImageWithoutDockerfileFailsWithRemediation(t *testing.T) {
 	fake.Push(runner.Result{}, &runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1, Stderr: "no"})
 	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag})
 	wantKind(t, err, errs.RuntimeError)
-	if !strings.Contains(err.Error(), "install.sh") {
+	if !strings.Contains(err.Error(), "backupctl install") {
 		t.Fatal(err)
 	}
 }

@@ -1,5 +1,10 @@
 # Findings from recording the Python behaviour
 
+> Historical record, written while the Python implementation still existed.
+> The Go binary has since replaced it; item 7 and its siblings say which
+> parts of the Python text the harness still compares. File and function
+> names below refer to the Python tree of that time.
+
 The parity goldens record what Python does today, including the items below.
 Whether the port has to reproduce an item depends on the parity level in
 `docs/go-port/PLAN.md` ("Parity level: behaviour, not text") and on the

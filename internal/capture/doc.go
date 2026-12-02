@@ -1,5 +1,4 @@
-// Package capture replaces homelab_backup/capture.py: the capture step of
-// each consistency mode.
+// Package capture implements the capture step of each consistency mode.
 //
 //   - files: best-effort copy of the path sources, no Docker.
 //   - external: refuse while a container mounts a source writable, then copy.

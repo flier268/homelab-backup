@@ -1,10 +1,10 @@
-// Package types replaces homelab_backup/types.py.
+// Package types defines the named map types for the global config, service
+// manifests and backup state.
 //
-// GlobalConfig, ServiceManifest and BackupState mirror the Python dicts as
-// named maps. Validation inspects raw YAML values, unknown keys, retired
-// keys and private entries such as "_path" and "_dir", and its error
-// messages are part of the contract, so these are not structs during the
-// port (see docs/go-port/PLAN.md).
+// GlobalConfig, ServiceManifest and BackupState are maps rather than
+// structs. Validation inspects raw YAML values, unknown keys, retired keys
+// and private entries such as "_path" and "_dir", and its error messages are
+// part of the contract.
 //
 // Allowed internal imports: none.
 package types

@@ -1,9 +1,6 @@
 package configops
 
-// Tests of "backupctl config backup" and "backupctl config restore", ported
-// from the backup-configs.sh, restore-configs.sh and config-ops-runtime.sh
-// cases of internal/shelltest (scripts_text_test.go and
-// scripts_behaviour_test.go). They run the commands in-process against a
+// Tests of "backupctl config backup" and "backupctl config restore". They run the commands in-process against a
 // private sandbox (live config, lock and runtime directories below a
 // temporary directory) with the real age and ssh-keygen when available
 // (scripts/go-test.sh has both) or a fake age where a failure is injected.
@@ -261,11 +258,9 @@ func exitCode(err error) int {
 	return 0
 }
 
-// ---- restore (restore-configs.sh)
+// ---- restore
 
-// Replaces TestRestoreAcceptsOnlyEncryptedArchiveAndPastedIdentity and
-// TestRestoreValidatesArchiveMembersBeforeInstalling (the success half):
-// the pasted private key decrypts the archive, which replaces the live
+// The pasted private key decrypts the archive, which replaces the live
 // configuration as one generation; no plaintext stays behind.
 func TestRestoreDecryptsWithThePastedKeyAndReplacesTheLiveConfig(t *testing.T) {
 	s := newSandbox(t)
@@ -301,8 +296,7 @@ func assertOut(t *testing.T, got, want string) {
 	}
 }
 
-// Replaces TestRestoreCopiesUntrustedArchiveBeforeDecryption: age only ever
-// sees the private copy in the work directory, reads the identity from
+// age only ever sees the private copy in the work directory, reads the identity from
 // stdin (-i -), and the original path is never handed to it.
 func TestRestoreCopiesUntrustedArchiveBeforeDecryption(t *testing.T) {
 	s := newSandbox(t)
@@ -345,9 +339,7 @@ func TestRestoreDecryptionFailureExitsWithAgesStatus(t *testing.T) {
 	}
 }
 
-// Replaces TestRestoreValidatesArchiveMembersBeforeInstalling and
-// TestInvalidArchiveIsRejectedBeforeExtraction (the command half): a
-// tampered archive with an extra member is refused before anything under
+// A tampered archive with an extra member is refused before anything under
 // the live configuration changes.
 func TestRestoreRejectsATamperedArchive(t *testing.T) {
 	s := newSandbox(t)
@@ -363,8 +355,8 @@ func TestRestoreRejectsATamperedArchive(t *testing.T) {
 	}
 }
 
-// Replaces TestInvalidArchiveIsRejectedBeforeExtraction: nothing is
-// created below the destination.
+// An invalid archive is rejected before extraction: nothing is created
+// below the destination.
 func TestInvalidArchiveIsRejectedBeforeExtraction(t *testing.T) {
 	root := t.TempDir()
 	archive := filepath.Join(root, "invalid.zip")
@@ -379,8 +371,7 @@ func TestInvalidArchiveIsRejectedBeforeExtraction(t *testing.T) {
 	}
 }
 
-// Replaces TestRestorePreflightAndLockPrecedePublication (preflight half):
-// an archive whose config does not validate never reaches publication.
+// An archive whose config does not validate never reaches publication.
 func TestRestorePreflightPrecedesPublication(t *testing.T) {
 	s := newSandbox(t)
 	key := sshKey(t)
@@ -395,8 +386,7 @@ func TestRestorePreflightPrecedesPublication(t *testing.T) {
 	}
 }
 
-// Replaces TestRestorePreflightAndLockPrecedePublication (lock half): the
-// publication waits for the global operation lock of the live config.
+// The publication waits for the global operation lock of the live config.
 func TestRestoreWaitsForTheGlobalLockBeforePublishing(t *testing.T) {
 	s := newSandbox(t)
 	key := sshKey(t)
@@ -489,8 +479,7 @@ func TestRestoreCommandLine(t *testing.T) {
 	}
 }
 
-// Replaces TestRestoreRejectsNonTmpfsPlaintextWorkspace and
-// TestConfigBackupAcceptsRuntimeTmpfsAndRejectsDisk.
+// The runtime directory must be tmpfs: plaintext is never staged on disk.
 func TestRuntimeDirectoryMustBeTmpfs(t *testing.T) {
 	if info, err := os.Stat("/dev/shm"); err != nil || !info.IsDir() {
 		t.Skip("no /dev/shm")
@@ -554,9 +543,9 @@ func TestInterruptRemovesThePlaintextWorkspace(t *testing.T) {
 	}
 }
 
-// ---- backup (backup-configs.sh)
+// ---- backup
 
-// Replaces TestConfigBackupIsRootOnly.
+// config backup is root-only.
 func TestConfigBackupIsRootOnly(t *testing.T) {
 	newSandbox(t)
 	patch(t, &isRoot, func() bool { return false })
@@ -566,8 +555,7 @@ func TestConfigBackupIsRootOnly(t *testing.T) {
 	}
 }
 
-// Replaces TestConfigArchiveIsEncryptedBeforeLeavingRuntimeTmpfs and
-// TestConfigArchiveUsesOnlyAgeEncryption: the timestamped archive is the
+// The timestamped archive is the
 // age ciphertext of exactly the three live files for the pasted public
 // key, owned by the invoking user, and no plaintext leaves the runtime
 // directory, which is empty afterwards.
@@ -686,8 +674,7 @@ func TestBackupMenuAndCommandLine(t *testing.T) {
 	}
 }
 
-// Replaces TestConfigBackupRevalidatesGenerationAfterLocking: when the
-// lock path changes while the lock is being taken, it is released and the
+// When the lock path changes while the lock is being taken, it is released and the
 // new one taken.
 func TestConfigBackupRevalidatesGenerationAfterLocking(t *testing.T) {
 	s := newSandbox(t)
@@ -741,8 +728,7 @@ func TestUncertainPublicationExits75(t *testing.T) {
 	}
 }
 
-// Replaces TestArchivePublicationRollsBackAfterLateFsyncFailure (the
-// command half): a failed publication leaves the old archive, no
+// A failed publication leaves the old archive, no
 // temporary files and no publish directory.
 func TestArchivePublicationRollsBackAfterLateFsyncFailure(t *testing.T) {
 	s := newSandbox(t)
@@ -788,7 +774,7 @@ func me(t *testing.T) outputUser {
 	return outputUser{u.Username, os.Geteuid(), os.Getegid()}
 }
 
-// Replaces TestRotationCopyRejectsOversizedCiphertext.
+// Rotation rejects an oversized ciphertext.
 func TestRotationCopyRejectsOversizedCiphertext(t *testing.T) {
 	s := newSandbox(t)
 	source := filepath.Join(t.TempDir(), "oversized.age")
@@ -809,9 +795,7 @@ func TestRotationCopyRejectsOversizedCiphertext(t *testing.T) {
 	}
 }
 
-// Replaces TestKeyRotationRejectsWrongKeyAndPreservesArchive and
-// TestConfigKeyRotationDecryptsValidatesAndAtomicallyReencrypts: the old
-// key must decrypt the archive, whose members are validated before it is
+// The old key must decrypt the archive, whose members are validated before it is
 // re-encrypted for the new key and atomically replaced.
 func TestKeyRotationRejectsWrongKeyAndPreservesArchive(t *testing.T) {
 	s := newSandbox(t)
@@ -898,9 +882,7 @@ func TestKeyRotationRequiresANonRootOwner(t *testing.T) {
 	}
 }
 
-// Replaces TestConfigBackupPinsHelperRuntimeBeforeLockPathSubshell, which
-// checked that the scripts resolved the config-ops binary once: the user
-// steps now re-run this very binary, resolved from /proc/self/exe once per
+// The user steps re-run this very binary, resolved from /proc/self/exe once per
 // call, so the pinned release (internal/launcher) is the one they run.
 func TestUserStepsRunThisBinaryThroughRunuser(t *testing.T) {
 	newSandbox(t)
@@ -949,7 +931,7 @@ func gitRepoAt(t *testing.T, dir string) {
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
 }
 
-// Replaces TestConfigGitCommandsAlwaysRunAsANonRootUser: git runs as the
+// Git runs as the
 // invoking user (through runuser when that is not the effective user) and
 // root is refused as the Git user.
 func TestConfigGitCommandsAlwaysRunAsANonRootUser(t *testing.T) {
@@ -970,7 +952,7 @@ func TestConfigGitCommandsAlwaysRunAsANonRootUser(t *testing.T) {
 	}
 }
 
-// Replaces TestPrivateGitConfirmationPrecedesAutomaticForceAdd: anything
+// Anything
 // but PRIVATE cancels before a key is asked for or anything is staged.
 func TestPrivateGitConfirmationPrecedesAutomaticForceAdd(t *testing.T) {
 	nonRootInvoker(t)
@@ -1018,8 +1000,7 @@ func TestGitBackupCommitsOnlyTheEncryptedArchive(t *testing.T) {
 	}
 }
 
-// Replaces TestGitStagesOnlyTheEncryptedArchive (the staging half):
-// unrelated staged changes are refused, not committed along.
+// Unrelated staged changes are refused, not committed along.
 func TestGitBackupRefusesUnrelatedStagedChanges(t *testing.T) {
 	nonRootInvoker(t)
 	s := newSandbox(t)
@@ -1039,7 +1020,7 @@ func TestGitBackupRefusesUnrelatedStagedChanges(t *testing.T) {
 	}
 }
 
-// Replaces TestGitArchiveCommitFailureRestoresFileAndExactIndex.
+// A failed Git archive commit restores the file and the exact index.
 func TestGitArchiveCommitFailureRestoresFileAndExactIndex(t *testing.T) {
 	s := newSandbox(t)
 	repository := s.cwd
@@ -1146,8 +1127,7 @@ func shmDir(t *testing.T) string {
 	return dir
 }
 
-// Replaces TestArchivePublicationIsTraversableByOutputUser: the ciphertext
-// is handed to another user, who publishes it into a directory of theirs.
+// The ciphertext is handed to another user, who publishes it into a directory of theirs.
 func TestArchivePublicationIsTraversableByOutputUser(t *testing.T) {
 	u := nobody(t)
 	helperSelf(t)
@@ -1182,7 +1162,7 @@ func TestArchivePublicationIsTraversableByOutputUser(t *testing.T) {
 	}
 }
 
-// Replaces TestKeyRotationCannotFollowASwappedAncestorSymlink: an ancestor
+// An ancestor
 // symlink swapped to a root-only directory between reading and replacing
 // the archive cannot redirect the write, which runs as the archive owner.
 func TestKeyRotationCannotFollowASwappedAncestorSymlink(t *testing.T) {

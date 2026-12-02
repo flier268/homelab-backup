@@ -11,9 +11,10 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// The commands in this file replace the inline python3 snippets that
-// backup-configs.sh and restore-configs.sh used to run, so a host needs no
-// Python interpreter. Each keeps the snippet's checks and ERROR: messages.
+// The commands in this file are the archive steps of config backup and
+// restore (some run as the output user through config-ops), so a host needs
+// no interpreter besides backupctl itself. Each reports failures as ERROR:
+// messages.
 
 const (
 	mib = 1024 * 1024
@@ -59,9 +60,9 @@ func copyLimited(source io.Reader, out io.Writer, maximum int64, tooLarge func()
 	return nil
 }
 
-// CopyArchive is backup-configs.sh's copy_file_as_user snippet: write the
-// encrypted archive at input to out (the script redirects stdout into its
-// private work directory), at most maximum bytes.
+// CopyArchive writes the encrypted archive at input to out (the caller
+// points it at a file in its private work directory), at most maximum
+// bytes.
 func CopyArchive(input string, out io.Writer, maximum int64) error {
 	tooLarge := func() error { return exit("input file exceeds the %d MiB limit", maximum/mib) }
 	source, err := openLimited(input, maximum,
@@ -73,11 +74,10 @@ func CopyArchive(input string, out io.Writer, maximum int64) error {
 	return copyLimited(source, out, maximum, tooLarge)
 }
 
-// CopyUntrusted is restore-configs.sh's copy_untrusted_regular_file
-// snippet: copy the regular file input to the new file output (created
-// 0600, never through a symlink), at most maximum bytes, and fsync it. As
-// in the snippet, a source that grows past the limit while being copied
-// leaves a partial output; the script removes its work directory on exit.
+// CopyUntrusted copies the regular file input to the new file output (created
+// 0600, never through a symlink), at most maximum bytes, and fsync it. A
+// source that grows past the limit while being copied leaves a partial
+// output; the caller removes its work directory on exit.
 func CopyUntrusted(input, output string, maximum int64) (err error) {
 	tooLarge := func() error { return exit("input exceeds its size limit") }
 	source, err := openLimited(input, maximum,
@@ -105,9 +105,8 @@ func CopyUntrusted(input, output string, maximum int64) (err error) {
 	return nil
 }
 
-// RemoveArchive is backup-configs.sh's remove_archive_as_user snippet:
-// unlink archive if it exists, but only when it is a regular file of the
-// effective user, then fsync its directory.
+// RemoveArchive unlinks archive if it exists, but only when it is a
+// regular file of the effective user, then fsyncs its directory.
 func RemoveArchive(archive string) error {
 	dir, name := filepath.Dir(archive), filepath.Base(archive)
 	dirFD, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -130,8 +129,8 @@ func RemoveArchive(archive string) error {
 	return fsyncErr(dirFD)
 }
 
-// openConfigArchive is the validate_archive snippet shared by both
-// scripts: exactly the three config members, none larger than 16 MiB, and
+// openConfigArchive opens a config archive for backup and restore: exactly
+// the three config members, none larger than 16 MiB, and
 // every member readable with a matching CRC.
 func openConfigArchive(path string) (*zip.ReadCloser, error) {
 	archive, err := zip.OpenReader(path)
@@ -178,7 +177,7 @@ func readMember(f *zip.File, out io.Writer) error {
 	return err
 }
 
-// ValidateArchive is backup-configs.sh's validate_archive snippet.
+// ValidateArchive checks that path is a valid config archive.
 func ValidateArchive(path string) error {
 	archive, err := openConfigArchive(path)
 	if err != nil {
@@ -187,11 +186,9 @@ func ValidateArchive(path string) error {
 	return archive.Close()
 }
 
-// ExtractArchive is restore-configs.sh's validate_and_extract_archive
-// snippet: validate the archive, then write each known member below
+// ExtractArchive validates the archive, then writes each known member below
 // destination as a new file (never replacing or following anything).
-// Files are created 0600 (the snippet used 0666 minus the umask, inside
-// the private work directory).
+// Files are created 0600 inside the private work directory.
 func ExtractArchive(path, destination string) error {
 	archive, err := openConfigArchive(path)
 	if err != nil {
@@ -223,10 +220,9 @@ func ExtractArchive(path, destination string) error {
 	return nil
 }
 
-// CreateArchive is backup-configs.sh's create_plain_archive snippet: a
-// deflated ZIP of sourceRoot/configs/{restic-password,rclone.conf,
-// config.yaml} under the member names configs/NAME. The script validates
-// the result with validate-archive afterwards.
+// CreateArchive writes a deflated ZIP of sourceRoot/configs/{restic-password,rclone.conf,
+// config.yaml} under the member names configs/NAME. The caller validates
+// the result afterwards.
 func CreateArchive(sourceRoot, path string) (err error) {
 	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {

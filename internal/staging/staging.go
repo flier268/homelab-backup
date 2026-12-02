@@ -16,8 +16,8 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// Test seams, one per Python mock.patch target. Tests that replace them
-// must not call t.Parallel().
+// Test seams for the collaborators that run commands or touch Docker and
+// the disk. Tests that replace them must not call t.Parallel().
 var (
 	cleanupSnapshotState      = btrfs.CleanupSnapshotState
 	ensurePrivateDirectory    = security.EnsurePrivateDirectory
@@ -43,7 +43,7 @@ func str(v any) string {
 	return s
 }
 
-// consistencyMode is m.get('consistency', {}).get('mode', 'stop').
+// consistencyMode returns the consistency mode of m, "stop" by default.
 func consistencyMode(m types.ServiceManifest) string {
 	consistency, _ := m["consistency"].(map[string]any)
 	if mode, ok := consistency["mode"]; ok {
@@ -52,9 +52,9 @@ func consistencyMode(m types.ServiceManifest) string {
 	return "stop"
 }
 
-// prepareStage ports _prepare_stage: validate, recover the snapshot
-// journal, refuse a stage overlapping the service directory or a path
-// source, and recreate the stage empty.
+// prepareStage validates, recovers the snapshot
+// journal, refuses a stage overlapping the service directory or a path
+// source, and recreates the stage empty.
 func prepareStage(c types.GlobalConfig, m types.ServiceManifest) (stage, mode string, err error) {
 	if err := manifest.ValidateManifest(m); err != nil {
 		return "", "", err
@@ -90,7 +90,7 @@ func prepareStage(c types.GlobalConfig, m types.ServiceManifest) (stage, mode st
 	return stage, consistencyMode(m), nil
 }
 
-// buildStageContext ports _build_stage_context: files mode needs no
+// buildStageContext builds the capture context: files mode needs no
 // Docker; the other modes check the Docker environment, load the Compose
 // model, check the sources (hooks may still create missing paths) and the
 // helper image when there are volumes.
@@ -123,7 +123,8 @@ func buildStageContext(c types.GlobalConfig, m types.ServiceManifest, stage, mod
 	return ctx, nil
 }
 
-// guarantee ports the overall capture guarantee of _write_stage_metadata.
+// guarantee returns the overall capture guarantee recorded in the
+// inventory.
 func guarantee(mode string, failures []actions.Failure, methods []string) string {
 	switch {
 	case mode == "files" || len(failures) > 0 || slices.Contains(methods, "best-effort"):
@@ -134,7 +135,7 @@ func guarantee(mode string, failures []actions.Failure, methods []string) string
 	return "quiesced-copy"
 }
 
-// writeStageMetadata ports _write_stage_metadata: _meta/backup.yaml is the
+// writeStageMetadata writes _meta: backup.yaml is the
 // manifest file copied verbatim (even when it is not a source), and
 // _meta/inventory.json the validated inventory.
 func writeStageMetadata(ctx capture.StageContext, captured capture.Result, failures []actions.Failure) (string, error) {
@@ -210,8 +211,8 @@ func writeStageMetadata(ctx capture.StageContext, captured capture.Result, failu
 	return ctx.Stage, nil
 }
 
-// StageService ports stage_service: build the staging tree for m and
-// return its path. The finally actions run once the stage was prepared,
+// StageService builds the staging tree for m and
+// returns its path. The finally actions run once the stage was prepared,
 // also after a failure; their failure then only adds a note.
 func StageService(c types.GlobalConfig, m types.ServiceManifest, allowLowSpace bool) (stage string, err error) {
 	actions.WarnLegacyActions(m)

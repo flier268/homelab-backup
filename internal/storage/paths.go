@@ -11,7 +11,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// localRepositoryPath ports _local_repository_path: the path of a local
+// localRepositoryPath returns the path of a local
 // restic repository ("/..." or "local:/..."), or "".
 func localRepositoryPath(repository any) (string, error) {
 	s, _ := repository.(string)
@@ -24,7 +24,7 @@ func localRepositoryPath(repository any) (string, error) {
 	return "", nil
 }
 
-// ValidatePathSourcePolicy ports validate_path_source_policy: a path source
+// ValidatePathSourcePolicy checks that a path source
 // must not be "/", overlap a configured root, a credential, the lock file
 // or a local repository, or overlap the manifest or Compose control files.
 // It returns the lexically absolute source path.
@@ -72,8 +72,8 @@ func ValidatePathSourcePolicy(c types.GlobalConfig, m types.ServiceManifest, sou
 
 func isDir(st unix.Stat_t) bool { return st.Mode&unix.S_IFMT == unix.S_IFDIR }
 
-// validatePathFilterType ports _validate_path_filter_type: include
-// filters need a directory source.
+// validatePathFilterType checks that include
+// filters have a directory source.
 func validatePathFilterType(source map[string]any, st unix.Stat_t, path string) error {
 	if truthy(source["include"]) && !isDir(st) {
 		return errs.Value("include is only supported for directory path sources: %s", path)
@@ -81,7 +81,7 @@ func validatePathFilterType(source map[string]any, st unix.Stat_t, path string) 
 	return nil
 }
 
-// ValidateRuntimeSources ports validate_runtime_sources: path sources pass
+// ValidateRuntimeSources checks that path sources pass
 // the policy, exist (unless optional or allowMissingPaths), contain no
 // nested mount and fit their filters; volume sources resolve against model
 // (nil asks Compose) and exist unless optional.
@@ -126,7 +126,7 @@ func ValidateRuntimeSources(c types.GlobalConfig, m types.ServiceManifest, model
 	return nil
 }
 
-// BuildPathFilterArgs ports build_path_filter_args: excludes first, then
+// BuildPathFilterArgs builds the rsync filter arguments: excludes first, then
 // the include list closed by "--exclude * --prune-empty-dirs". With
 // protectDestinationDirs, "--filter 'P */'" keeps destination directories
 // from --delete.
@@ -148,7 +148,7 @@ func BuildPathFilterArgs(source map[string]any, protectDestinationDirs bool) []s
 	return args
 }
 
-// ValidatePathPayloads ports validate_path_payloads: every present path
+// ValidatePathPayloads checks that every present path
 // source passes security.ValidateSourceTree; a missing required source is
 // refused unless allowMissing.
 func ValidatePathPayloads(c types.GlobalConfig, m types.ServiceManifest, allowMissing bool) error {
@@ -176,8 +176,8 @@ func ValidatePathPayloads(c types.GlobalConfig, m types.ServiceManifest, allowMi
 	return nil
 }
 
-// validateTree is validate_source_tree with the filesystem type of the
-// mount containing path.
+// validateTree runs security.ValidateSourceTree with the filesystem type of
+// the mount containing path.
 func validateTree(fd int, path string) error {
 	mount, err := containingMount(path)
 	if err != nil {
@@ -190,7 +190,7 @@ func sameObject(left, right unix.Stat_t) bool {
 	return left.Dev == right.Dev && left.Ino == right.Ino && left.Mode&unix.S_IFMT == right.Mode&unix.S_IFMT
 }
 
-// verifyPathSource ports _verify_path_source: src must still be the
+// verifyPathSource checks that src is still the
 // object described by st.
 func verifyPathSource(src string, st unix.Stat_t) error {
 	fd, current, err := openDataPath(src)

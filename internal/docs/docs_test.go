@@ -2,17 +2,19 @@ package docs
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// installedLayout ports the InstalledLayout context manager of
-// tests/test_docs.py: <tmp>/lib/homelab-backup/{releases/release.current,
-// current -> releases/release.current}, a 0644 GUIDE.html, INSTALL_ROOT and
+// installedLayout builds an installed layout under a temporary directory:
+// lib/homelab-backup/{releases/release.current, current ->
+// releases/release.current}, a 0644 GUIDE.html, with installRoot and
 // HOMELAB_BACKUP_RELEASE_ROOT pointed at it.
 type installedLayout struct {
 	installRoot string
@@ -117,9 +119,8 @@ func TestDocsRejectsMissingGuide(t *testing.T) {
 	}
 	err := OpenDocs()
 	assertDocsError(t, err, "documentation is unavailable")
-	want := "installed documentation is unavailable: [Errno 2] No such file or directory: '" + layout.guide + "'"
-	if err.Error() != want {
-		t.Fatalf("%q, want %q", err, want)
+	if !errs.Is(err, DocsError) || !strings.Contains(err.Error(), layout.guide) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("%q does not name %s", err, layout.guide)
 	}
 }
 
@@ -148,8 +149,8 @@ func TestDocsReportsMissingBrowserWithManualPath(t *testing.T) {
 	}
 }
 
-// Cases beyond tests/test_docs.py: the remaining validation in
-// _installed_guide and the error path of webbrowser.open.
+// More cases: the remaining validation in installedGuide and the error path
+// of the browser launcher.
 
 func TestDocsOutsideAnInstalledRelease(t *testing.T) {
 	t.Setenv("HOMELAB_BACKUP_RELEASE_ROOT", "")
@@ -190,9 +191,9 @@ func TestDocsRejectsAMissingReleaseRoot(t *testing.T) {
 	missing := filepath.Join(layout.installRoot, "releases", "release.gone")
 	t.Setenv("HOMELAB_BACKUP_RELEASE_ROOT", missing)
 	err := OpenDocs()
-	want := "installed release layout is invalid: [Errno 2] No such file or directory: '" + missing + "'"
-	if err == nil || err.Error() != want || !errs.Is(err, DocsError) {
-		t.Fatalf("%v, want %q", err, want)
+	if err == nil || !errs.Is(err, DocsError) || !strings.Contains(err.Error(), "installed release layout is invalid") ||
+		!strings.Contains(err.Error(), missing) {
+		t.Fatalf("%v does not name %s", err, missing)
 	}
 }
 
@@ -200,7 +201,7 @@ func TestDocsRejectsAMissingInstallRoot(t *testing.T) {
 	layout := newLayout(t)
 	installRoot = filepath.Join(layout.installRoot, "nowhere")
 	err := OpenDocs()
-	assertDocsError(t, err, `^installed release layout is invalid: \[Errno 2\] No such file or directory: `)
+	assertDocsError(t, err, `^installed release layout is invalid: .*no such file or directory`)
 }
 
 func TestDocsRejectsAWritableOrForeignGuide(t *testing.T) {
@@ -224,7 +225,7 @@ func TestDocsRejectsAWritableOrForeignGuide(t *testing.T) {
 func TestDocsRejectsAGuideOwnedByAnotherUser(t *testing.T) {
 	layout := newLayout(t)
 	if os.Geteuid() == 0 {
-		t.Skip("owner 0 is always allowed (Python: allowed_owners = {0, geteuid()})")
+		t.Skip("owner 0 is always allowed")
 	}
 	_ = layout
 	// The guide is owned by the test user; pretend to be someone else.

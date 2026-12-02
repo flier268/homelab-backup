@@ -68,8 +68,8 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// unknownKeys is sorted(set(m) - allowed), formatted as a list; "" when
-// there is none.
+// unknownKeys returns the keys of m outside allowed, sorted and formatted
+// as a list; "" when there is none.
 func unknownKeys(m map[string]any, allowed ...string) string {
 	var unknown []string
 	for k := range m {
@@ -84,8 +84,8 @@ func unknownKeys(m map[string]any, allowed ...string) string {
 	return "[" + strings.Join(unknown, ", ") + "]"
 }
 
-// getd is dict.get(key, def): the default applies only to an absent key, so
-// an explicit null stays nil.
+// getd returns m[key], or def for an absent key: the default applies only
+// to an absent key, so an explicit null stays nil.
 func getd(m map[string]any, key string, def any) any {
 	if v, ok := m[key]; ok {
 		return v
@@ -124,7 +124,7 @@ func pathOf(m types.ServiceManifest) string {
 	return "<manifest>"
 }
 
-// ValidateRetention ports validate_retention.
+// ValidateRetention validates the retention settings of m.
 func ValidateRetention(m types.ServiceManifest) error {
 	path := pathOf(m)
 	retention, ok := m["retention"].(map[string]any)
@@ -506,8 +506,8 @@ func validateSources(m types.ServiceManifest, path string) error {
 	return nil
 }
 
-// ValidateManifest ports validate_manifest. The first problem found is
-// returned as a ValueError (or the underlying error of a path check).
+// ValidateManifest validates m. The first problem found is returned as an
+// errs.ValueError (or the underlying error of a path check).
 func ValidateManifest(m types.ServiceManifest) error {
 	path, err := validateHeader(m)
 	if err != nil {

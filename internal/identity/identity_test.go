@@ -47,7 +47,7 @@ func TestValidateIdentityFieldName(t *testing.T) {
 	}
 }
 
-// Ports BeforeActionTests.test_numeric_uid_gid_does_not_require_passwd_entry.
+// A numeric UID:GID needs no passwd entry.
 func TestNumericUIDGIDDoesNotRequirePasswdEntry(t *testing.T) {
 	record, err := AccountFor("12345:23456")
 	if err != nil {
@@ -133,8 +133,7 @@ func TestAccountUnknownUser(t *testing.T) {
 	}
 }
 
-// The real /etc/passwd: the user running the tests (Python tests use
-// pwd.getpwuid(os.geteuid())).
+// The real /etc/passwd: the user running the tests.
 func TestAccountCurrentUserFromPasswd(t *testing.T) {
 	current, err := user.LookupId(strconv.Itoa(os.Geteuid()))
 	if err != nil {
@@ -166,7 +165,7 @@ func TestSubprocessIdentity(t *testing.T) {
 		getegid = func() int { return egid }
 	}
 
-	// Same uid and gid: Python returns {}.
+	// Same uid and gid: no credential is needed.
 	set(1000, 1000)
 	cred, err := SubprocessIdentity("1000:1000")
 	if err != nil || cred != nil {
@@ -237,9 +236,9 @@ func TestActionUser(t *testing.T) {
 	if err != nil || value != "root" {
 		t.Fatalf("got %v, %v", value, err)
 	}
-	// Python: action['run_as'] raises KeyError('run_as').
+	// A missing run_as is a KeyError.
 	_, err = ActionUser(map[string]any{"name": "x"})
-	if err == nil || err.Error() != "'run_as'" || !errs.Is(err, errs.KeyError) {
+	if err == nil || !strings.Contains(err.Error(), "run_as") || !errs.Is(err, errs.KeyError) {
 		t.Fatalf("err = %v", err)
 	}
 	// A present but non-string value is returned as is; AccountFor rejects it.

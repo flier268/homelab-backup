@@ -16,23 +16,22 @@ import (
 	"github.com/flier268/homelab-backup/internal/version"
 )
 
-// UpgradeError is upgrade.UpgradeError (a RuntimeError).
+// UpgradeError is the error kind for upgrade failures (a RuntimeError).
 var UpgradeError = errs.NewKind("UpgradeError", errs.RuntimeError)
 
 const (
-	// RELEASE_BASE_URL in Python; a variable so tests can point it at an
-	// httptest server.
+	// The release download URL, kept in a variable so tests can point it at
+	// an httptest server.
 	releaseBaseURLDefault = "https://github.com/flier268/homelab-backup/releases/latest/download"
 	chunkBytes            = 1024 * 1024
 	tempPrefix            = "homelab-backup-upgrade-"
 )
 
-// currentVersion is homelab_backup.VERSION as seen by upgrade.py; tests
-// replace it (mock.patch.object(upgrade, 'VERSION', ...)).
+// currentVersion is the running version; tests replace it.
 var currentVersion = version.Version
 
-// checksumRE is CHECKSUM_RE; Python uses fullmatch, so anchor both ends
-// (in Go "$" without (?m) matches only at the end of the text).
+// checksumRE matches the whole SHA256SUMS content, so both ends are
+// anchored (in Go "$" without (?m) matches only at the end of the text).
 var checksumRE = regexp.MustCompile(
 	`^([0-9a-f]{64})  (homelab-backup-(\d+)\.(\d+)\.(\d+))\.tar\.gz\n?$`)
 
@@ -40,7 +39,7 @@ func upgradeError(format string, args ...any) error {
 	return errs.Errorf(UpgradeError, format, args...)
 }
 
-// latestRelease ports _latest_release. The version is returned as digit
+// latestRelease reads SHA256SUMS and returns the latest release. The version is returned as digit
 // strings (they can exceed any integer width), not yet normalised.
 func latestRelease() (ver [3]string, rootName, digest string, err error) {
 	response, err := openAsset("SHA256SUMS")
@@ -48,7 +47,7 @@ func latestRelease() (ver [3]string, rootName, digest string, err error) {
 		return ver, "", "", err
 	}
 	defer response.Close()
-	// response.read(4096)
+	// SHA256SUMS holds one record; read at most 4096 bytes of it.
 	raw, err := io.ReadAll(io.LimitReader(response, 4096))
 	if err != nil {
 		return ver, "", "", err
@@ -62,7 +61,8 @@ func latestRelease() (ver [3]string, rootName, digest string, err error) {
 	return ver, match[2], match[1], nil
 }
 
-// download ports _download.
+// download fetches the asset name into destination and verifies its
+// SHA-256 digest.
 func download(name, expectedDigest, destination string) (err error) {
 	response, err := openAsset(name)
 	if err != nil {
@@ -103,20 +103,20 @@ func download(name, expectedDigest, destination string) (err error) {
 	return nil
 }
 
-// extract ports _extract; it returns the unpacked release root.
+// extract unpacks the archive into destination; it returns the unpacked release root.
 func extract(archivePath, destination, rootName string) (string, error) {
 	if err := extractAll(archivePath, destination); err != nil {
 		return "", err
 	}
 	sourceRoot := filepath.Join(destination, rootName)
-	// Path.is_file() follows symlinks.
+	// os.Stat follows symlinks.
 	if info, err := os.Stat(filepath.Join(sourceRoot, "install.sh")); err != nil || !info.Mode().IsRegular() {
 		return "", upgradeError("release archive has no %s/install.sh", rootName)
 	}
 	return sourceRoot, nil
 }
 
-// Upgrade ports upgrade.upgrade.
+// Upgrade upgrades to the latest release.
 func Upgrade() error {
 	err := upgrade()
 	// Network, file, archive and installer-start failures are reported as
@@ -160,7 +160,8 @@ func upgrade() (err error) {
 		return err
 	}
 	fmt.Fprintf(stdio.Out, "Installing homelab-backup %s...\n", latestVersion)
-	// subprocess.run([...], cwd=..., check=False): no "+" echo line.
+	// The installer runs in the release root; no "+" echo line, and a
+	// failing exit status is reported below.
 	result, err := run([]string{"/bin/bash", "install.sh"},
 		runner.Options{Dir: sourceRoot, NoCheck: true, Quiet: true})
 	if err != nil {
@@ -174,10 +175,10 @@ func upgrade() (err error) {
 	return nil
 }
 
-// CmdUpgrade ports cmd_upgrade.
+// CmdUpgrade runs the upgrade subcommand.
 func CmdUpgrade() error { return Upgrade() }
 
-// normalizeNumber is str(int(s)) for a string of ASCII digits.
+// normalizeNumber strips leading zeros from a string of ASCII digits.
 func normalizeNumber(s string) string {
 	s = strings.TrimLeft(s, "0")
 	if s == "" {
@@ -186,9 +187,8 @@ func normalizeNumber(s string) string {
 	return s
 }
 
-// compareVersions compares two version tuples of decimal strings the way
-// Python compares tuples of ints (element by element, shorter prefix
-// first). Returns -1, 0 or 1.
+// compareVersions compares two version tuples of decimal strings element by
+// element as numbers, a shorter prefix first. It returns -1, 0 or 1.
 func compareVersions(a, b []string) int {
 	for i := 0; i < len(a) && i < len(b); i++ {
 		x, y := normalizeNumber(a[i]), normalizeNumber(b[i])

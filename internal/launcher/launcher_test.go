@@ -13,7 +13,7 @@ const testTag = "homelab/volume-rsync:release.test"
 // layout builds <tmp>/lib/homelab-backup/releases/release.test with a
 // binary placeholder, a lease and the given metadata, points the executable
 // seam at <tmp>/sbin/backupctl (a symlink to the release binary, as
-// install.sh publishes it) and resets the environment and the lease.
+// install publishes it) and resets the environment and the lease.
 func layout(t *testing.T, metadata string, dockerfile bool) string {
 	t.Helper()
 	root := t.TempDir()
@@ -63,7 +63,7 @@ func write(t *testing.T, path, content string, mode os.FileMode) {
 }
 
 // exclusiveFree reports whether an exclusive non-blocking flock on path
-// succeeds, as install.sh and uninstall.sh try it (flock -n -x).
+// succeeds, as install and uninstall try it.
 func exclusiveFree(t *testing.T, path string) bool {
 	f, err := os.Open(path)
 	must(t, err)

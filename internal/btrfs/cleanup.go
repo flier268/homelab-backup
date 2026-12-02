@@ -17,10 +17,10 @@ import (
 func identityError(e *entry, reason string) error {
 	return errs.Runtime("Btrfs snapshot identity does not fully match state (%s); "+
 		"refusing automatic deletion of %s. Inspect the snapshot and state file manually.",
-		reason, errs.PyRepr(e.SnapshotPath))
+		reason, errs.Quote(e.SnapshotPath))
 }
 
-// entryPaths ports _entry_paths: the anchor, workspace and snapshot of an
+// entryPaths returns the anchor, workspace and snapshot of an
 // entry, which must be <anchor>/.homelab-backup-snapshots/<name>.
 func entryPaths(e *entry) (anchor, workspace, snapshot string, err error) {
 	if anchor, err = security.LexicalAbsolute(e.WorkspaceAnchor); err != nil {
@@ -46,7 +46,8 @@ func entryPaths(e *entry) (anchor, workspace, snapshot string, err error) {
 	return
 }
 
-// snapshotExists ports _snapshot_exists: only a missing entry is false.
+// snapshotExists reports whether the snapshot path exists; only a missing
+// entry is false.
 func snapshotExists(path string) (bool, error) {
 	_, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -55,7 +56,7 @@ func snapshotExists(path string) (bool, error) {
 	return err == nil, errs.FromOS(err)
 }
 
-// validateCleanupIdentity ports _validate_cleanup_identity: the checks
+// validateCleanupIdentity runs the checks
 // that must all pass before a recorded snapshot may be deleted. It never
 // looks at the live source. With creating, the snapshot's own id and uuid
 // are not yet recorded and are returned for adoption instead.
@@ -108,7 +109,7 @@ func validateCleanupIdentity(e *entry, creating bool) (string, *subvolume, error
 	return snapshot, details, nil
 }
 
-// commitEntryRemoval ports _commit_entry_removal: drop the first entry,
+// commitEntryRemoval drops the first entry,
 // save the rest or remove the journal, and remove an empty workspace.
 func commitEntryRemoval(c types.GlobalConfig, state *journal, workspace string) error {
 	state.Snapshots = state.Snapshots[1:]
@@ -125,7 +126,7 @@ func commitEntryRemoval(c types.GlobalConfig, state *journal, workspace string) 
 	return nil
 }
 
-// CleanupSnapshotState ports cleanup_snapshot_state: finish or refuse every
+// CleanupSnapshotState finishes or refuses every
 // journalled snapshot of service, oldest first.
 //
 //   - creating, snapshot absent: the entry is dropped.

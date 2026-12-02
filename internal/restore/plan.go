@@ -1,7 +1,5 @@
 package restore
 
-// Ports homelab_backup/restore_plan.py.
-
 import (
 	"reflect"
 	"slices"
@@ -16,7 +14,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// RestorePlan ports restore_plan.RestorePlan: what an apply will do,
+// RestorePlan is what an apply will do,
 // decided before anything is written. Mode is "existing" or "rebuild".
 type RestorePlan struct {
 	Root      string
@@ -32,34 +30,35 @@ type RestorePlan struct {
 	ProjectName     string
 }
 
-// restoredVolume is one inventory_volumes entry: (source, actual_name,
-// present).
+// restoredVolume is one inventory volume: its manifest source, the actual
+// Docker volume name and whether it was present in the snapshot.
 type restoredVolume struct {
 	Source  map[string]any
 	Name    string
 	Present bool
 }
 
-// ComposeTargets ports compose_targets.
+// ComposeTargets returns the Compose file paths of m.
 func ComposeTargets(m types.ServiceManifest) ([]string, error) {
 	return manifest.ComposeFilePaths(m)
 }
 
-// inventoryVolumes ports inventory_volumes, in inventory order.
+// inventoryVolumes returns the volumes of inv matched to m's volume
+// sources, in inventory order.
 func inventoryVolumes(m types.ServiceManifest, inv *Inventory) ([]restoredVolume, error) {
 	declared := sourceIDs(sources(m, "volumes"))
 	var out []restoredVolume
 	for _, entry := range inv.Volumes {
 		source, ok := declared[entry.ID]
 		if !ok {
-			return nil, errs.New(errs.KeyError, errs.PyRepr(entry.ID))
+			return nil, errs.Errorf(errs.KeyError, "restore inventory entry %s is not declared in the snapshot manifest", errs.Quote(entry.ID))
 		}
 		out = append(out, restoredVolume{source, entry.ActualName, entry.Present})
 	}
 	return out, nil
 }
 
-// DeferredComposeSources ports deferred_compose_sources: the path sources
+// DeferredComposeSources returns the IDs of the path sources
 // whose target is a Compose file or env file. They are published with the
 // control files instead of the data.
 func DeferredComposeSources(m types.ServiceManifest) ([]string, error) {
@@ -121,7 +120,7 @@ func pick(source map[string]any, keys ...string) map[string]any {
 	return out
 }
 
-// RestoreAuthorizationProjection ports restore_authorization_projection:
+// RestoreAuthorizationProjection returns
 // the manifest settings that a requested snapshot manifest must not change
 // against the protected local one.
 func RestoreAuthorizationProjection(m types.ServiceManifest) map[string]any {
@@ -146,7 +145,8 @@ func RestoreAuthorizationProjection(m types.ServiceManifest) map[string]any {
 	}
 }
 
-// RestoreFilterProjection ports restore_filter_projection.
+// RestoreFilterProjection maps each path source ID of m to its include and
+// exclude filters.
 func RestoreFilterProjection(m types.ServiceManifest) map[string]any {
 	out := map[string]any{}
 	for _, source := range sources(m, "paths") {
@@ -158,13 +158,13 @@ func RestoreFilterProjection(m types.ServiceManifest) map[string]any {
 	return out
 }
 
-// snapshotManifest ports _snapshot_manifest: the snapshot's backup.yaml
+// snapshotManifest returns the snapshot's backup.yaml
 // (m's _snapshot_manifest, else root/_meta/backup.yaml when root is set),
 // validated as a manifest of the same service, or m itself.
 func snapshotManifest(m types.ServiceManifest, root string) (types.ServiceManifest, error) {
 	path := str(m["_snapshot_manifest"])
 	if path == "" && root != "" {
-		path = pyJoin(root, "_meta", "backup.yaml")
+		path = joinPath(root, "_meta", "backup.yaml")
 	}
 	if path == "" {
 		return m, nil
@@ -186,7 +186,7 @@ func snapshotManifest(m types.ServiceManifest, root string) (types.ServiceManife
 	}
 	snapshot["_path"] = path
 	snapshot["_dir"] = m["_dir"]
-	snapshot["_relative_dir"] = get(m, "_relative_dir", pyName(str(m["_dir"])))
+	snapshot["_relative_dir"] = get(m, "_relative_dir", baseName(str(m["_dir"])))
 	if err := manifest.ValidateManifest(snapshot); err != nil {
 		return nil, err
 	}
@@ -196,8 +196,8 @@ func snapshotManifest(m types.ServiceManifest, root string) (types.ServiceManife
 	return snapshot, nil
 }
 
-// composeProjection ports compose_authorization_projection for the
-// snapshot's Compose identity model.
+// composeProjection is the authorisation projection of the snapshot's
+// Compose identity model.
 func composeProjection(identity *inventory.ComposeIdentityModel) map[string]any {
 	if identity == nil {
 		return nil
@@ -243,7 +243,7 @@ func loadAndValidateRestoreInput(m types.ServiceManifest, root string) (*Invento
 	return inv, ValidateRestorePathSeparation(m, root, inv)
 }
 
-// deploymentMode ports _deployment_mode: "existing" when every target is
+// deploymentMode returns "existing" when every target is
 // in place, "rebuild" when none is, and an error for anything in between.
 func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifest bool) (string, []string, error) {
 	manifestTarget, err := manifest.ManifestTarget(m)
@@ -266,7 +266,7 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 			}
 			source, ok := declared[entry.ID]
 			if !ok {
-				return "", nil, errs.New(errs.KeyError, errs.PyRepr(entry.ID))
+				return "", nil, errs.Errorf(errs.KeyError, "restore inventory entry %s is not declared in the snapshot manifest", errs.Quote(entry.ID))
 			}
 			states = append(states, lexists(manifest.SourcePath(m, source)))
 		}
@@ -309,7 +309,9 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 	return "", nil, errs.Runtime("mixed local manifest/Compose state is not supported")
 }
 
-// validateRebuildComposeSources ports _validate_rebuild_compose_sources.
+// validateRebuildComposeSources returns the deferred Compose sources of m
+// and, in rebuild mode, checks that every Compose file and env file is a
+// required snapshot path source.
 func validateRebuildComposeSources(m types.ServiceManifest, mode string) ([]string, error) {
 	deferred, err := DeferredComposeSources(m)
 	if err != nil {
@@ -344,8 +346,8 @@ func validateRebuildComposeSources(m types.ServiceManifest, mode string) ([]stri
 	return deferred, nil
 }
 
-// validatePathTargets ports _validate_path_targets: every path target must
-// pass the source policy and match the deployment mode.
+// validatePathTargets checks that every path target passes the
+// source policy and matches the deployment mode.
 func validatePathTargets(c types.GlobalConfig, m types.ServiceManifest, inv *Inventory, mode string) ([]string, error) {
 	var targets []string
 	for _, source := range sources(m, "paths") {
@@ -359,7 +361,7 @@ func validatePathTargets(c types.GlobalConfig, m types.ServiceManifest, inv *Inv
 	for _, source := range sources(m, "paths") {
 		entry := entries[str(source["id"])]
 		if entry == nil {
-			return nil, errs.New(errs.KeyError, errs.PyRepr(str(source["id"])))
+			return nil, errs.Errorf(errs.KeyError, "restore inventory has no entry for source %s", errs.Quote(str(source["id"])))
 		}
 		target, err := storage.ValidatePathSourcePolicy(c, m, source)
 		if err != nil {
@@ -390,8 +392,8 @@ func validatePathTargets(c types.GlobalConfig, m types.ServiceManifest, inv *Inv
 	return targets, nil
 }
 
-// authorizeAgainstLocal is the part of _authorize_existing_restore and
-// _authorize_existing_files_restore shared by both: the protected local
+// authorizeAgainstLocal is the part of authorizing an existing restore
+// shared by the full and the files-only mode: the protected local
 // manifest authorises the inventory, and the snapshot manifest must not
 // change its filters (nor, when it was requested, its security settings).
 func authorizeAgainstLocal(c types.GlobalConfig, m types.ServiceManifest, inv *Inventory) (types.ServiceManifest, error) {
@@ -422,7 +424,8 @@ func authorizeAgainstLocal(c types.GlobalConfig, m types.ServiceManifest, inv *I
 	return local, nil
 }
 
-// authorizeExistingRestore ports _authorize_existing_restore. It returns
+// authorizeExistingRestore authorizes a restore over an existing
+// deployment. It returns
 // the authorising manifest, the Compose project name and the running
 // services.
 func authorizeExistingRestore(c types.GlobalConfig, m types.ServiceManifest, inv *Inventory, restored []restoredVolume) (types.ServiceManifest, string, []string, error) {
@@ -481,7 +484,8 @@ func authorizeExistingRestore(c types.GlobalConfig, m types.ServiceManifest, inv
 	return local, project, running, nil
 }
 
-// authorizeRebuildRestore ports _authorize_rebuild_restore.
+// authorizeRebuildRestore authorizes a restore that rebuilds the
+// deployment from the snapshot and returns the Compose project name.
 func authorizeRebuildRestore(m types.ServiceManifest, inv *Inventory, restored []restoredVolume) (string, error) {
 	if inv.Compose == nil || inv.Compose.ProjectName == "" {
 		return "", errs.Runtime("snapshot has no Compose project identity")
@@ -511,7 +515,7 @@ func authorizeRebuildRestore(m types.ServiceManifest, inv *Inventory, restored [
 	return inv.Compose.ProjectName, nil
 }
 
-// mountConflicts is docker_mount_conflicts as the plan and the preflight
+// mountConflicts is storage.DockerMountConflicts as the plan and the preflight
 // call it: in rebuild mode every volume name and stopped containers too.
 func mountConflicts(targets []string, plan *RestorePlan) ([]string, error) {
 	names := plan.AllVolumeNames
@@ -526,7 +530,7 @@ func mountConflicts(targets []string, plan *RestorePlan) ([]string, error) {
 	})
 }
 
-// PrepareRestorePlan ports prepare_restore_plan: validate the downloaded
+// PrepareRestorePlan validates the downloaded
 // restore in root against m (and the protected local manifest when a
 // services_root is configured) and decide the deployment mode.
 func PrepareRestorePlan(c types.GlobalConfig, m types.ServiceManifest, root string) (*RestorePlan, error) {

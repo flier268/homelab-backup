@@ -11,10 +11,10 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// A KeyboardInterrupt during _run_action's communicate(): the action is in
-// its own session, so it did not get the terminal's SIGINT. Python waits
-// _sigint_wait_secs for it, re-raises, and leaves it running: no killpg and
-// no echo of its output.
+// An interrupt while waiting for an action: the action is in its own
+// session, so it did not get the terminal's SIGINT. The wait gives it
+// sigintWait to exit, returns the interrupt, and leaves it running: no
+// killpg and no echo of its output.
 func TestInterruptLeavesTheActionRunningWithoutEcho(t *testing.T) {
 	_ = errs.TakeInterrupt()
 	t.Cleanup(func() { _ = errs.TakeInterrupt() })

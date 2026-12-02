@@ -10,7 +10,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 )
 
-// ports tests/test_alerting.py: AlertConfigTests.
+// Alert section of the global configuration.
 
 func TestAlertSectionIsAccepted(t *testing.T) {
 	capture(t)
@@ -51,7 +51,7 @@ func TestInvalidAlertValuesAreRejected(t *testing.T) {
 	}
 }
 
-// ports tests/test_docs_contract.py: the documented global config is valid.
+// The documented global config is valid.
 func TestDocumentedGlobalConfigIsAccepted(t *testing.T) {
 	capture(t)
 	useConfig(t)

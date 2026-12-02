@@ -16,12 +16,12 @@ import (
 // user-side directory creation.
 var run runner.Func = runner.Run
 
-// Backup is "backupctl config backup", which replaces backup-configs.sh:
-// encrypt restic-password, rclone.conf and config.yaml of the live
-// configuration for a pasted SSH public key, and either commit the
-// archive into the Git checkout in the working directory or write a
-// timestamped archive there; with --rotate, re-encrypt an existing
-// archive for a new key without reading the live configuration.
+// Backup is "backupctl config backup": encrypt restic-password,
+// rclone.conf and config.yaml of the live configuration for a pasted SSH
+// public key, and either commit the archive into the Git checkout in the
+// working directory or write a timestamped archive there; with --rotate,
+// re-encrypt an existing archive for a new key without reading the live
+// configuration.
 func Backup(args []string) error {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Fprint(stdio.Out, backupUsage)
@@ -162,8 +162,7 @@ func (s *session) createPlainArchive() (string, error) {
 	return archive, ValidateArchive(archive)
 }
 
-// exitIf turns a non-zero status of a user-side step into the exit the
-// script's set -e produced.
+// exitIf turns a non-zero status of a user-side step into a failure exit.
 func exitIf(status int, err error) error {
 	if err != nil {
 		return err

@@ -21,7 +21,7 @@ import (
 
 // Seams of the config commands; tests replace them.
 var (
-	// isRoot is the EUID check of the scripts.
+	// isRoot reports whether the process runs as root.
 	isRoot = func() bool { return os.Geteuid() == 0 }
 	// runtimeDir holds the private plaintext work directories; it must be
 	// on tmpfs.
@@ -57,7 +57,7 @@ const (
 	tmpfsMagic         = 0x01021994
 )
 
-// die is the scripts' die(): "ERROR: msg" on stderr, status 1.
+// die returns an error that prints "ERROR: msg" on stderr and exits 1.
 func die(format string, args ...any) error {
 	return errs.ExitMessage("ERROR: " + fmt.Sprintf(format, args...))
 }
@@ -114,11 +114,10 @@ func privateDir(prefix string) (string, error) {
 	return dir, errs.FromOS(os.Chmod(dir, 0o700))
 }
 
-// Command runs "backupctl config ACTION ...": backup (backup-configs.sh)
-// or restore (restore-configs.sh). The directory the scripts lived in is
-// now the working directory: Git mode commits into its configs/,
-// timestamped archives are written there, and restore reads its
-// configs/homelab-backup-configs.zip.age by default.
+// Command runs "backupctl config ACTION ...": backup or restore. The
+// working directory is the checkout the commands use: Git mode commits
+// into its configs/, timestamped archives are written there, and restore
+// reads its configs/homelab-backup-configs.zip.age by default.
 func Command(args []string) error {
 	if len(args) == 0 {
 		fmt.Fprint(stdio.Err, commandUsage)
@@ -228,7 +227,7 @@ func statusOf(err error) (int, error) {
 		}
 		return exit.Code, nil
 	}
-	fmt.Fprintf(stdio.Err, "ERROR: %s: %v\n", errs.KindOf(err).Name(), err)
+	fmt.Fprintf(stdio.Err, "ERROR: %v\n", err)
 	return 1, nil
 }
 

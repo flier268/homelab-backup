@@ -1,5 +1,4 @@
-// Package alerting replaces homelab_backup/alerting.py: optional, stateless
-// healthchecks pings.
+// Package alerting sends optional, stateless healthchecks pings.
 //
 // The ping URL is a secret, so it is read from the private control file
 // named by alert.notify_url_file and never printed. Notify sends one POST

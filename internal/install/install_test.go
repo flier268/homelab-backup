@@ -1,8 +1,6 @@
 package install
 
-// Tests of Install, ported from the install.sh cases of
-// internal/shelltest (scripts_text_test.go, helper_image_test.go,
-// systemd_test.go and scripts_behaviour_test.go). Each runs the real
+// Tests of Install. Each runs the real
 // installer against a sandbox root in a temporary directory, with docker,
 // systemctl, apt-get and the release binary faked through the runner seam.
 
@@ -212,12 +210,9 @@ func (h *host) argvs(prefix string) [][]string {
 	return out
 }
 
-// Replaces TestInstallerInstallsPackage, TestInstallerAtomicallyPublishesBinaryAsOneRelease,
-// TestInstallerVersionsHelperImageWithReleasePublication,
-// TestInstallerBundlesHelperDockerfileInRelease and
-// TestInstallerInstallsNoPythonRuntime: one release with the binary, lease,
-// guide, Dockerfile and helper metadata, published as current, with the
-// commands install.sh ran in the same order.
+// Install publishes one release with the binary, lease,
+// guide, Dockerfile and helper metadata as current, running the
+// expected commands in order.
 func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	h := newHost(t)
 	release := h.mustInstall()
@@ -310,8 +305,7 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	}
 }
 
-// Replaces the package half of TestInstallerInstallsNoPythonRuntime: the
-// APT list is install.sh's, with age and no Python or minisign.
+// The APT list includes age and has no Python or minisign.
 func TestInstallerInstallsNoPythonRuntime(t *testing.T) {
 	joined := " " + strings.Join(Packages, " ") + " "
 	for _, want := range []string{" age ", " restic ", " rsync ", " util-linux "} {
@@ -326,7 +320,7 @@ func TestInstallerInstallsNoPythonRuntime(t *testing.T) {
 	}
 }
 
-// Replaces the directory and secret part of install.sh: private config,
+// Install prepares private config,
 // state, runtime and cache directories, a generated Restic password, the
 // example config, and existing secrets kept but protected.
 func TestInstallPreparesConfigurationAndStateDirectories(t *testing.T) {
@@ -377,9 +371,7 @@ func TestInstallPreparesConfigurationAndStateDirectories(t *testing.T) {
 	}
 }
 
-// Replaces TestInstallerDoesNotReplaceLauncherBeforeReleaseIsReady and the
-// ordering half of TestInstallerAtomicallyPublishesBinaryAsOneRelease and
-// TestInstallerChecksBinaryVersionAgainstSource: while the helper is built
+// Publication is ordered: while the helper is built
 // and tested and the release binary checked, nothing shared points at the
 // new release; units are reloaded before the launcher and current switch.
 func TestInstallPublishesNothingBeforeTheReleaseIsReady(t *testing.T) {
@@ -423,8 +415,7 @@ func TestInstallPublishesNothingBeforeTheReleaseIsReady(t *testing.T) {
 	}
 }
 
-// Replaces TestInstallerChecksBinaryVersionAgainstSource (the failure
-// half): a release binary that does not report this version is never
+// A release binary that does not report this version is never
 // published, and the new release and its helper image are discarded.
 func TestReleaseBinaryVersionMismatchPublishesNothing(t *testing.T) {
 	h := newHost(t)
@@ -462,8 +453,7 @@ func TestReleaseBinaryVersionMismatchPublishesNothing(t *testing.T) {
 	}
 }
 
-// Replaces TestInstallerRollsBackSharedAssetsBeforeDiscardingRelease: when
-// a step after the units were published fails, the units, launcher and
+// When a step after the units were published fails, the units, launcher and
 // previous link are put back, daemon-reload runs again, and the release
 // and its helper image are discarded.
 func TestFailureAfterUnitPublicationRollsBackSharedAssets(t *testing.T) {
@@ -528,7 +518,7 @@ func sorted(s ...string) []string {
 	return s
 }
 
-// Replaces TestInstallerKeepsOnlyCurrentAndPreviousReleases: the third
+// Only the current and previous releases are kept: the third
 // install removes the first release and its helper image.
 func TestInstallerKeepsOnlyCurrentAndPreviousReleases(t *testing.T) {
 	h := newHost(t)
@@ -546,7 +536,7 @@ func TestInstallerKeepsOnlyCurrentAndPreviousReleases(t *testing.T) {
 	}
 }
 
-// Replaces TestInstallerDoesNotPruneAReleaseWithAnActiveLease.
+// A release with an active lease is not pruned.
 func TestInstallerDoesNotPruneAReleaseWithAnActiveLease(t *testing.T) {
 	h := newHost(t)
 	first := h.mustInstall()
@@ -570,8 +560,7 @@ func TestInstallerDoesNotPruneAReleaseWithAnActiveLease(t *testing.T) {
 	}
 }
 
-// Replaces TestInstallerRetainsHelperMetadataWhenImagePruningFails: when
-// the obsolete helper image cannot be inspected or removed, the release
+// When the obsolete helper image cannot be inspected or removed, the release
 // (with its metadata) stays for a later retry.
 func TestInstallerRetainsHelperMetadataWhenImagePruningFails(t *testing.T) {
 	for _, step := range []string{"docker image ls", "docker image rm"} {
@@ -625,9 +614,7 @@ func TestInstallerRetainsReleasesWithUnsafeLeaseOrMetadata(t *testing.T) {
 	}
 }
 
-// Replaces the "flock -n 9" assertion of
-// TestInstallerRollsBackSharedAssetsBeforeDiscardingRelease: a concurrent
-// installer is refused before anything changes.
+// A concurrent installer is refused before anything changes.
 func TestInstallLockRefusesAConcurrentInstaller(t *testing.T) {
 	h := newHost(t)
 	must(t, os.MkdirAll(h.path(libRoot), 0o755))
@@ -700,8 +687,8 @@ func TestInterruptDuringHelperBuildDiscardsTheRelease(t *testing.T) {
 	}
 }
 
-// Replaces TestHelperMetadataParserReadsEveryWrittenFormat (install.sh and
-// uninstall.sh shared the parser; so do Install and Uninstall).
+// The helper metadata parser reads every format any release wrote (Install
+// and Uninstall share it).
 func TestHelperMetadataParserReadsEveryWrittenFormat(t *testing.T) {
 	const tag = "homelab/volume-rsync:release.AbC123"
 	samples := []struct {
@@ -731,7 +718,7 @@ func TestHelperMetadataParserReadsEveryWrittenFormat(t *testing.T) {
 	}
 }
 
-// Replaces TestInstallerAndUninstallerShipEveryUnit: the unit lists name
+// Install and Uninstall ship every unit: the unit lists name
 // every file of systemd/, the timers, and the check service; and each
 // embedded file is the repository's.
 func TestInstallerAndUninstallerShipEveryUnit(t *testing.T) {

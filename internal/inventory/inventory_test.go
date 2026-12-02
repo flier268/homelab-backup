@@ -25,7 +25,7 @@ const (
 	asModelFunction = "homelab_backup.restore_inventory._as_inventory_model"
 )
 
-// Functions of restore_inventory.py: ported with that module in a later phase.
+// Functions of restore inventory authorisation: tested in package restore.
 var skippedFunctions = map[string]bool{
 	"homelab_backup.restore_inventory.validate_restore_inventory":          true,
 	"homelab_backup.restore_inventory.restore_inventory_service_directory": true,
@@ -108,8 +108,9 @@ func TestFixtureInventory(t *testing.T) {
 	}
 }
 
-// Accept/reject decisions checked against pydantic 2.13.4 (strict, extra
-// forbid) while porting; the fixture file does not cover them all.
+// Accept/reject decisions checked against the strict schema (pydantic 2.13.4,
+// extra forbidden) that earlier releases used; the fixture file does not
+// cover them all.
 func TestAcceptRejectMatchesPydantic(t *testing.T) {
 	path := func(extra string) string {
 		return `{"version":1,"service":"d","volumes":[],"paths":[{"id":"a","path":"p","present":false` + extra + `}]}`
@@ -290,8 +291,8 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
-// A document Go writes must load in Python: defaults omitted, required
-// tuples written as [] (never null), Python's key names.
+// A document Go writes must load in earlier releases: defaults omitted,
+// required lists written as [] (never null), the same key names.
 func TestMarshalOmitsDefaults(t *testing.T) {
 	model, err := Parse([]byte(`{"version":1,"service":"d","service_directory":"/s",
 		"paths":[{"id":"a","path":"p","present":false,"ancestors":[],"writers":[],"capture_method":null}],
