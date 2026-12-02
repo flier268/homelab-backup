@@ -71,6 +71,7 @@ docker build -q -t "$IMAGE" "$stage/context" >/dev/null 2>&1 || \
     docker build -t "$IMAGE" "$stage/context" >&2
 
 btrfs_volume="parity-btrfs-$$"
+# shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
     rm -rf "$stage"
     docker volume rm -f "$btrfs_volume" >/dev/null 2>&1 || true
@@ -95,9 +96,6 @@ case "$mode" in
 esac
 inner+=("${names[@]+"${names[@]}"}")
 
-tty=()
-[ "$mode" = shell ] && tty=(-t)
-
 input() {
     (cd "$ROOT" && tar -c --exclude .git --exclude node_modules --exclude .venv \
         --exclude parity/out --exclude '__pycache__' .)
@@ -106,6 +104,7 @@ input() {
     fi
 }
 
+# shellcheck disable=SC2016 # expanded by the container's shell
 script='
 set -u
 mkdir /w && tar -x -i -C /w --no-same-owner 2>/dev/null

@@ -60,6 +60,7 @@ send_tree() {
 }
 
 # Runs inside the container. $1 is the mode, the rest are go test args.
+# shellcheck disable=SC2016 # expanded by the container's shell
 container_script='
 set -eu
 tar -x --no-same-owner -C /work -f -

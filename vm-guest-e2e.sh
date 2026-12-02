@@ -125,7 +125,7 @@ declare -A KNOWN_DIFF=(
 )
 report_tree_diff() {
   # KEY DESCRIPTION PROBLEMS
-  local key=$1 description=$2 problems=$3 pattern=${KNOWN_DIFF[$1]:-}
+  local description=$2 problems=$3 pattern=${KNOWN_DIFF[$1]:-}
   if [[ -n "$pattern" ]] && ! grep -qvE "$pattern" <<<"$problems"; then
     known "$description (shared Python/Go behaviour):"
   else
@@ -356,6 +356,71 @@ with_tripwire() {
   return "$rc"
 }
 
+# Python sentinel: the guest's real interpreter (/usr/bin/python3.N) is
+# replaced, for the whole run, by a bind-mounted wrapper that logs every
+# start with its process ancestry and then runs the real interpreter. Unlike
+# the PATH tripwire it also sees absolute paths, systemd units and anything
+# backupctl starts with its fixed PATH. A start counts against this project
+# when an ancestor below the test driver is backupctl or one of the shell
+# scripts; this driver's own python3 helpers (vm-e2e-helper.py, JSON
+# one-liners) and system services (cloud-init, apt hooks) do not count.
+SENTINEL=/var/tmp/e2e-python-sentinel
+python_sentinel_on() {
+  local real
+  real="$(readlink -f -- /usr/bin/python3)" || die 'cannot resolve /usr/bin/python3'
+  findmnt --noheadings --target "$real" --output TARGET 2>/dev/null | grep -qx "$real" && return 0
+  install -d -m 0755 "$SENTINEL"
+  [[ -f "$SENTINEL/real-python" ]] || cp -p -- "$real" "$SENTINEL/real-python"
+  touch "$SENTINEL/log"
+  chmod 0666 "$SENTINEL/log"
+  install -m 0755 /dev/stdin "$SENTINEL/wrapper" <<EOF
+#!/bin/bash
+{
+  printf 'START %s\n' "\$*"
+  p=\$PPID
+  while [[ "\$p" =~ ^[0-9]+\$ ]] && ((p > 1)); do
+    printf '  %s\n' "\$(tr '\0' ' ' <"/proc/\$p/cmdline" 2>/dev/null | cut -c1-300)"
+    p=\$(awk '/^PPid:/ {print \$2}' "/proc/\$p/status" 2>/dev/null)
+  done
+} >>"$SENTINEL/log" 2>/dev/null
+exec -a "$real" "$SENTINEL/real-python" "\$@"
+EOF
+  mount --bind "$SENTINEL/wrapper" "$real" || die "cannot bind-mount the Python sentinel over $real"
+  "$real" -I -c 'import sys' || die 'the Python sentinel breaks the interpreter'
+  printf 'Python sentinel active on %s (log %s)\n' "$real" "$SENTINEL/log"
+}
+python_sentinel_mark() { wc -l <"$SENTINEL/log" 2>/dev/null || echo 0; }
+# python_sentinel_check DESCRIPTION MARK: no project process started Python
+# since MARK (a line count of the log).
+python_sentinel_check() {
+  local description=$1 mark=$2 hits
+  [[ -f "$SENTINEL/log" ]] || { bad "$description: the Python sentinel is not active"; return; }
+  hits="$(tail -n "+$((mark + 1))" "$SENTINEL/log" | awk '
+    function project(line, first, last,   n, w, i, b) {
+      n = split(line, w, " ")
+      for (i = first; i <= last && i <= n; i++) {
+        b = w[i]; sub(/.*\//, "", b)
+        if (b ~ /^(backupctl|install\.sh|uninstall\.sh|backup-configs\.sh|restore-configs\.sh)$/) return 1
+      }
+      return 0
+    }
+    # The interpreter itself running a project script (a shebang launcher).
+    /^START / { if (block != "" && hit) print block; block = $0; hit = project($0, 2, 4); done = 0; next }
+    {
+      block = block "\n" $0
+      if (done) next
+      if ($0 ~ /vm-guest-e2e\.sh/) { done = 1; next }
+      if (project($0, 1, 2)) hit = 1
+    }
+    END { if (block != "" && hit) print block }')"
+  if [[ -n "$hits" ]]; then
+    bad "$description: a project process started Python:"
+    printf '%s\n' "$hits" | head -40 | sed 's/^/      /'
+  else
+    ok "$description: nothing from this project started Python ($(tail -n "+$((mark + 1))" "$SENTINEL/log" | grep -c '^START') interpreter starts, all from the test driver or the system)"
+  fi
+}
+
 # prepare_source_tree: the release tree install.sh runs from, owned by tester
 # (backup-configs.sh writes its archives there): the extracted release
 # archive, or a copy of this tree without its Python code when none is given.
@@ -497,6 +562,7 @@ build_fixture() {
   chmod 0600 "$DATA/e2e-files/single.conf"
   setfattr -n user.single -v one "$DATA/e2e-files/single.conf"
   setfacl -m u:1500:r-- "$DATA/e2e-files/single.conf"
+  # shellcheck disable=SC2016 # expanded by the action's shell
   local who='{ echo "id=$(id)"; echo "pwd=$(pwd)"; grep -E "^(Uid|Gid|Groups):" /proc/self/status; echo "umask=$(umask)"; env | sort; } > "/var/tmp/e2e-actions/$BACKUPCTL_ACTION_PHASE-$(id -u).txt"'
   {
     common_manifest_head files-svc "Files Service" files
@@ -925,6 +991,7 @@ verify_service_state() {
   expect "hooks after hook ran exactly once" \
     test "$(wc -l <"$E2E/hooks-after.log" 2>/dev/null || echo 0)" -eq $((hooks_before + 1))
   expect "hooks-mode container e2e-hooks-db kept running" container_running e2e-hooks-db
+  # shellcheck disable=SC2016 # expanded by the inner bash
   expect "live writer and snapshot writer kept running" bash -c \
     '[[ "$(docker inspect -f "{{.State.Running}}" e2e-live-writer e2e-snap-writer | sort -u)" == true ]]'
   expect "staging root is empty" dir_empty "$STAGING"
@@ -981,6 +1048,7 @@ compare_inventories() {
       printf '%s\n' "$problems" | head -30
     fi
   done
+  # shellcheck disable=SC2016 # expanded by the inner bash
   expect "backup line prefixes (ALERT/SKIP/WARNING/ERROR) agree in count" bash -c '
     for p in ALERT: SKIP: WARNING: ERROR:; do
       a=$(cat "$1/backup-all-py.out" "$1/backup-all-py.err" | grep -c "^$p")
@@ -1098,7 +1166,7 @@ mutate_files_svc() {
 
 verify_live_against() {
   # TAG SERVICE... : live trees must equal the source descriptions of TAG
-  local tag=$1 service source live problems
+  local tag=$1 service source problems
   shift
   for service in "$@"; do
     case "$service" in
@@ -1210,7 +1278,7 @@ rebuild_restore() {
   else
     note "$restorer: apply removed the downloaded workspace"
   fi
-  [[ -e "$dir" ]] && setvar "rebuild-left-$restorer" yes || setvar "rebuild-left-$restorer" no
+  if [[ -e "$dir" ]]; then setvar "rebuild-left-$restorer" yes; else setvar "rebuild-left-$restorer" no; fi
   expect "lock released after the rebuild" lock_free
 }
 
@@ -1225,14 +1293,14 @@ phase_rebuild() {
 # ----------------------------------------------------------------- check 5
 
 lock_interop() {
-  local holder=$1 other pid i rc holder_bin
+  local holder=$1 other pid rc holder_bin
   other="$(other_impl "$holder")"
   holder_bin="$(impl_bin "$holder")"
   section check5 "$other while $holder holds the global lock"
   printf '25\n' >"$STACKS/slowsvc/delay"
   "$holder_bin" backup slowsvc >"$LOGS/lock-$holder.out" 2>&1 </dev/null &
   pid=$!
-  for i in $(seq 1 100); do
+  for _ in $(seq 1 100); do
     lock_free || break
     sleep 0.2
   done
@@ -1404,7 +1472,7 @@ print(items[0]["id"] if len(items) > 1 else "")')"
 # ----------------------------------------------------------------- check 9
 
 interrupt_backup() {
-  local impl=$1 bin pid rc i vol state
+  local impl=$1 bin pid rc vol state
   bin="$(impl_bin "$impl")"
   section check9 "SIGINT to a $impl stop-mode backup during the copy"
   vol="$(volume_dir intsvc_bigvol)"
@@ -1415,7 +1483,7 @@ interrupt_backup() {
   # this behaves like Ctrl-C on a terminal (sent to the whole process group).
   setsid env --default-signal=INT "$bin" backup intsvc >"$LOGS/interrupt-$impl.out" 2>&1 </dev/null &
   pid=$!
-  for i in $(seq 1 600); do
+  for _ in $(seq 1 600); do
     if ! container_running e2e-int-app && [[ -d "$STAGING/intsvc/volumes/big" ]]; then
       break
     fi
@@ -1450,8 +1518,7 @@ phase_interrupt() {
   expect "Python and Go leave the same backup state after SIGINT" \
     test "$(getvar interrupt-state-go)" = "$(getvar interrupt-state-py)"
   rm -f -- "$(volume_dir intsvc_bigvol)/big.bin"
-  local i
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     [[ -z "$(docker ps -q --filter ancestor="$(python3 -c 'import json; print(json.load(open("/usr/local/lib/homelab-backup/current/volume-helper-image"))["tag"])')")" ]] && break
     sleep 1
   done
@@ -1504,8 +1571,8 @@ EOF
   expect "systemctl start fails when a due backup fails (exit $rc)" test "$rc" -ne 0
   expect "unit result is exit-code" bash -c \
     "[[ \$(systemctl show -p Result --value homelab-backup.service) == exit-code ]]"
-  local unit='homelab-backup-notify@homelab-backup.service.service' i
-  for i in $(seq 1 60); do
+  local unit='homelab-backup-notify@homelab-backup.service.service'
+  for _ in $(seq 1 60); do
     [[ "$(systemctl show -p ActiveState --value "$unit")" =~ ^(inactive|failed)$ ]] &&
       [[ -n "$(journalctl -u "$unit" --since "$since" --no-pager -o cat)" ]] && break
     sleep 1
@@ -1657,12 +1724,12 @@ release_tag() {
 # runs (holding the global lock and its release lease) for a while; sets
 # HOLDER_PID once the lock is taken.
 start_lease_holder() {
-  local bin i
+  local bin
   bin="$(impl_bin "$1")"
   printf '%s\n' "${2:-30}" >"$STACKS/slowsvc/delay"
   "$bin" backup slowsvc >"$LOGS/lease-holder-$1.out" 2>&1 </dev/null &
   HOLDER_PID=$!
-  for i in $(seq 1 100); do
+  for _ in $(seq 1 100); do
     lock_free || break
     sleep 0.2
   done
@@ -1836,6 +1903,10 @@ phase_upgrade() {
   expect "a Python backupctl runs and holds its release lease" bash -c \
     "kill -0 $HOLDER_PID && ! flock -n -x '$py_release/.lease' true"
 
+  # From here on only the Go release and its scripts run (the Python holder
+  # above started its interpreter before this mark).
+  local sentinel_mark
+  sentinel_mark="$(python_sentinel_mark)"
   prepare_source_tree
   install_release "install.sh over the Python release"
   rc=$?
@@ -1888,6 +1959,9 @@ phase_upgrade() {
   for timer in "${TIMERS[@]}"; do
     systemctl disable --now "$timer" >/dev/null 2>&1
   done
+  if [[ "$MODE" == go ]]; then
+    python_sentinel_check "upgrade from the Python release and everything after it" "$sentinel_mark"
+  fi
 }
 
 # --------------------------------------------------------- Go unit tests
@@ -1916,21 +1990,51 @@ phase_gounit() {
   # is refused; give root a TMPDIR under /root. t.TempDir() subdirectories
   # follow the umask, so use 022 as scripts/go-test.sh's container does
   # (Ubuntu users default to 002, which makes them group-writable).
+  # The opt-in integration tests (internal/btrfs, internal/security,
+  # internal/storage) run as root on the dedicated Btrfs disk with the helper
+  # image of the installed release, or one built from this tree. The shell
+  # tests (internal/shelltest) build backupctl with the go on PATH.
+  local helper_image
+  prepare_host
+  if [[ -e "$LIB_ROOT/current" ]]; then
+    helper_image="$(release_tag "$(readlink -f -- "$LIB_ROOT/current")")"
+  else
+    helper_image=homelab/volume-rsync:e2e-gounit
+    docker build -q -t "$helper_image" -f "$ROOT_DIR/Dockerfile.volume-rsync" "$ROOT_DIR" >/dev/null ||
+      { bad "could not build the helper image for the integration tests"; return; }
+  fi
   local root_tmp user_tmp
   root_tmp="$(mktemp -d /root/e2e-gotmp.XXXXXX)"
   (cd "$root_tree" && umask 022 && GOTOOLCHAIN=local GOFLAGS=-trimpath HOME=/root TMPDIR="$root_tmp" \
+    PATH="$goroot/go/bin:$PATH" \
+    HOMELAB_BACKUP_INTEGRATION=1 HOMELAB_BACKUP_BTRFS_ROOT="$BTRFS_ROOT" \
+    HOMELAB_BACKUP_VOLUME_HELPER_IMAGE="$helper_image" \
     "$goroot/go/bin/go" test -count=1 -v ./... >"$E2E/gounit-root.log" 2>&1)
   rc=$?
   grep -E '^(ok|FAIL|---)' "$E2E/gounit-root.log" | grep -vE '^--- (PASS|SKIP)' | tail -n 60
   expect "go test ./... as root passes (exit $rc; log $E2E/gounit-root.log)" test "$rc" -eq 0
   user_tmp="$(sudo -u tester mktemp -d)"
+  # The log is written by root on purpose.
+  # shellcheck disable=SC2024
   (cd "$user_tree" && sudo -u tester bash -c 'umask 022 && exec "$@"' _ \
     env GOTOOLCHAIN=local GOFLAGS=-trimpath HOME=/home/tester TMPDIR="$user_tmp" \
+    PATH="$goroot/go/bin:$PATH" \
     "$goroot/go/bin/go" test -count=1 -v ./... >"$E2E/gounit-tester.log" 2>&1)
   rc=$?
   rm -rf -- "$root_tmp" "$user_tmp"
   grep -E '^(FAIL|---)' "$E2E/gounit-tester.log" | grep -vE '^--- (PASS|SKIP)' | tail -n 30
   expect "go test ./... as tester passes (exit $rc; log $E2E/gounit-tester.log)" test "$rc" -eq 0
+  local name
+  for name in TestIntegrationPlainDirectoryIsNotASnapshotSource \
+    TestIntegrationReadonlySnapshotExcludesLaterWritesAndCleansState \
+    TestIntegrationNestedSubvolumeIsRejected \
+    TestIntegrationVolumeEstimateUsesApparentSizeForSparseFiles \
+    TestIntegrationLocalBindAndNamedVolumeRoundTrip \
+    TestArchivePublicationIsTraversableByOutputUser \
+    TestKeyRotationCannotFollowASwappedAncestorSymlink \
+    TestKeyRotationRejectsWrongKeyAndPreservesArchive; do
+    expect "$name ran and passed as root" grep -q -- "^--- PASS: $name " "$E2E/gounit-root.log"
+  done
   note "skips as root: $(grep -c -- '--- SKIP' "$E2E/gounit-root.log"); as tester: $(grep -c -- '--- SKIP' "$E2E/gounit-tester.log")"
   diff <(grep -- '--- SKIP' "$E2E/gounit-root.log" | sed 's/ (.*//' | sort) \
        <(grep -- '--- SKIP' "$E2E/gounit-tester.log" | sed 's/ (.*//' | sort) >"$E2E/gounit-skip.diff"
@@ -1958,8 +2062,18 @@ note "mode=$MODE (py=$PY, go=$GO)"
 for phase in "${phases[@]}"; do
   declare -F "phase_$phase" >/dev/null || die "unknown phase: $phase"
 done
+if [[ "$MODE" == go ]]; then
+  python_sentinel_on
+else
+  note "the Python sentinel runs only in go mode (compare mode runs the Python implementation on purpose)"
+fi
 for phase in "${phases[@]}"; do
+  mark="$(python_sentinel_mark)"
   "phase_$phase"
+  # upgrade checks its own window (the old Python release runs before it).
+  if [[ "$MODE" == go && "$phase" != upgrade ]]; then
+    CHECK=$phase python_sentinel_check "phase $phase" "$mark"
+  fi
 done
 summary
 ((RUN_FAILS == 0))

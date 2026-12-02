@@ -18,6 +18,24 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 使用 release 的 helper image 與 `GUIDE.html`；其他位置一律視為開發執行，不讀
 `current`、不改環境變數。
 
+`go test ./...` 也包含 `internal/shelltest`：shell 腳本、systemd units、helper
+Dockerfile、CI workflow 與文件 app 的 repository 合約，以及在 bash 中 source
+config 腳本後以 stub 工具執行的行為測試（測試會先 build 一個 `./cmd/backupctl`
+放在腳本副本旁的 `dist/`，或使用 `HOMELAB_BACKUP_TEST_BINARY` 指定的 binary）。
+需要 root 或 `runuser` 的案例在非 root 時明確 skip，於 VM 內以 root 執行。
+
+Rootful Docker 與 Btrfs 真實整合測試為 opt-in（root、Linux 上的 Go）：
+
+```bash
+sudo HOMELAB_BACKUP_INTEGRATION=1 \
+  HOMELAB_BACKUP_BTRFS_ROOT=/path/on/btrfs \
+  HOMELAB_BACKUP_VOLUME_HELPER_IMAGE=homelab/volume-rsync:TAG \
+  go test -count=1 -run TestIntegration ./internal/btrfs ./internal/security ./internal/storage
+```
+
+未設定時會安全跳過；Btrfs 測試只在明確指定的 Btrfs root 下建立並刪除測試
+subvolume。`./vm-test.sh test` 與 `./vm-test.sh e2e gounit` 會以 root 執行它們。
+
 Release archive 與 workflow 使用同一支 `scripts/build-release-archive.sh VERSION REV
 GUIDE_HTML BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
 

@@ -128,6 +128,7 @@ disable_root: true
 package_update: true
 packages:
   - acl
+  - age
   - attr
   - btrfs-progs
   - ca-certificates
