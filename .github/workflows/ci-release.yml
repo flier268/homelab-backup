@@ -45,28 +45,13 @@ jobs:
 
       # scripts/go-test.sh runs the pinned Go image as an unprivileged user,
       # with the same tools as on developer machines (rsync, acl, attr, and
-      # age, ssh-keygen, runuser and systemd-analyze for internal/shelltest,
-      # which runs the shell scripts and checks the units, Dockerfile and docs
-      # contract), so CI and local runs cannot drift apart. Tests that need
-      # root, Docker or Btrfs skip here and run in the VM (TESTING.md).
+      # age, ssh-keygen, runuser and systemd-analyze for the config command
+      # tests and internal/shelltest, which runs the install.sh shim and
+      # checks the units, Dockerfile and docs contract), so CI and local runs
+      # cannot drift apart. Tests that need root, Docker or Btrfs skip here
+      # and run in the VM (TESTING.md).
       - name: Format check, vet and test
         run: scripts/go-test.sh
-
-      - name: Build static linux/amd64 and linux/arm64 binaries
-        run: scripts/go-test.sh build
-
-      - name: Smoke-test the amd64 binary
-        run: |
-          version="$(sed -n 's/^const Version = "\([0-9][0-9.]*\)"$/\1/p' internal/version/version.go)"
-          test -n "$version"
-          test "$(dist/backupctl-linux-amd64 --version)" = "backupctl $version"
-
-      - name: Upload Go binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: backupctl-go
-          path: dist/backupctl-linux-*
-          if-no-files-found: error
 
   frontend:
     name: Documentation app
@@ -103,6 +88,40 @@ jobs:
           path: docs/dist/GUIDE.html
           if-no-files-found: error
 
+  # The binaries embed GUIDE.html, so they are built from the tested guide.
+  binaries:
+    name: Release binaries
+    needs:
+      - frontend
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Download tested documentation app
+        uses: actions/download-artifact@v8
+        with:
+          name: homelab-backup-toolkit
+          path: .
+
+      - name: Build static linux/amd64 and linux/arm64 binaries with the guide embedded
+        run: HOMELAB_REQUIRE_GUIDE=1 scripts/go-test.sh build
+
+      - name: Smoke-test the amd64 binary
+        run: |
+          version="$(sed -n 's/^const Version = "\([0-9][0-9.]*\)"$/\1/p' internal/version/version.go)"
+          test -n "$version"
+          test "$(dist/backupctl-linux-amd64 --version)" = "backupctl $version"
+          help="$(dist/backupctl-linux-amd64 install --help)"
+          [[ "$help" == *'This build embeds GUIDE.html.'* ]]
+
+      - name: Upload Go binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: backupctl-go
+          path: dist/backupctl-linux-*
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
@@ -110,6 +129,7 @@ jobs:
       - static-checks
       - go
       - frontend
+      - binaries
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -148,7 +168,10 @@ jobs:
           name: backupctl-go
           path: bin-artifact
 
-      - name: Build release archive
+      # SHA256SUMS stays the archive's single record (the upgrader of 1.1.0
+      # accepts nothing else); the bare binaries' digests are in
+      # backupctl-SHA256SUMS.
+      - name: Build release archive and binary assets
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
@@ -162,6 +185,9 @@ jobs:
           gh release create "$RELEASE_TAG" \
             dist/homelab-backup-*.tar.gz \
             dist/SHA256SUMS \
+            dist/backupctl-linux-amd64 \
+            dist/backupctl-linux-arm64 \
+            dist/backupctl-SHA256SUMS \
             --verify-tag \
             --generate-notes \
             --title "homelab-backup $RELEASE_TAG"
