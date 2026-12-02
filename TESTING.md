@@ -139,7 +139,9 @@ helper image 標籤。安裝與之後的每個 Go 指令、config 腳本都在 P
 ancestry 的 wrapper 取代（Python sentinel）；每個 phase 結束時，若有本專案的
 binary 或腳本直接或間接啟動 Python，即判定 `FAIL`。啟用時會先以一個 canary
 確認 sentinel 確實能偵測到。測試 driver 自己的輔助程式 `vm-e2e-helper.py`（樹
-比對）與 JSON 小工具使用 guest 系統的 `python3 -I`，不算在內。
+比對）與 JSON 小工具使用 guest 系統的 `python3 -I`，不算在內。`upgrade` phase
+在舊 Python 版的 `install.sh` 執行期間暫時移除 sentinel（dpkg 無法替換被 bind
+mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再次以 canary 確認。
 
 這些檢查原本用來逐項比對 Go 與（已移除的）Python 實作；比對的兩邊現在都是
 已安裝的 `backupctl`，因此每個 phase 仍會執行，絕對性的斷言照樣成立。
