@@ -2063,7 +2063,8 @@ phase_upgrade() {
 # A local stand-in for GitHub: github.com resolves to 127.0.0.1 (/etc/hosts)
 # and openssl s_server serves the release assets over HTTPS with a
 # certificate of a throwaway CA. Only the processes given
-# SSL_CERT_FILE=$STANDIN/ca.pem trust it.
+# SSL_CERT_FILE=$STANDIN/bundle.pem (the system bundle plus that CA, so
+# their children keep the system trust) trust it.
 STANDIN=/var/tmp/e2e-github
 STANDIN_HOSTS='127.0.0.1 github.com # homelab-backup e2e stand-in'
 github_standin_off() {
@@ -2093,6 +2094,7 @@ github_standin_on() {
   openssl x509 -req -in "$STANDIN/server.csr" -CA "$STANDIN/ca.pem" -CAkey "$STANDIN/ca.key" \
     -CAcreateserial -days 2 -extfile "$STANDIN/server.ext" -out "$STANDIN/server.pem" >/dev/null 2>&1 ||
     die 'cannot sign the stand-in certificate'
+  cat /etc/ssl/certs/ca-certificates.crt "$STANDIN/ca.pem" >"$STANDIN/bundle.pem"
   printf '%s\n' "$STANDIN_HOSTS" >>/etc/hosts
   (cd "$STANDIN/www" && exec openssl s_server -quiet -WWW -accept 443 \
     -cert "$STANDIN/server.pem" -key "$STANDIN/server.key") >"$LOGS/github-standin.log" 2>&1 </dev/null &
@@ -2111,7 +2113,7 @@ github_standin_on() {
 backupctl_upgrade() {
   OUT=$LOGS/upgrade-$1.log
   make_tripwire
-  SSL_CERT_FILE="$STANDIN/ca.pem" PATH="$TRIPWIRE/bin:$PATH" "$GO" upgrade >"$OUT" 2>&1 </dev/null
+  SSL_CERT_FILE="$STANDIN/bundle.pem" PATH="$TRIPWIRE/bin:$PATH" "$GO" upgrade >"$OUT" 2>&1 </dev/null
   RC=$?
   sed 's/^/    | /' "$OUT" | tail -n 4
   expect "$1: backupctl upgrade used no python" test ! -s "$TRIPWIRE/log"
