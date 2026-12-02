@@ -191,7 +191,10 @@ def pty_run(text, timeout, command):
     # Give the child a moment to print its first prompt, then type each line
     # with a short pause so line-oriented reads see them one at a time.
     deadline = time.monotonic() + timeout
-    pending = [line + '\n' for line in text.split('\n')] if text else []
+    # A line holding only Ctrl-D is typed without a newline: it ends a
+    # pasted key (EOF for the reader) and leaves nothing behind for the
+    # next prompt.
+    pending = [line if line == '\x04' else line + '\n' for line in text.split('\n')] if text else []
     next_write = time.monotonic() + 1.0
     status = None
     while True:

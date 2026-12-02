@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -65,22 +64,6 @@ func (u unitFile) get(t *testing.T, section, key string) string {
 		t.Fatalf("missing [%s] %s", section, key)
 	}
 	return value
-}
-
-// bashArray ports bash_array: the items of a NAME=( ... ) block.
-func bashArray(t *testing.T, script, name string) []string {
-	t.Helper()
-	m := regexp.MustCompile(`(?ms)^` + regexp.QuoteMeta(name) + `=\(\n(.*?)^\)`).FindStringSubmatch(script)
-	if m == nil {
-		t.Fatalf("array %s not found", name)
-	}
-	var items []string
-	for _, line := range strings.Split(m[1], "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			items = append(items, line)
-		}
-	}
-	return items
 }
 
 func sortStrings(s []string) { sort.Strings(s) }
@@ -164,39 +147,6 @@ func TestNotifyTemplateDoesNotRecurse(t *testing.T) {
 	}
 	if got := notify.get(t, "Service", "ExecStart"); got != "/usr/local/sbin/backupctl notify-failure %i" {
 		t.Errorf("ExecStart=%q", got)
-	}
-}
-
-func TestInstallerAndUninstallerShipEveryUnit(t *testing.T) {
-	entries, err := os.ReadDir(filepath.Join(repoRoot, "systemd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var shipped, timers []string
-	for _, entry := range entries {
-		shipped = append(shipped, entry.Name())
-		if strings.HasSuffix(entry.Name(), ".timer") {
-			timers = append(timers, entry.Name())
-		}
-	}
-	sort.Strings(shipped)
-	sort.Strings(timers)
-	install := readRepo(t, "install.sh")
-	uninstall := readRepo(t, "uninstall.sh")
-	equal := func(what string, got, want []string) {
-		if strings.Join(got, " ") != strings.Join(want, " ") {
-			t.Errorf("%s = %v, want %v", what, got, want)
-		}
-	}
-	equal("install.sh UNIT_NAMES", sorted(bashArray(t, install, "UNIT_NAMES")), shipped)
-	equal("uninstall.sh UNIT_NAMES", sorted(bashArray(t, uninstall, "UNIT_NAMES")), shipped)
-	equal("uninstall.sh TIMER_NAMES", sorted(bashArray(t, uninstall, "TIMER_NAMES")), timers)
-	found := false
-	for _, name := range bashArray(t, uninstall, "SERVICE_NAMES") {
-		found = found || name == "homelab-backup-check.service"
-	}
-	if !found {
-		t.Error("uninstall.sh SERVICE_NAMES lacks homelab-backup-check.service")
 	}
 }
 

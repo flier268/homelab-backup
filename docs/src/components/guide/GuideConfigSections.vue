@@ -33,22 +33,23 @@ repository: rclone:onedrive:Backups/restic/server-b</code></pre>
 
   <section id="config-backup">
     <h2>9. 備份災難復原必要設定</h2>
-    <pre v-pre><code>cd ~/Apps/homelab-backup
-sudo ./backup-configs.sh</code></pre>
+    <p>在保存 archive 的目錄執行；Git 模式需為 private Git repository 的工作目錄：</p>
+    <pre v-pre><code>cd ~/Apps/homelab-backup-private
+sudo backupctl config backup</code></pre>
     <p>
-      腳本只允許 root 執行，並在 <code>/run</code> 的 root 專用 tmpfs 目錄封裝三個必要設定；
+      指令只允許 root 執行，並在 <code>/run</code> 的 root 專用 tmpfs 目錄封裝三個必要設定；
       離開暫存目錄前會以貼入的 SSH 公鑰透過 <code>age</code> 加密。
     </p>
     <ol>
       <li><strong>Git：</strong>建立並提交 <code>configs/homelab-backup-configs.zip.age</code>，確認 private remote 後才推送。</li>
-      <li><strong>加密檔：</strong>建立 timestamped <code>.zip.age</code>。</li>
+      <li><strong>加密檔：</strong>在目前目錄建立 timestamped <code>.zip.age</code>。</li>
     </ol>
     <div class="box warn">私鑰必須另外保存在 Bitwarden 或離線安全媒體；沒有對應私鑰就無法還原。</div>
     <h3>解密並放回設定</h3>
-    <pre v-pre><code>sudo ./restore-configs.sh</code></pre>
-    <p>還原前會驗證 archive 恰好包含 Restic 密碼、rclone 設定與全域設定，三者會整組安裝或整組回滾。</p>
+    <pre v-pre><code>sudo backupctl config restore</code></pre>
+    <p>預設讀取目前目錄的 <code>configs/homelab-backup-configs.zip.age</code>，也可指定 archive 路徑；非互動執行需加 <code>--yes</code>。還原前會驗證 archive 恰好包含 Restic 密碼、rclone 設定與全域設定，三者會整組安裝或整組回滾。</p>
     <h3>更換 SSH KEY</h3>
-    <pre v-pre><code>sudo ./backup-configs.sh --rotate configs/homelab-backup-configs.zip.age</code></pre>
+    <pre v-pre><code>sudo backupctl config backup --rotate configs/homelab-backup-configs.zip.age</code></pre>
     <p>只有完整解密、內容驗證與重新加密成功後才會原子替換舊檔。</p>
   </section>
 

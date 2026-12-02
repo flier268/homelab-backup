@@ -258,3 +258,80 @@ VM end-to-end test, which recorded them as `KNOWN` until these fixes.
 - No parity golden changed. No scenario has a single-file source with
   xattrs or a Compose file as a deferred path source, and
   `restore-replace-manifest` publishes only the manifest.
+
+## Decisions recorded during phase 8 (single-file install)
+
+- **One binary carries everything it installs.** The module-root package
+  `homelabbackup` (`assets.go`) embeds `systemd/*.service`,
+  `systemd/*.timer`, `Dockerfile.volume-rsync` and `config.yaml.example`.
+  Only `internal/install` may import it (a layering test checks this).
+  `GUIDE.html` is a pnpm build product and is not tracked, so it is embedded
+  only with the build tag `embedguide` (`guide_embedded.go`); without the tag
+  `guide_absent.go` leaves it nil. `scripts/go-test.sh build` adds the tag
+  when `./GUIDE.html` exists and prints a NOTE otherwise;
+  `HOMELAB_REQUIRE_GUIDE=1` turns a missing guide into an error. The CI
+  `binaries` job downloads the tested guide artifact first and sets that
+  variable. `backupctl install --help` ends with "This build embeds
+  GUIDE.html." or says it does not, and installing a build without the guide
+  warns that the release has no `backupctl docs`.
+- **`backupctl install` is `install.sh`, `backupctl uninstall [--purge]` is
+  `uninstall.sh`** (`internal/install`), step for step: the same APT
+  packages through `apt-get update` and `apt-get install` (OS package
+  behaviour is unchanged), the install lock (`O_TRUNC`, `LOCK_EX|LOCK_NB`),
+  the release built in a `release.*` temporary directory, the helper image
+  built from the release's Dockerfile with an empty context, inspected and
+  smoke-tested with `rsync --version` under `--network none`, the release
+  binary's `--version` checked, units and launcher published with `.next`
+  files and renames, `previous` then `current` switched, the rollback of
+  every shared asset on failure, and pruning that keeps releases with a
+  held lease or unsafe metadata. The release binary is a copy of
+  `/proc/self/exe`. Both commands skip the launcher's lease (`cli.
+  ManagesReleases`), so an installed `backupctl uninstall` does not hold the
+  lease it checks. SIGTERM and SIGHUP interrupt them like SIGINT, so the
+  rollback runs.
+- **`install.sh` stays as a shim.** `backupctl upgrade` of 1.1.0 (and of
+  this release: the parity golden `upgrade-newer-release` records it) runs
+  `/bin/bash install.sh` in the unpacked archive root, so every archive
+  keeps a minimal `install.sh` that maps `uname -m` to
+  `dist/backupctl-linux-<arch>` and runs its `install`. It refuses a Git
+  checkout: build with `scripts/go-test.sh build` and run
+  `dist/backupctl-linux-<arch> install`. The old installer rebuilt a
+  checkout itself; that convenience is gone because the binary must embed
+  the guide the developer chose to build. `internal/upgrade` is unchanged
+  and still requires `install.sh` in the archive.
+- **Release assets.** The archive and its single-record `SHA256SUMS` are
+  unchanged, because the checksum parser of 1.1.0 accepts exactly one
+  archive record. The bare `backupctl-linux-amd64` and
+  `backupctl-linux-arm64` and their own `backupctl-SHA256SUMS` are new
+  assets.
+- **`backupctl config backup` and `backupctl config restore`** replace
+  `backup-configs.sh`, `restore-configs.sh` and `config-ops-runtime.sh`
+  with the same options, prompts, messages and exit codes, including 2 for
+  usage, 75 for an uncertain publication and age's own status for a failed
+  decryption. The steps that were hidden `config-ops` commands are function
+  calls; only `copy-archive`, `publish-archive` and `remove-archive` remain,
+  because they run as the output user through `runuser --user NAME --
+  /proc/self/exe config-ops ...` (in-process when that user is the
+  effective user). `--fail-after-publish` and the bundle fault-injection
+  arguments became test seams.
+- **The working directory replaces the script directory.** The scripts used
+  their own directory (`ROOT_DIR`) as the Git repository, the output
+  directory of timestamped archives and the base of the default restore
+  archive `configs/homelab-backup-configs.zip.age`. The commands use the
+  current directory for all three, and the invoking user falls back to its
+  owner when `SUDO_USER` is unset.
+- **Decryption output cap.** The scripts ran age under `ulimit -f 131072`.
+  bash counts that in 1024-byte blocks, so the cap was 128 MiB, not the 64
+  MiB a comment claimed. The Go code copies at most 128 MiB from age's
+  stdout and kills age past that, returning 153 as bash did for SIGXFSZ.
+- **Declining the push returns 0.** `backup-configs.sh` ended Git mode with
+  `[[ $push == y ]] && git push`, so answering "no" made the script exit 1
+  after a successful commit. The command exits 0.
+- **Old extracted trees.** A 1.1.0 `backup-configs.sh` or
+  `restore-configs.sh` run against a newer installed binary fails with a
+  usage error, because the hidden commands it called are gone. Use the
+  commands of the installed binary. A 1.1.0 `uninstall.sh` still works: the
+  installed layout is unchanged.
+- **Unchanged message.** `internal/storage` still tells the user to "rerun
+  install.sh" when the helper image cannot be rebuilt; it is backup output
+  and outside this phase. `backupctl install` is the current equivalent.

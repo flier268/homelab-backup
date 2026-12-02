@@ -150,8 +150,13 @@ func copyInto(dirFD int, temporary, source string) error {
 	if err != nil {
 		return osErr("open", temporary, err)
 	}
-	defer unix.Close(fd)
-	if _, err := io.Copy(os.NewFile(uintptr(fd), temporary), in); err != nil {
+	// The *os.File owns fd: closing it with unix.Close as well would let
+	// the File's finalizer close the number again later, by then possibly
+	// another file of this process (config backup runs publication
+	// in-process).
+	out := os.NewFile(uintptr(fd), temporary)
+	defer out.Close()
+	if _, err := io.Copy(out, in); err != nil {
 		return errs.FromOS(err)
 	}
 	return fsyncErr(fd)

@@ -40,13 +40,31 @@ func validMembers() map[string]string {
 	}
 }
 
-// mainErr runs Main and returns its stdout and error.
+// mainErr runs one archive step by its former config-ops command name
+// (the steps that are now function calls of the config commands, or Main
+// for the hidden commands that remain) and returns its stdout and error.
 func mainErr(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	restore := stdio.Swap(&out, &errOut)
 	defer restore()
-	err := Main(args)
+	var err error
+	switch args[0] {
+	case "create-archive":
+		err = CreateArchive(args[1], args[2])
+	case "validate-archive":
+		err = ValidateArchive(args[1])
+	case "extract-archive":
+		err = ExtractArchive(args[1], args[2])
+	case "copy-untrusted":
+		limit, perr := byteLimit(args[3])
+		if perr != nil {
+			return "", perr
+		}
+		err = CopyUntrusted(args[1], args[2], limit)
+	default:
+		err = Main(args)
+	}
 	return out.String(), err
 }
 

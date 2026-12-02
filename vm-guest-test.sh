@@ -14,10 +14,6 @@ GO_VERSION="$(sed -n 's/^GO_IMAGE=golang:\([0-9.]*\)-.*/\1/p' "$ROOT_DIR/scripts
 GO_ROOT=/opt/homelab-backup-test-go
 SCRIPTS=(
   "$ROOT_DIR/install.sh"
-  "$ROOT_DIR/uninstall.sh"
-  "$ROOT_DIR/backup-configs.sh"
-  "$ROOT_DIR/restore-configs.sh"
-  "$ROOT_DIR/config-ops-runtime.sh"
   "$ROOT_DIR/scripts/build-release-archive.sh"
   "$ROOT_DIR/scripts/go-test.sh"
 )
@@ -30,6 +26,7 @@ ROOT_ONLY_TESTS=(
   TestIntegrationLocalBindAndNamedVolumeRoundTrip
   TestArchivePublicationIsTraversableByOutputUser
   TestKeyRotationCannotFollowASwappedAncestorSymlink
+  TestKeyRotationRejectsWrongKeyAndPreservesArchive
 )
 
 for command in age btrfs curl docker mkfs.btrfs mountpoint rsync runuser shellcheck ssh-keygen; do

@@ -6,12 +6,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/configops"
 	"github.com/flier268/homelab-backup/internal/docs"
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/install"
 	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/maintenance"
 	"github.com/flier268/homelab-backup/internal/restore"
@@ -30,12 +32,16 @@ var (
 	acquire  = lock.Acquire
 	cmdDocs  = docs.CmdDocs
 	cmdUpg   = upgrade.CmdUpgrade
+	// cmdInstall and cmdUninstall replace install.sh and uninstall.sh.
+	cmdInstall   = install.Install
+	cmdUninstall = install.Uninstall
 	// listTree prints the editor's directory listing to stdout.
 	listTree = func(root string) error { return treelist.Write(stdio.Out, root) }
 	// notifyFailure and status bypass the global lock.
 	cmdNotifyFailure = maintenance.CmdNotifyFailure
 	cmdStatus        = maintenance.CmdStatus
 	configOpsMain    = configops.Main
+	configCommand    = configops.Command
 )
 
 // commandFunc runs one locked subcommand with the config loaded under the
@@ -103,13 +109,54 @@ func HandleInterrupt() {
 	}()
 }
 
+// interruptOnTermination makes SIGHUP and SIGTERM interrupt the command
+// like SIGINT, for the commands that replace shell scripts whose traps
+// rolled back or removed plaintext on those signals (install, uninstall,
+// config): the blocking point in flight returns a KeyboardInterrupt and
+// the deferred cleanups run. Tests replace it.
+var interruptOnTermination = func() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, syscall.SIGHUP, syscall.SIGTERM)
+	go func() {
+		for range ch {
+			errs.Interrupt()
+		}
+	}()
+}
+
+// The install help says whether this build carries GUIDE.html, so a release
+// build can be checked (CI greps for "This build embeds GUIDE.html.").
+func init() {
+	c := findCommand("install")
+	if install.GuideEmbedded() {
+		c.description += " This build embeds GUIDE.html."
+	} else {
+		c.description += " This build does not embed GUIDE.html, so `backupctl docs` will be unavailable for the release it installs."
+	}
+}
+
+// ManagesReleases reports whether argv (without the program name) is
+// "install" or "uninstall", which must run without the release lease that
+// cmd/backupctl otherwise takes (internal/launcher).
+func ManagesReleases(argv []string) bool {
+	return len(argv) > 0 && (argv[0] == "install" || argv[0] == "uninstall")
+}
+
 // Main ports cli.main: run backupctl with args (without the program name)
 // and return the process exit status.
 func Main(argv []string) int {
 	if len(argv) > 0 && argv[0] == "config-ops" {
-		// Hidden: "python -m homelab_backup.config_ops" for the shell
-		// scripts. Runs without the root check or the global lock.
+		// Hidden: the steps of "config backup" that run as the output
+		// user (runuser ... backupctl config-ops ...). No root check, no
+		// global lock.
 		return exitStatus(undelivered(configOpsMain(argv[1:])), false)
+	}
+	if len(argv) > 0 && argv[0] == "config" {
+		// "config backup|restore" parse their own options (the scripts'
+		// command lines), check root themselves and take the global
+		// operation locks named by the configs they read and write.
+		interruptOnTermination()
+		return exitStatus(undelivered(configCommand(argv[1:])), true)
 	}
 	a, err := parse(argv)
 	if err != nil {
@@ -150,6 +197,14 @@ func dispatch(a *args) error {
 		return errs.Exit(1)
 	}
 	switch a.cmd {
+	case "install", "uninstall":
+		// Neither the config nor the global lock: install.lock serialises
+		// them, and cmd/backupctl pins no release for them.
+		interruptOnTermination()
+		if a.cmd == "install" {
+			return cmdInstall()
+		}
+		return cmdUninstall(a.flag("purge"))
 	case "upgrade":
 		// Needs neither the config nor the backup lock; install.sh
 		// coordinates with running releases itself.

@@ -376,34 +376,3 @@ func TestBundlePublicationRejectsSymlinkTargetRoot(t *testing.T) {
 		t.Errorf("referent modified: %v", entries)
 	}
 }
-
-// The shell scripts call Main with the old module's argument list.
-func TestMainArgumentForms(t *testing.T) {
-	root := t.TempDir()
-	config := filepath.Join(root, "config.yaml")
-	writeFile(t, config, "lock_file: /run/demo.lock\n")
-	var out bytes.Buffer
-	t.Cleanup(stdio.Swap(&out, nil))
-	if err := Main([]string{"lock-path", config}); err != nil || out.String() != "/run/demo.lock\n" {
-		t.Fatalf("lock-path: %q, %v", out.String(), err)
-	}
-	source, target := filepath.Join(root, "source"), filepath.Join(root, "target")
-	writeConfigBundle(t, source, bundleOpts{})
-	writeLiveBundle(t, target, oldValues)
-	uid, gid := fmt.Sprint(os.Geteuid()), fmt.Sprint(os.Getegid())
-	err := Main([]string{"publish-bundle", source, target, "--owner-uid", uid, "--owner-gid=" + gid, "--fail-after"})
-	if err == nil || !strings.Contains(err.Error(), "injected") {
-		t.Fatalf("got %v", err)
-	}
-	if err := Main([]string{"publish-bundle", source, target, "--owner-uid", uid, "--owner-gid", gid}); err != nil {
-		t.Fatal(err)
-	}
-	if got := readText(t, filepath.Join(target, "config.yaml")); !strings.Contains(got, "server-a") {
-		t.Errorf("config.yaml %q", got)
-	}
-	var errOut bytes.Buffer
-	stdio.Err = &errOut
-	for _, args := range [][]string{nil, {"bogus"}, {"lock-path"}, {"publish-archive", "a", "b", "other"}, {"lock-path", "--nope", "x"}} {
-		wantExit(t, Main(args), 2, "")
-	}
-}
