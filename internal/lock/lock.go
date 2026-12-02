@@ -27,8 +27,30 @@ const (
 // retries) finds the lock held elsewhere; Python's __enter__ returned False.
 var ErrBusy = errors.New("global lock is held by another process")
 
-// sleep ports lock_retry_sleep; tests replace it.
-var sleep = time.Sleep
+// sleep ports lock_retry_sleep; tests replace it. A SIGINT ends it with a
+// KeyboardInterrupt, as it ends Python's time.sleep.
+var sleep = errs.Sleep
+
+// flock is flock(2) that a SIGINT interrupts, as it interrupts Python's
+// fcntl.flock: Go restarts the system call after a signal, so a blocking
+// call runs in a goroutine that is abandoned on interrupt (interrupt is the
+// KeyboardInterrupt). EINTR is retried (PEP 475).
+func flock(fd, how int) (err, interrupt error) {
+	call := func() error {
+		for {
+			if err := unix.Flock(fd, how); err != unix.EINTR {
+				return err
+			}
+		}
+	}
+	if how&unix.LOCK_NB != 0 {
+		return call(), nil
+	}
+	result := make(chan error, 1)
+	go func() { result <- call() }()
+	err, interrupt = errs.Await(result)
+	return err, interrupt
+}
 
 // held maps the absolute lock path to the process-wide holder, so a nested
 // Acquire in the same process is re-entrant. The fd is a plain int that
@@ -97,12 +119,14 @@ func Acquire(path string, opts Options) (*Lock, error) {
 		how |= unix.LOCK_NB
 	}
 	for attempt := 0; ; {
-		err := unix.Flock(fd, how)
+		err, interrupt := flock(fd, how)
+		if interrupt != nil {
+			// Python's KeyboardInterrupt from flock() leaves the handle
+			// open; the goroutine blocked in flock still uses fd.
+			return nil, interrupt
+		}
 		if err == nil {
 			break
-		}
-		if err == unix.EINTR {
-			continue
 		}
 		if err != unix.EWOULDBLOCK || attempt >= opts.Retries {
 			_ = unix.Close(fd)
@@ -112,7 +136,10 @@ func Acquire(path string, opts Options) (*Lock, error) {
 			return nil, errs.FromOS(err)
 		}
 		attempt++
-		sleep(RetryInterval)
+		if err := sleep(RetryInterval); err != nil {
+			_ = unix.Close(fd)
+			return nil, err
+		}
 	}
 	line := fmt.Sprintf("pid=%d started=%s\n", unix.Getpid(), time.Now().Format("2006-01-02T15:04:05.000000-07:00"))
 	if err := writeHolder(fd, line); err != nil {

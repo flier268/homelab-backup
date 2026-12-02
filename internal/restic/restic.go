@@ -3,6 +3,7 @@ package restic
 import (
 	"fmt"
 
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/security"
 	"github.com/flier268/homelab-backup/internal/stdio"
@@ -48,6 +49,9 @@ func ClearStaleLocks(c types.GlobalConfig) bool {
 	env, err := Env(c)
 	if err == nil {
 		_, err = run([]string{"restic", "unlock"}, runner.Options{Env: env})
+	}
+	if errs.KeepPending(err) {
+		return false
 	}
 	if err != nil {
 		fmt.Fprintf(stdio.Err, "WARNING: could not clear stale restic locks: %v\n", err)

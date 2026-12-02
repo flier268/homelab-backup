@@ -85,17 +85,18 @@ var commands = map[string]commandFunc{
 	"unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
 }
 
-// HandleInterrupt makes SIGINT behave like Python's KeyboardInterrupt
-// reaching cli.main: print "ERROR: interrupted by user" and exit 130.
-// Unlike Python, deferred cleanups in the running command do not run (see
-// docs/go-port/NOTES.md); the kernel still releases the global flock.
+// HandleInterrupt turns SIGINT into Python's KeyboardInterrupt: each signal
+// is recorded (errs.Interrupt) and the blocking point in flight returns a
+// KeyboardInterrupt error, which unwinds through the deferred cleanups to
+// Main, which prints "ERROR: interrupted by user" and returns 130. SIGTERM
+// keeps its default action (immediate death), as in Python.
 func HandleInterrupt() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, os.Interrupt)
 	go func() {
-		<-ch
-		fmt.Fprintln(stdio.Err, "\nERROR: interrupted by user")
-		os.Exit(130)
+		for range ch {
+			errs.Interrupt()
+		}
 	}()
 }
 
@@ -105,13 +106,23 @@ func Main(argv []string) int {
 	if len(argv) > 0 && argv[0] == "config-ops" {
 		// Hidden: "python -m homelab_backup.config_ops" for the shell
 		// scripts. Runs without the root check or the global lock.
-		return exitStatus(configOpsMain(argv[1:]), false)
+		return exitStatus(undelivered(configOpsMain(argv[1:])), false)
 	}
 	a, err := parse(argv)
 	if err != nil {
-		return exitStatus(err, false)
+		return exitStatus(undelivered(err), false)
 	}
-	return exitStatus(dispatch(a), true)
+	return exitStatus(undelivered(dispatch(a)), true)
+}
+
+// undelivered returns a SIGINT that no blocking point took (it arrived
+// during Go-only work after the last one) in place of err: in Python the
+// KeyboardInterrupt would have been raised there and ended the run.
+func undelivered(err error) error {
+	if interrupt := errs.TakeInterrupt(); interrupt != nil {
+		return interrupt
+	}
+	return err
 }
 
 func dispatch(a *args) error {

@@ -41,7 +41,7 @@ func (e *CommandError) Kind() *errs.Kind { return CommandErrorKind }
 // a CommandError that is merely the cause of, say, a RuntimeError.
 func AsCommandError(err error) (*CommandError, bool) {
 	var kinded errs.Kinded
-	if !errors.As(err, &kinded) {
+	if errs.Is(err, errs.KeyboardInterrupt) || !errors.As(err, &kinded) {
 		return nil, false
 	}
 	ce, ok := kinded.(*CommandError)

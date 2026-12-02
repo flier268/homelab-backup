@@ -221,7 +221,7 @@ func systemdFailedUnits() []string {
 		Capture: true, NoCheck: true, Quiet: true, Timeout: 30 * time.Second,
 	})
 	states := strings.Fields(result.Stdout)
-	if err != nil || len(states) != len(units) {
+	if errs.KeepPending(err) || err != nil || len(states) != len(units) {
 		return nil
 	}
 	var failed []string
@@ -400,6 +400,10 @@ func CmdStatus(c types.GlobalConfig, args StatusArgs) error {
 	}
 	if args.Notify {
 		notifyStatus(c, stale, failing, lockAlert, failures.Items)
+		// The ping leaves a KeyboardInterrupt pending (errs.KeepPending).
+		if err := errs.TakeInterrupt(); err != nil {
+			return err
+		}
 	}
 	if err := failures.RaiseIfAny("STATUS FAILURES"); err != nil {
 		return err
@@ -433,6 +437,9 @@ func CmdNotifyFailure(c types.GlobalConfig, args NotifyFailureArgs) error {
 	journal := ""
 	result, err := run([]string{"journalctl", "--unit", args.Unit, "--lines", "30", "--no-pager", "--output", "cat"},
 		runner.Options{Capture: true, NoCheck: true})
+	if err != nil && !errs.Is(err, errs.Exception) {
+		return err
+	}
 	if err != nil {
 		journal = fmt.Sprintf("(journal unavailable: %v)", err)
 	} else {
@@ -448,7 +455,12 @@ func CmdNotifyFailure(c types.GlobalConfig, args NotifyFailureArgs) error {
 		}
 	}
 	title := fmt.Sprintf("homelab-backup on %s: %s failed", or(c["host_id"], "?"), args.Unit)
-	if !notify(c, notificationBody(title, strings.Join(parts, ", "), journal), false) {
+	delivered := notify(c, notificationBody(title, strings.Join(parts, ", "), journal), false)
+	// The ping leaves a KeyboardInterrupt pending (errs.KeepPending).
+	if err := errs.TakeInterrupt(); err != nil {
+		return err
+	}
+	if !delivered {
 		warnf("WARNING: failure notification was not delivered (alert.notify_url_file not configured or unreachable)\n")
 	}
 	return nil

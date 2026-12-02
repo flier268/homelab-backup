@@ -68,6 +68,11 @@ func Run(argv []string, opts Options) (Result, error) {
 	if len(argv) == 0 {
 		panic("runner.Run: empty argv")
 	}
+	// A SIGINT that arrived since the last blocking point is Python's
+	// KeyboardInterrupt raised before subprocess.run: nothing is started.
+	if err := errs.TakeInterrupt(); err != nil {
+		return Result{Argv: append([]string(nil), argv...)}, err
+	}
 	if !opts.Quiet {
 		fmt.Fprintln(stdio.Out, "+", shlex.Join(argv))
 	}
@@ -104,7 +109,18 @@ func Run(argv []string, opts Options) (Result, error) {
 	}
 	closeAll(extra)
 	extra = nil
-	waitErr, killed := wait(ctx, cmd)
+	waitErr, killed, interrupted := wait(ctx, cmd)
+	if interrupted {
+		return result, errs.TakeInterrupt()
+	}
+	if cmd.ProcessState != nil && !cmd.ProcessState.Success() {
+		awaitInterruptRace()
+	}
+	// A SIGINT during the run is a KeyboardInterrupt whatever the child's
+	// status: Python raises it from communicate()/wait().
+	if err := errs.TakeInterrupt(); err != nil {
+		return result, err
+	}
 	if mustCapture {
 		result.Stdout = universalNewlines(stdout.String())
 		result.Stderr = universalNewlines(stderr.String())
@@ -137,17 +153,56 @@ func Run(argv []string, opts Options) (Result, error) {
 	return result, nil
 }
 
+// Interrupt timing, replaced by tests.
+var (
+	// sigintWait is Popen._sigint_wait_secs: how long an interrupted run
+	// waits for the child, which normally got the terminal's SIGINT too,
+	// before killing it.
+	sigintWait = 250 * time.Millisecond
+	// interruptRace is how long a failed child's status waits for the
+	// SIGINT that may have killed it to be recorded. The terminal signals
+	// the child and backupctl at once, but the signal reaches Go code
+	// through a goroutine, which can lose the race against the child's
+	// exit; Python, blocked in waitpid, always sees the signal first.
+	interruptRace = 50 * time.Millisecond
+)
+
 // wait waits for cmd, killing it when ctx expires (subprocess.run's
-// timeout kills with SIGKILL and then collects the output).
-func wait(ctx context.Context, cmd *exec.Cmd) (err error, killed bool) {
+// timeout kills with SIGKILL and then collects the output). On a SIGINT it
+// does what subprocess.run does for a KeyboardInterrupt: wait sigintWait
+// for the child, SIGKILL it if it is still running, and return without
+// reaping it or reading the rest of its output (interrupted is true; the
+// interrupt stays pending for the caller to take).
+func wait(ctx context.Context, cmd *exec.Cmd) (err error, killed, interrupted bool) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case err := <-done:
+			return err, false, false
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+			return <-done, true, false
+		case <-errs.Interrupted():
+			if !errs.InterruptPending() {
+				continue
+			}
+			select {
+			case <-done:
+			case <-time.After(sigintWait):
+				_ = cmd.Process.Kill()
+			}
+			return nil, false, true
+		}
+	}
+}
+
+// awaitInterruptRace gives a SIGINT that is being recorded up to
+// interruptRace to arrive.
+func awaitInterruptRace() {
 	select {
-	case err := <-done:
-		return err, false
-	case <-ctx.Done():
-		_ = cmd.Process.Kill()
-		return <-done, true
+	case <-errs.Interrupted():
+	case <-time.After(interruptRace):
 	}
 }
 

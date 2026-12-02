@@ -76,13 +76,19 @@ func NotificationURL(c types.GlobalConfig) string {
 
 // post sends one request. Its errors never contain the URL.
 func post(target string, body []byte) error {
-	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(string(body)))
+	// A SIGINT cancels the request, as it interrupts urlopen.
+	ctx, cancel := errs.InterruptContext()
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(string(body)))
 	if err != nil {
 		return fmt.Errorf("bad request")
 	}
 	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	resp, err := client.Do(req)
 	if err != nil {
+		if errs.InterruptPending() {
+			return errs.TakeInterrupt()
+		}
 		return fmt.Errorf("request failed")
 	}
 	defer resp.Body.Close()
@@ -109,6 +115,11 @@ func Notify(c types.GlobalConfig, text string, ok bool) bool {
 		target += "/fail"
 	}
 	if err := send(target, []byte(strings.ToValidUTF8(text, "�"))); err != nil {
+		// Python's "except Exception" lets KeyboardInterrupt escape notify;
+		// Notify returns no error, so the interrupt stays pending.
+		if errs.KeepPending(err) {
+			return false
+		}
 		warn("notification delivery failed: %v", err)
 		return false
 	}

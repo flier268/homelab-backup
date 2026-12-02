@@ -50,7 +50,7 @@ func noSleep(t *testing.T) *[]time.Duration {
 	t.Helper()
 	var slept []time.Duration
 	prev := sleep
-	sleep = func(d time.Duration) { slept = append(slept, d) }
+	sleep = func(d time.Duration) error { slept = append(slept, d); return nil }
 	t.Cleanup(func() { sleep = prev })
 	return &slept
 }
@@ -152,7 +152,7 @@ func TestLockReleasedDuringRetryIsAcquired(t *testing.T) {
 	fd := hold(t, path, "pid=1 started=x\n")
 	calls := 0
 	prev := sleep
-	sleep = func(time.Duration) { calls++; unix.Flock(fd, unix.LOCK_UN) }
+	sleep = func(time.Duration) error { calls++; unix.Flock(fd, unix.LOCK_UN); return nil }
 	t.Cleanup(func() { sleep = prev })
 	l, err := Acquire(path, Options{NonBlocking: true, Retries: 3})
 	if err != nil || calls != 1 {

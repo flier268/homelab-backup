@@ -74,7 +74,13 @@ var (
 	eofError     = errs.NewKind("EOFError", errs.Exception)
 	lineReader   *bufio.Reader
 	lineSource   io.Reader
+	pendingLine  chan lineRead
 )
+
+type lineRead struct {
+	line string
+	err  error
+}
 
 // RestoreArgs are the arguments of "backupctl restore". Snapshot is
 // "latest" or a snapshot ID prefix.
@@ -108,9 +114,25 @@ type DeleteSnapshotArgs struct {
 // EOFError.
 func readLine() (string, error) {
 	if lineSource != stdin {
-		lineSource, lineReader = stdin, bufio.NewReader(stdin)
+		lineSource, lineReader, pendingLine = stdin, bufio.NewReader(stdin), nil
 	}
-	line, err := lineReader.ReadString('\n')
+	// The read runs in a goroutine so that a SIGINT ends the prompt with a
+	// KeyboardInterrupt, as it ends input(); an abandoned read is picked
+	// up by the next prompt.
+	if pendingLine == nil {
+		ch, reader := make(chan lineRead, 1), lineReader
+		go func() {
+			line, err := reader.ReadString('\n')
+			ch <- lineRead{line, err}
+		}()
+		pendingLine = ch
+	}
+	read, interrupt := errs.Await(pendingLine)
+	if interrupt != nil {
+		return "", interrupt
+	}
+	pendingLine = nil
+	line, err := read.line, read.err
 	if err != nil && (line == "" || err != io.EOF) {
 		if err == io.EOF {
 			return "", errs.New(eofError, "EOF when reading a line")

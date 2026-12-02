@@ -121,7 +121,7 @@ func Upgrade() error {
 	err := upgrade()
 	// Network, file, archive and installer-start failures are reported as
 	// upgrade failures; UpgradeErrors already carry their own message.
-	if err != nil && !errs.Is(err, UpgradeError) {
+	if err != nil && errs.Is(err, errs.Exception) && !errs.Is(err, UpgradeError) {
 		return upgradeError("upgrade failed: %w", err)
 	}
 	return err

@@ -24,7 +24,9 @@
 //
 // Kind matching looks at the outermost error in the chain that carries a
 // kind, which mirrors Python, where "except X" inspects the raised object and
-// not its __cause__.
+// not its __cause__. The exception is KeyboardInterrupt (SIGINT, see
+// interrupt.go): a chain that contains one is a KeyboardInterrupt, because
+// Python never catches it in order to wrap it.
 //
 // Allowed internal imports: shlex, stdio.
 package errs
@@ -151,12 +153,17 @@ func Value(format string, args ...any) error { return Errorf(ValueError, format,
 // Runtime is shorthand for Errorf(RuntimeError, ...).
 func Runtime(format string, args ...any) error { return Errorf(RuntimeError, format, args...) }
 
-// KindOf returns the Python class of err: the kind of the outermost error in
-// the chain that has one; for bare OS errors the OSError subclass Python
-// would pick from the errno; otherwise Exception. KindOf(nil) is nil.
+// KindOf returns the Python class of err: KeyboardInterrupt when one is
+// anywhere in the chain (see containsInterrupt); else the kind of the
+// outermost error in the chain that has one; for bare OS errors the OSError
+// subclass Python would pick from the errno; otherwise Exception.
+// KindOf(nil) is nil.
 func KindOf(err error) *Kind {
 	if err == nil {
 		return nil
+	}
+	if containsInterrupt(err) {
+		return KeyboardInterrupt
 	}
 	var kinded Kinded
 	if errors.As(err, &kinded) {

@@ -27,6 +27,8 @@ var (
 	subprocessIdentity = identity.SubprocessIdentity
 	startProcess       = (*exec.Cmd).Start
 	killGrace          = 2 * time.Second
+	// sigintWait is Popen._sigint_wait_secs.
+	sigintWait = 250 * time.Millisecond
 )
 
 var bashArgv = []string{"/bin/bash", "-euo", "pipefail", "-c"}
@@ -130,6 +132,9 @@ func spawn(argv []string, dir string, env []string, credential *syscall.Credenti
 		Stderr:      &stderr,
 		SysProcAttr: &syscall.SysProcAttr{Setsid: true, Credential: credential},
 	}
+	if err := errs.TakeInterrupt(); err != nil {
+		return outcome{}, err
+	}
 	if err := startProcess(cmd); err != nil {
 		return outcome{}, errs.FromOS(err)
 	}
@@ -155,7 +160,14 @@ func spawn(argv []string, dir string, env []string, credential *syscall.Credenti
 				return out, err
 			}
 			<-done
+		case <-errs.Interrupted():
+			return out, interrupted(done)
 		}
+	case <-errs.Interrupted():
+		return out, interrupted(done)
+	}
+	if err := errs.TakeInterrupt(); err != nil {
+		return out, err
 	}
 	out.stdout = universalNewlines(stdout.String())
 	out.stderr = universalNewlines(stderr.String())
@@ -165,6 +177,19 @@ func spawn(argv []string, dir string, env []string, credential *syscall.Credenti
 		out.code = cmd.ProcessState.ExitCode()
 	}
 	return out, nil
+}
+
+// interrupted is a KeyboardInterrupt in _run_action's communicate(): the
+// action runs in its own session, so the terminal's SIGINT did not reach
+// it. Popen.communicate waits sigintWait for it to exit and re-raises;
+// nothing kills the process group and no output is echoed, so the action
+// keeps running on its own.
+func interrupted(done <-chan struct{}) error {
+	select {
+	case <-done:
+	case <-time.After(sigintWait):
+	}
+	return errs.TakeInterrupt()
 }
 
 // killGroup is os.killpg, ignoring ProcessLookupError as Python does.

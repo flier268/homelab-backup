@@ -57,22 +57,54 @@ func (c *deadlineConn) Write(p []byte) (int, error) {
 
 // openHTTP ports _open: GET releaseBaseURL/name with the homelab-backup
 // User-Agent; any non-2xx status after redirects is an error.
+// A SIGINT cancels the request and the body reads, which then return the
+// KeyboardInterrupt, as it interrupts urlopen and response.read.
 func openHTTP(name string) (io.ReadCloser, error) {
-	request, err := http.NewRequest(http.MethodGet, releaseBaseURL+"/"+name, nil)
+	ctx, cancel := errs.InterruptContext()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseBaseURL+"/"+name, nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	request.Header.Set("User-Agent", "homelab-backup/"+currentVersion)
 	request.Header.Set("Accept-Encoding", "identity")
 	response, err := httpClient().Do(request)
 	if err != nil {
-		return nil, err
+		cancel()
+		return nil, interruptOr(err)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		response.Body.Close()
+		cancel()
 		return nil, fmt.Errorf("download of %s failed: HTTP %s", name, response.Status)
 	}
-	return response.Body, nil
+	return &interruptibleBody{response.Body, cancel}, nil
+}
+
+// interruptOr returns the pending KeyboardInterrupt in place of err.
+func interruptOr(err error) error {
+	if errs.InterruptPending() {
+		return errs.TakeInterrupt()
+	}
+	return err
+}
+
+type interruptibleBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *interruptibleBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		err = interruptOr(err)
+	}
+	return n, err
+}
+
+func (b *interruptibleBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }
 
 // makeTempDir is tempfile.TemporaryDirectory(prefix=...): a new 0700

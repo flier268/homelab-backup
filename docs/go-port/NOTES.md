@@ -86,14 +86,48 @@ here instead.
 
 ## Deviations recorded during phase 5 (`internal/cli`)
 
-- **SIGINT exits at once.** Python turns SIGINT into `KeyboardInterrupt`,
-  which unwinds through every `finally` (restart stopped stacks, remove
-  Btrfs snapshots, delete partial stages) before `cli.main` exits 130. Go
-  prints the same `ERROR: interrupted by user` and exits 130 from a signal
-  goroutine, so those cleanups do not run; the kernel still drops the global
-  flock. An interrupted stop-mode backup or restore leaves its stack
-  stopped, and a leftover Btrfs snapshot stays until `backupctl maintenance`
-  recovers its journal. Propagating cancellation through every command is
-  a larger change.
+- **SIGINT is delivered at the next blocking point.** Python raises
+  `KeyboardInterrupt` wherever the main thread is. Go's signal handler only
+  records the signal (`errs.Interrupt`). The blocking point in flight
+  returns a `KeyboardInterrupt` error, which unwinds through the deferred
+  cleanups like any other error, and `cli.Main` prints `ERROR: interrupted
+  by user` and exits 130. Stopped stacks are restarted, after hooks run,
+  Btrfs snapshots and partial stages are removed, restore rollback runs and
+  the lock is released, as in Python. Blocking points:
+  - **`runner.Run`** refuses to start a command while an interrupt is
+    pending. During a command it does what `subprocess.run` does: it waits
+    0.25 s for the child (which normally got the terminal's SIGINT too),
+    SIGKILLs it, and does not reap it. The error is the interrupt whatever
+    the child's exit status. A failed child waits up to 50 ms for a
+    SIGINT that may still be on its way, because Go receives signals
+    through a goroutine.
+  - **Actions** wait 0.25 s and are then left running in their own
+    session, unkilled and with no output echoed, as `communicate()` leaves
+    them.
+  - **Other points:** the `flock` wait, the lock retry sleep, y/N and
+    selector prompts, and the alerting and upgrade HTTP requests (body
+    reads included).
+
+  The interrupt is delivered once; cleanup commands after it run normally.
+  A second Ctrl-C interrupts the cleanup in flight and propagates, because
+  `run_cleanup` catches only `Exception`.
+
+  `errs.KindOf` reports `KeyboardInterrupt` for any chain that contains
+  one, so wrappers cannot turn it into a catchable class. `notify`,
+  `systemctl is-failed` and `restic unlock`, which return no error, record
+  the interrupt again (`errs.KeepPending`) and stay silent.
+
+  Remaining differences:
+  - A SIGINT during Go-only work (file walks and copies done in-process,
+    JSON or YAML work) takes effect at the next blocking point, or in
+    `cli.Main` if there is none, so Go may do a little more work first.
+  - An interrupt during `flock` leaves the blocked goroutine and its
+    descriptor behind until exit, as Python leaks the handle.
+  - Python does not save the state as failed on Ctrl-C: `_record_precommit_failure`
+    is reached only through `except Exception`. The state stays `running`
+    in both implementations.
+  - SIGTERM is not handled in either implementation. The default action
+    kills the process with no cleanup, as when systemd stops a unit or
+    `TimeoutStartSec` expires; the units set no `KillSignal`.
 - **`BACKUPCTL_DEBUG=1`** prints the wrapped causes and notes of the error
   instead of a Python traceback; the exit status stays 1.
