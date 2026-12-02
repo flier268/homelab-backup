@@ -116,7 +116,9 @@ func TestFailedRebuildRollsBackDirectlyCreatedComposeVolume(t *testing.T) {
 		return nil
 	})
 	patch(t, &volumeOwnedByOperation, func(string, string) (bool, error) { return true, nil })
-	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error { return errs.Runtime("restore failed") })
+	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error {
+		return errs.Runtime("restore failed")
+	})
 	fake := runnertest.Install(t, &run)
 	fake.Handler = func(argv []string, _ runner.Options) (runner.Result, error) {
 		if reflect.DeepEqual(argv, []string{"docker", "volume", "rm", "demo_db"}) {
@@ -145,7 +147,9 @@ func TestRebuildRollbackPreservesVolumeWhoseOwnershipChanged(t *testing.T) {
 		return nil
 	})
 	patch(t, &volumeOwnedByOperation, func(string, string) (bool, error) { return false, nil })
-	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error { return errs.Runtime("restore failed") })
+	patch(t, &syncVolumes, func(types.GlobalConfig, string, []storage.ResolvedVolume) error {
+		return errs.Runtime("restore failed")
+	})
 	fake := runnertest.Install(t, &run)
 	if err := ApplyOne(types.GlobalConfig{}, m, root, false); !errs.Is(err, errs.RuntimeError) {
 		t.Fatalf("err = %v", err)

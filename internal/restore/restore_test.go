@@ -723,8 +723,8 @@ func TestApplyWorkspaceValidation(t *testing.T) {
 	mkdirs(t, filepath.Join(restoreRoot, "demo", "latest"), filepath.Join(root, "outside", "20260717-120000-000000001"))
 	c := types.GlobalConfig{"restore_root": restoreRoot}
 	for value, want := range map[string]string{
-		filepath.Join(restoreRoot, "demo", "latest"):                     "invalid restore directory",
-		filepath.Join(root, "outside", "20260717-120000-000000001"):      "under configured restore root",
+		filepath.Join(restoreRoot, "demo", "latest"):                    "invalid restore directory",
+		filepath.Join(root, "outside", "20260717-120000-000000001"):     "under configured restore root",
 		filepath.Join(restoreRoot, "demo", "20260717-120000-000000001"): "not a real directory",
 	} {
 		if strings.Contains(want, "real directory") {
