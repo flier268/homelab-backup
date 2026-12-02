@@ -142,20 +142,18 @@ sudoedit "/srv/stacks/Minecraft/Advent of Ascension Plus-2026/backup.yaml"</code
   </section>
 
   <section id="install">
-    <h2>6. 從 GitHub 取得並安裝專案</h2>
-    <pre v-pre><code>sudo apt update
-sudo apt install -y git
-cd ~/Apps
-git clone https://github.com/flier268/homelab-backup.git
-cd homelab-backup
-sudo ./install.sh</code></pre>
-    <p>從 Git checkout 安裝時，安裝器會用上一章的 Docker 在固定版本的 Go container 內建置 <code>backupctl</code>（第一次會下載 Go image）；也可以改用 GitHub Releases 的 archive，其中已附預建 binary，主機不需要 Python。</p>
-    <p>安裝器會建立版本化 release（<code>backupctl</code> binary 與 helper image）、全域路徑與 systemd units，但不會立即啟用 timer。</p>
-    <div class="box warn">安裝期間不要關機；若因斷電中止，重新執行 <code>sudo ./install.sh</code>。</div>
+    <h2>6. 從 GitHub Releases 下載並安裝</h2>
+    <p>安裝只需要一個檔案：<code>backupctl</code> 是單一靜態 binary，systemd units、helper Dockerfile、設定範例與本指南都已嵌入其中，主機不需要 Python。從 GitHub Releases 下載對應架構的 <code>backupctl-linux-amd64</code>（ARM 主機為 <code>backupctl-linux-arm64</code>）與 <code>backupctl-SHA256SUMS</code>，驗證後安裝：</p>
+    <pre v-pre><code>sha256sum --check --ignore-missing backupctl-SHA256SUMS
+install -m 0755 backupctl-linux-amd64 backupctl
+sudo ./backupctl install</code></pre>
+    <p>安裝器會以 APT 安裝 restic、rclone、age 等相依套件，建立版本化 release（<code>backupctl</code> binary 與 helper image）、全域路徑與 systemd units，但不會立即啟用 timer。Release 也附完整的 <code>homelab-backup-X.Y.Z.tar.gz</code>，解開後執行 <code>sudo ./install.sh</code> 效果相同。</p>
+    <p>從 Git checkout 安裝時需先以上一章的 Docker 建置：<code>scripts/go-test.sh build</code>，再執行 <code>sudo dist/backupctl-linux-amd64 install</code>；要嵌入本指南，先在 <code>docs/</code> 執行 <code>pnpm run build</code>。</p>
+    <div class="box warn">安裝期間不要關機；若因斷電中止，重新執行 <code>sudo ./backupctl install</code>。</div>
     <h3>解除安裝</h3>
-    <pre v-pre><code>sudo ./uninstall.sh
+    <pre v-pre><code>sudo backupctl uninstall
 # 確定連本機設定、state、staging 與 cache 都不要時：
-sudo ./uninstall.sh --purge</code></pre>
+sudo backupctl uninstall --purge</code></pre>
     <div class="box">解除安裝不會刪除遠端 Restic repository、<code>/srv/stacks</code> 或 <code>/srv/data</code>。</div>
   </section>
 

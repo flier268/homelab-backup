@@ -57,8 +57,21 @@ sudo backupctl validate
 ## 全新安裝
 
 `backupctl` 是單一靜態 Go binary（`linux/amd64` 與 `linux/arm64`），主機不需要
-Python。建議從 GitHub Releases 下載版本化的 `homelab-backup-X.Y.Z.tar.gz`，先用同一個
-Release 內的 `SHA256SUMS` 驗證，再解壓並執行安裝：
+Python。安裝只需要這一個檔案：systemd units、helper Dockerfile、
+`config.yaml.example` 與 `GUIDE.html` 都已嵌入 binary。從 GitHub Releases 下載
+對應架構的 `backupctl-linux-amd64`（ARM 主機為 `backupctl-linux-arm64`）與同一個
+Release 內的 `backupctl-SHA256SUMS`，驗證後安裝：
+
+```bash
+sha256sum --check --ignore-missing backupctl-SHA256SUMS
+install -m 0755 backupctl-linux-amd64 backupctl
+sudo ./backupctl install
+```
+
+Release 仍附上完整的 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`（`backupctl upgrade`
+使用這兩個檔案）。archive 內含 `dist/backupctl-linux-amd64`、`dist/backupctl-linux-arm64`
+與精簡的 `install.sh`；`sudo ./install.sh` 只依 `uname -m` 選擇 binary（`x86_64` →
+amd64、`aarch64` → arm64；其他架構直接拒絕），再執行該 binary 的 `install`：
 
 ```bash
 sha256sum --check SHA256SUMS
@@ -67,30 +80,32 @@ cd homelab-backup-X.Y.Z
 sudo ./install.sh
 ```
 
-Release archive 已附預先建置的 `dist/backupctl-linux-amd64` 與
-`dist/backupctl-linux-arm64`，安裝器依 `uname -m` 選擇（`x86_64` → amd64、
-`aarch64` → arm64；其他架構直接拒絕）。
-
-也可以從 Git checkout 安裝：
+從 Git checkout 安裝時需自行建置（需要 Docker，第一次會下載 Go image）；checkout 內的
+`install.sh` 會拒絕執行，避免 `git pull` 後誤裝舊的 `dist/`：
 
 ```bash
 cd ~/Apps
 git clone https://github.com/flier268/homelab-backup.git
 cd homelab-backup
-sudo ./install.sh
+(cd docs && pnpm install --frozen-lockfile && pnpm run build)   # 產生 GUIDE.html，可略過
+scripts/go-test.sh build
+sudo dist/backupctl-linux-amd64 install
 ```
 
-Git checkout 不含 binary；安裝器每次都會以 `scripts/go-test.sh build` 在固定版本的
-Go container 內重新建置（需要 Docker 與網路，第一次會下載 Go image），避免
-`git pull` 後誤裝舊的 `dist/`。沒有 Docker 時請改用 Release archive。
+`scripts/go-test.sh build` 在根目錄有 `GUIDE.html` 時以 `-tags embedguide` 將其嵌入；
+沒有時仍可建置，但會提示 guide 未嵌入，`backupctl install --help` 也會註明，安裝時
+警告該 release 沒有 `backupctl docs`。Release 的 binary 一律嵌入 CI 建置並測試過的
+`GUIDE.html`。
 
-安裝器會：
+`backupctl install` 會：
 
-1. 依架構選擇 binary，並確認其 `--version` 與 `internal/version/version.go` 一致；
-2. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`；
-3. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
-   `backupctl` binary、`.lease`、helper Dockerfile、`GUIDE.html`，以及建置並測試過的
-   per-release Docker helper image 標籤（`volume-helper-image`）；
+1. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`
+   （與先前的 `install.sh` 相同）；
+2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
+   複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
+   Dockerfile 與 `GUIDE.html`，以及建置並測試過的 per-release Docker helper image
+   標籤（`volume-helper-image`）；
+3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
 4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
    binary 的 symlink，最後原子切換 `current`（舊 release 成為 `previous`）；
 5. 清除既不是 `current` 也不是 `previous`、且沒有程序持有 lease 的舊 release 與其
@@ -104,14 +119,16 @@ Go container 內重新建置（需要 Docker 與網路，第一次會下載 Go i
 維護者推送與 `internal/version/version.go` 的 `Version` 相同的 `vX.Y.Z` 標籤後，
 GitHub Actions 會在 CI 全數通過時建置兩種架構的 binary、以
 `scripts/build-release-archive.sh` 組出 archive，自動建立 Release、產生 release
-notes，並附上 archive 與 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
+notes，並附上 archive 與 `SHA256SUMS`、兩個 binary 與 `backupctl-SHA256SUMS`。
+binary 的 checksum 另放一個檔案，因為 1.1.0 的 `backupctl upgrade` 只接受恰好一筆
+archive 記錄的 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
 
 升版時修改 `internal/version/version.go` 的 `Version`。提交並確認 CI
 通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；Release workflow 會拒絕 tag 與
 `Version` 或 binary `--version` 不一致的發布。
 
-安裝期間不要關機；若因斷電中止，重新執行同一個 `install.sh` 讓完整 release
-重新發布。安裝器不維護跨斷電 transaction journal。
+安裝期間不要關機；若因斷電中止，重新執行同一個 `backupctl install` 讓完整
+release 重新發布。安裝器不維護跨斷電 transaction journal。
 
 ## 升級
 
@@ -122,15 +139,20 @@ sudo backupctl upgrade
 ```
 
 指令會下載最新 Release 的 `SHA256SUMS`，版本高於目前版本時才下載對應的
-`homelab-backup-X.Y.Z.tar.gz`，核對 SHA-256 後解壓並執行其中的 `install.sh`；
+`homelab-backup-X.Y.Z.tar.gz`，核對 SHA-256 後解壓並執行其中的 `install.sh`
+（它再執行 archive 內新版 binary 的 `install`）；
 已是最新版或 Release 較舊時不做任何事，不會降版。checksum 與 archive 都透過
 GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨立簽章信任根。
 任一步驟失敗時暫存內容都會清除，目前版本維持不變。
 
-也可以手動升級：取得新版本（在 Git checkout 執行 `git pull`，或依上方「全新安裝」
-的步驟下載並驗證 Release archive），再於新版本目錄執行 `sudo ./install.sh`。
+1.1.0 也以同樣方式升級：它的 `upgrade` 只認得 archive 與單筆 `SHA256SUMS`，而每個
+新版 archive 都保留 `install.sh`。
 
-舊版（Python）安裝可用同樣的方式直接升級：`install.sh` 會把 Python launcher
+也可以手動升級：依上方「全新安裝」的步驟下載並驗證新版 binary，執行
+`sudo ./backupctl install`（Git checkout 則 `git pull` 後重新建置並執行
+`sudo dist/backupctl-linux-<arch> install`）。
+
+舊版（Python）安裝可用同樣的方式直接升級：安裝器會把 Python launcher
 換成指向 Go binary 的 symlink，timers、`/etc/homelab-backup`、state 與 repository
 都沿用；舊的 Python release 先保留為 `previous`，下一次安裝時清除（含 venv 與其
 helper image）。
@@ -152,7 +174,7 @@ backupctl docs
 4. 執行 `sudo backupctl validate`。
 5. 執行 `sudo backupctl init` 建立全新 repository。
 6. 手動備份並完成還原測試。
-7. 執行 `sudo ./backup-configs.sh`，貼入 SSH 公鑰並加密災難復原必要設定。
+7. 執行 `sudo backupctl config backup`，貼入 SSH 公鑰並加密災難復原必要設定。
 8. 最後才啟用 systemd timers。
 
 服務 ID、顯示名稱與部署目錄彼此獨立。例如：
@@ -181,7 +203,7 @@ repository 內的 manifest 本身不會取得 root 寫入授權。
 Docker helper images：
 
 ```bash
-sudo ./uninstall.sh
+sudo backupctl uninstall
 ```
 
 預設保留 `/etc/homelab-backup`、`/var/lib/homelab-backup` 與
@@ -189,7 +211,7 @@ sudo ./uninstall.sh
 staging、restore workspace 與 cache 都不再需要，可明確要求清除：
 
 ```bash
-sudo ./uninstall.sh --purge
+sudo backupctl uninstall --purge
 ```
 
 兩種模式都不會移除安裝器透過 APT 安裝的共用系統套件、遠端 Restic repository，
@@ -198,25 +220,31 @@ release 時，解除安裝會拒絕刪除程式檔。
 
 ## 災難復原必要設定
 
-Git 保存模式只建立加密 archive：
+在要保存 archive 的目錄執行（Git 模式需為 private Git repository 的工作目錄，例如
+本專案的 private fork）：
+
+```bash
+sudo backupctl config backup
+```
+
+Git 保存模式只在該目錄建立並提交加密 archive：
 
 ```text
 configs/homelab-backup-configs.zip.age
 ```
 
-```bash
-sudo ./backup-configs.sh
-```
+另一模式在同一目錄產生 `homelab-backup-configs-YYYYMMDD-HHMMSS.zip.age`。
 
-此腳本只允許 root 執行。明文只會在 `/run` 的 root 專用暫存目錄中封裝，
+此指令只允許 root 執行。明文只會在 `/run` 的 root 專用暫存目錄中封裝，
 離開暫存目錄前會先用貼入的 `ssh-ed25519` 或 `ssh-rsa` 公鑰經 `age`
 加密，並先確認 `/run` 確實位於 tmpfs。Git 模式只提交密文，另一模式會產生
 timestamped 密文。
 
-`backup-configs.sh` 與 `restore-configs.sh` 不需要 Python：ZIP 封裝、成員白名單與
-大小檢查、受限複製與發布都由已安裝 release 的 `backupctl` 隱藏指令 `config-ops`
-完成，腳本執行期間持有該 release 的 lease。尚未安裝時（開發用 checkout）改用
-`scripts/go-test.sh build` 產生的 `dist/backupctl-linux-<arch>`。
+`backupctl config backup` 與 `backupctl config restore` 取代先前的 `backup-configs.sh`
+與 `restore-configs.sh`，選項、提示、tmpfs 檢查、成員白名單與大小上限、rollback 與
+exit code（含發布狀態不確定時的 75）都相同；ZIP 封裝與驗證在同一程序內完成，需以
+輸出使用者身分執行的步驟（讀取、發布、移除 archive）則以 `runuser` 執行同一個
+binary。指令執行期間持有該 release 的 lease，不需要 Python。
 
 邊界：這是全新專案，只支援目前的加密 archive，不包含舊明文設定或舊 archive
 遷移流程。全域設定、`backup.yaml` 與 snapshot inventory 都使用目前唯一的
@@ -261,26 +289,27 @@ timestamped 密文。
   不接受此欄位。
   完整欄位、writer 判定與 Btrfs 限制請見 `GUIDE.html`。
 
-從預設加密檔放回系統，依提示貼入 SSH 私鑰並解密：
+從預設加密檔（目前目錄的 `configs/homelab-backup-configs.zip.age`）放回系統，依提示
+貼入 SSH 私鑰並解密：
 
 ```bash
-sudo ./restore-configs.sh
+sudo backupctl config restore
 ```
 
 非互動執行時需明確加上 `--yes`：
 
 ```bash
-sudo ./restore-configs.sh --yes \
+sudo backupctl config restore --yes \
   /safe/path/configs.zip.age
 ```
 
 換 KEY 不必重新讀取目前系統設定。輸入舊私鑰解密，接著貼入新公鑰：
 
 ```bash
-sudo ./backup-configs.sh --rotate configs/homelab-backup-configs.zip.age
+sudo backupctl config backup --rotate configs/homelab-backup-configs.zip.age
 ```
 
-腳本會先以舊私鑰解密並驗證 archive 內容，再以新 age KEY 加密並原子替換。
+指令會先以舊私鑰解密並驗證 archive 內容，再以新 age KEY 加密並原子替換。
 私鑰只直接傳給 `age`，不放入參數、環境變數或一般磁碟。
 
 ## 手動備份與空間保護

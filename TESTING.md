@@ -18,11 +18,14 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 使用 release 的 helper image 與 `GUIDE.html`；其他位置一律視為開發執行，不讀
 `current`、不改環境變數。
 
-`go test ./...` 也包含 `internal/shelltest`：shell 腳本、systemd units、helper
-Dockerfile、CI workflow 與文件 app 的 repository 合約，以及在 bash 中 source
-config 腳本後以 stub 工具執行的行為測試（測試會先 build 一個 `./cmd/backupctl`
-放在腳本副本旁的 `dist/`，或使用 `HOMELAB_BACKUP_TEST_BINARY` 指定的 binary）。
-需要 root 或 `runuser` 的案例在非 root 時明確 skip，於 VM 內以 root 執行。
+`go test ./...` 也包含 `internal/shelltest`：仍保留的 shell（`install.sh` shim 與
+`scripts/*.sh`）、systemd units、helper Dockerfile、CI workflow 與文件 app 的
+repository 合約；shim 的案例以假的 binary 在 bash 中執行 `install.sh`。
+`backupctl install`／`uninstall` 的測試在 `internal/install`（以 fake runner 取代
+apt-get、docker、systemctl，於暫存 root 下執行完整安裝、rollback、pruning 與 lease
+檢查），`backupctl config backup`／`restore` 的測試在 `internal/configops`（真實的
+`age`、`ssh-keygen` 與 `git`，或注入失敗的假 `age`）。需要 root 或 `runuser` 的案例
+在非 root 時明確 skip，於 VM 內以 root 執行。
 
 Rootful Docker 與 Btrfs 真實整合測試為 opt-in（root、Linux 上的 Go）：
 
@@ -74,7 +77,8 @@ maintenance、finally 清理與 capture inventory 驗證。
    完成後才發布 Compose files 與 manifest
 5. 執行互動式 `sudo backupctl restore`，確認預設全選與鍵盤操作
 6. 在隔離環境測試 `--apply --start`
-7. 以測試 SSH key 執行 `backup-configs.sh`、`restore-configs.sh` 與 `--rotate`
+7. 以測試 SSH key 執行 `backupctl config backup`、`backupctl config restore` 與
+   `config backup --rotate`
 
 ## 一次性 QEMU VM
 

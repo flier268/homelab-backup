@@ -159,13 +159,12 @@ sudo backupctl check</code></pre>
   <section id="disaster">
     <h2>22. 主機全毀後的最短重建流程</h2>
     <h3>1. 重新取得專案並安裝</h3>
-    <pre v-pre><code>cd ~/Apps
-git clone https://github.com/flier268/homelab-backup.git
-cd homelab-backup
-sudo ./install.sh</code></pre>
+    <p>依第 6 章從 GitHub Releases 下載並驗證 <code>backupctl</code>，再安裝：</p>
+    <pre v-pre><code>sudo ./backupctl install</code></pre>
     <h3>2. 放回必要設定</h3>
-    <p>準備加密設定 archive 與 Bitwarden 中的 SSH 私鑰，再執行：</p>
-    <pre v-pre><code>sudo ./restore-configs.sh</code></pre>
+    <p>準備加密設定 archive（例如 clone 保存它的 private repository）與 Bitwarden 中的 SSH 私鑰，在該目錄執行：</p>
+    <pre v-pre><code>cd ~/Apps/homelab-backup-private
+sudo backupctl config restore</code></pre>
     <h3>3. 測試 OneDrive 與 repository</h3>
     <pre v-pre><code>sudo rclone lsd onedrive: \
   --config /etc/homelab-backup/rclone/rclone.conf
