@@ -234,7 +234,8 @@ VM end-to-end test, which recorded them as `KNOWN` until these fixes.
   - never rsync's `user.rsync.%*` records.
 
   No path is resolved again, so the pinning is unchanged and the argv is
-  unchanged. Restore rsyncs the restored file by its real path, so the
+  unchanged. A source filesystem that cannot list xattrs (`ENOTSUP`, some
+  FUSE or CIFS mounts) has nothing to copy and backs up as before. Restore rsyncs the restored file by its real path, so the
   attributes round-trip. Snapshots made before the fix simply lack those
   xattrs and restore as before.
 - **Restored Compose control files keep the snapshot's mode and mtime.**
@@ -245,8 +246,10 @@ VM end-to-end test, which recorded them as `KNOWN` until these fixes.
   `security.AtomicCopyOptions{ProtectedSourceMode: true}`. The temporary
   file gets the opened source's mode masked with `0o755` (no group/other
   write, which control file validation refuses, and no setuid/setgid/sticky)
-  and the source's mtime before it is renamed or linked into place. The
-  owner stays the process's own (root). The claimed identity is unchanged,
+  and the source's mtime before it is renamed or linked into place. Owner
+  and group are set to the process's effective IDs (root:root), so a setgid
+  control directory cannot lend its group to a file that may now be
+  group-readable. The claimed identity is unchanged,
   so the rebuild rollback still removes exactly the published files.
   The manifest stays `0600` with the publication time, as before. The
   snapshot's `_meta/backup.yaml` is written by staging's atomic copy (`0600`,

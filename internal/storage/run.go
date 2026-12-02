@@ -22,6 +22,7 @@ var (
 	validateDataMountBoundary = security.ValidateDataMountBoundary
 	copyPathSource            = copyOpenPathSource
 	statfsFrsize              = frsize
+	flistxattr                = unix.Flistxattr
 )
 
 // frsize is os.statvfs(path).f_frsize (glibc falls back to f_bsize).

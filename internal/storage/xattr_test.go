@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,6 +118,27 @@ func TestFileSourceKeepsXattrsAndACLsLikeADirectorySource(t *testing.T) {
 	if a.Mode != b.Mode || a.Mode&0o7777 != 0o640 || a.Mtim != b.Mtim || a.Mtim.Nano() != mtime.UnixNano() ||
 		a.Uid != b.Uid || a.Gid != b.Gid || a.Nlink != 1 || read(t, single) != "single=1\n" {
 		t.Fatalf("single %+v, in directory %+v", a, b)
+	}
+}
+
+// A source filesystem without xattr support still backs up: there is
+// nothing to copy (1.1.0 behaviour, and rsync's for a directory source).
+func TestFileSourceOnFilesystemWithoutXattrs(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "data", "plain.conf")
+	write(t, file, "plain\n")
+	previous := flistxattr
+	flistxattr = func(int, []byte) (int, error) { return 0, unix.EOPNOTSUPP }
+	t.Cleanup(func() { flistxattr = previous })
+	single, _ := stageBothWays(t, root, file)
+	if read(t, single) != "plain\n" {
+		t.Fatal("not staged")
+	}
+	flistxattr = func(int, []byte) (int, error) { return 0, unix.EIO }
+	fd, st := openSource(t, file)
+	_, err := copyOpenPathSource(file, filepath.Join(root, "stage2"), src("id", "single"), fd, st)
+	if !errors.Is(err, unix.EIO) {
+		t.Fatalf("want EIO, got %v", err)
 	}
 }
 

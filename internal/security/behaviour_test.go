@@ -411,6 +411,34 @@ func TestAtomicCopyFile(t *testing.T) {
 	}
 }
 
+// In a setgid control directory the published file still gets the
+// process's group, not the directory's.
+func TestAtomicCopyFileProtectedSourceModeIgnoresSetgidParent(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root to give the directory a foreign group (runs in vm-guest-e2e.sh gounit)")
+	}
+	root := tempDir(t)
+	dir := filepath.Join(root, "sgid")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(dir, 0, 4321); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Chmod(dir, 0o2755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "source")
+	writeFile(t, source, "payload", 0o640)
+	target := filepath.Join(dir, "compose.env")
+	if _, err := AtomicCopyFile(source, target, AtomicCopyOptions{ProtectedSourceMode: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st := stat(t, target); st.Uid != 0 || st.Gid != uint32(os.Getegid()) || st.Mode&0o7777 != 0o640 {
+		t.Fatalf("owner %d:%d mode %o", st.Uid, st.Gid, st.Mode&0o7777)
+	}
+}
+
 // ProtectedSourceMode keeps the source's mode without group/other write
 // and special bits, and its mtime, for both publication kinds.
 func TestAtomicCopyFileProtectedSourceMode(t *testing.T) {

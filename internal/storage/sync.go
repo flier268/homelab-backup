@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -223,7 +224,12 @@ func copySymlink(src, archived string, fd int, st unix.Stat_t) error {
 // user.rsync.% records (they need -XX).
 func copyFileXattrs(fd int, archived string) (err error) {
 	pinned := fmt.Sprintf("/proc/self/fd/%d", fd)
-	names, err := xattrNames(pinned, func(buf []byte) (int, error) { return unix.Flistxattr(fd, buf) })
+	names, err := xattrNames(pinned, func(buf []byte) (int, error) { return flistxattr(fd, buf) })
+	if errors.Is(err, unix.ENOTSUP) {
+		// A source filesystem without xattrs (some FUSE or CIFS mounts):
+		// nothing to copy, as rsync treats it.
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -26,7 +26,9 @@ type AtomicCopyOptions struct {
 	// permission bits masked by ProtectedControlMode and with the source's
 	// modification time, instead of 0600 and the current time. Both are
 	// applied to the temporary file before it is published, so the target
-	// name never shows other metadata. The owner stays the caller's.
+	// name never shows other metadata. Owner and group are the process's
+	// effective IDs (root:root for a root restore), even in a setgid
+	// directory.
 	ProtectedSourceMode bool
 }
 
@@ -62,6 +64,11 @@ func AtomicCopyFile(source, target string, opts AtomicCopyOptions) (FileIdentity
 		src, err := fstat(int(input.Fd()))
 		if err != nil {
 			return err
+		}
+		// The group too: a setgid parent would otherwise lend its group to
+		// a file that may now be group-readable.
+		if err := retry(func() error { return unix.Fchown(fd, os.Geteuid(), os.Getegid()) }); err != nil {
+			return pathError("chown", target, err)
 		}
 		if err := retry(func() error { return unix.Fchmod(fd, src.Mode&ProtectedControlMode) }); err != nil {
 			return pathError("chmod", target, err)
