@@ -358,22 +358,26 @@ with_tripwire() {
 
 # Python sentinel: the guest's real interpreter (/usr/bin/python3.N) is
 # replaced, for the whole run, by a bind-mounted wrapper that logs every
-# start with its process ancestry and then runs the real interpreter. Unlike
+# start with its process ancestry and then runs the real interpreter under
+# the name it was started as (so venv interpreters keep their venv). Unlike
 # the PATH tripwire it also sees absolute paths, systemd units and anything
 # backupctl starts with its fixed PATH. A start counts against this project
-# when an ancestor below the test driver is backupctl or one of the shell
-# scripts; this driver's own python3 helpers (vm-e2e-helper.py, JSON
-# one-liners) and system services (cloud-init, apt hooks) do not count.
+# when the interpreter runs a project script, or when an ancestor below the
+# test driver is backupctl or one of the shell scripts. Not counted: this
+# driver's own python3 helpers (vm-e2e-helper.py, JSON one-liners), system
+# services (cloud-init) and package-manager hooks (the walk stops at apt,
+# apt-get and dpkg, which install.sh runs and which run Python hooks of
+# their own).
 SENTINEL=/var/tmp/e2e-python-sentinel
 python_sentinel_on() {
-  local real
+  local real mark canary
   real="$(readlink -f -- /usr/bin/python3)" || die 'cannot resolve /usr/bin/python3'
-  findmnt --noheadings --target "$real" --output TARGET 2>/dev/null | grep -qx "$real" && return 0
-  install -d -m 0755 "$SENTINEL"
-  [[ -f "$SENTINEL/real-python" ]] || cp -p -- "$real" "$SENTINEL/real-python"
-  touch "$SENTINEL/log"
-  chmod 0666 "$SENTINEL/log"
-  install -m 0755 /dev/stdin "$SENTINEL/wrapper" <<EOF
+  if ! findmnt --noheadings --target "$real" --output TARGET 2>/dev/null | grep -qx "$real"; then
+    install -d -m 0755 "$SENTINEL"
+    [[ -f "$SENTINEL/real-python" ]] || cp -p -- "$real" "$SENTINEL/real-python"
+    touch "$SENTINEL/log"
+    chmod 0666 "$SENTINEL/log"
+    install -m 0755 /dev/stdin "$SENTINEL/wrapper" <<EOF
 #!/bin/bash
 {
   printf 'START %s\n' "\$*"
@@ -383,25 +387,32 @@ python_sentinel_on() {
     p=\$(awk '/^PPid:/ {print \$2}' "/proc/\$p/status" 2>/dev/null)
   done
 } >>"$SENTINEL/log" 2>/dev/null
-exec -a "$real" "$SENTINEL/real-python" "\$@"
+exec -a "\$0" "$SENTINEL/real-python" "\$@"
 EOF
-  mount --bind "$SENTINEL/wrapper" "$real" || die "cannot bind-mount the Python sentinel over $real"
+    mount --bind "$SENTINEL/wrapper" "$real" || die "cannot bind-mount the Python sentinel over $real"
+  fi
   "$real" -I -c 'import sys' || die 'the Python sentinel breaks the interpreter'
-  printf 'Python sentinel active on %s (log %s)\n' "$real" "$SENTINEL/log"
+  # Positive control: a script named like the binary that runs python3 must
+  # be reported, or an empty report would prove nothing.
+  canary="$SENTINEL/canary/backupctl"
+  install -d -m 0755 "$SENTINEL/canary"
+  printf '#!/bin/bash\npython3 -c pass\n' | install -m 0755 /dev/stdin "$canary"
+  mark="$(python_sentinel_mark)"
+  "$canary" || die 'the sentinel canary failed to run'
+  [[ -n "$(python_sentinel_hits "$mark")" ]] ||
+    die 'the Python sentinel did not report its canary; its checks would prove nothing'
+  printf 'Python sentinel active on %s (log %s); canary detected\n' "$real" "$SENTINEL/log"
 }
 python_sentinel_mark() { wc -l <"$SENTINEL/log" 2>/dev/null || echo 0; }
-# python_sentinel_check DESCRIPTION MARK: no project process started Python
-# since MARK (a line count of the log).
-python_sentinel_check() {
-  local description=$1 mark=$2 hits
-  [[ -f "$SENTINEL/log" ]] || { bad "$description: the Python sentinel is not active"; return; }
-  hits="$(tail -n "+$((mark + 1))" "$SENTINEL/log" | awk '
-    function project(line, first, last,   n, w, i, b) {
+# python_sentinel_hits MARK: the log blocks since MARK (a line count) in
+# which a project process started Python.
+python_sentinel_hits() {
+  tail -n "+$(($1 + 1))" "$SENTINEL/log" | awk '
+    function base(word) { sub(/.*\//, "", word); return word }
+    function project(line, first, last,   n, w, i) {
       n = split(line, w, " ")
-      for (i = first; i <= last && i <= n; i++) {
-        b = w[i]; sub(/.*\//, "", b)
-        if (b ~ /^(backupctl|install\.sh|uninstall\.sh|backup-configs\.sh|restore-configs\.sh)$/) return 1
-      }
+      for (i = first; i <= last && i <= n; i++)
+        if (base(w[i]) ~ /^(backupctl|install\.sh|uninstall\.sh|backup-configs\.sh|restore-configs\.sh)$/) return 1
       return 0
     }
     # The interpreter itself running a project script (a shebang launcher).
@@ -409,15 +420,23 @@ python_sentinel_check() {
     {
       block = block "\n" $0
       if (done) next
-      if ($0 ~ /vm-guest-e2e\.sh/) { done = 1; next }
+      split($0, w, " ")
+      if ($0 ~ /vm-guest-e2e\.sh/ || base(w[1]) ~ /^(apt|apt-get|dpkg)$/) { done = 1; next }
       if (project($0, 1, 2)) hit = 1
     }
-    END { if (block != "" && hit) print block }')"
+    END { if (block != "" && hit) print block }'
+}
+# python_sentinel_check DESCRIPTION MARK: no project process started Python
+# since MARK.
+python_sentinel_check() {
+  local description=$1 mark=$2 hits
+  [[ -f "$SENTINEL/log" ]] || { bad "$description: the Python sentinel is not active"; return; }
+  hits="$(python_sentinel_hits "$mark")"
   if [[ -n "$hits" ]]; then
     bad "$description: a project process started Python:"
     printf '%s\n' "$hits" | head -40 | sed 's/^/      /'
   else
-    ok "$description: nothing from this project started Python ($(tail -n "+$((mark + 1))" "$SENTINEL/log" | grep -c '^START') interpreter starts, all from the test driver or the system)"
+    ok "$description: nothing from this project started Python ($(tail -n "+$((mark + 1))" "$SENTINEL/log" | grep -c '^START') interpreter starts, all from the test driver, the system or package-manager hooks)"
   fi
 }
 

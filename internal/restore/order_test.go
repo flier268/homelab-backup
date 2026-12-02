@@ -109,8 +109,9 @@ func TestDockerExistingApplyStepOrder(t *testing.T) {
 }
 
 // Ports tests/test_restore_apply.py test_apply_reports_restart_failure: a
-// failing "compose up" after the data was restored is the error ApplyOne
-// returns, as the CommandError it is.
+// failing "compose up" of the previously running services (no --start),
+// after the data was restored, is the error ApplyOne returns, as the
+// CommandError it is.
 func TestApplyReportsRestartFailure(t *testing.T) {
 	upErr := &runner.CommandError{Cmd: []string{"docker", "compose", "up", "-d"}, ReturnCode: 1}
 	c, m, restored, recorded := dockerExistingApply(t, func(args []string) error {
@@ -119,7 +120,7 @@ func TestApplyReportsRestartFailure(t *testing.T) {
 		}
 		return nil
 	}, nil)
-	err := ApplyOne(c, m, restored, true)
+	err := ApplyOne(c, m, restored, false)
 	ce, ok := runner.AsCommandError(err)
 	if !ok || ce != upErr {
 		t.Fatalf("err = %v, want the compose up CommandError", err)
