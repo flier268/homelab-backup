@@ -1902,9 +1902,7 @@ phase_upgrade() {
   # From here on only the Go release and its scripts run (the Python holder
   # above started its interpreter before this mark).
   local sentinel_mark
-  if [[ "$MODE" == go ]]; then
-    python_sentinel_on
-  fi
+  python_sentinel_on
   sentinel_mark="$(python_sentinel_mark)"
   prepare_source_tree
   install_release "install.sh over the Python release"
