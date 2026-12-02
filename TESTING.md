@@ -97,3 +97,23 @@ Btrfs 測試磁碟與 cloud-init seed，再執行測試，最後關機。因此�
 若 `/dev/kvm` 可讀寫會自動使用 KVM，否則退回較慢的 TCG。VM 狀態保存在
 git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed，保留
 已驗證的 base image 和專用 SSH key。
+
+### Python 與 Go 的端對端測試
+
+先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`，再執行：
+
+```bash
+./vm-test.sh e2e-clean                 # 全新 VM、全部 phase，最後關機
+./vm-test.sh e2e                       # 沿用執行中的 VM
+./vm-test.sh e2e crossrestore rebuild  # 只跑指定 phase
+./vm-test.sh e2e gounit                # Go 單元測試：真 root 與 tester 各跑一次
+```
+
+`vm-guest-e2e.sh` 在 guest 內以 `install.sh` 安裝 Python 版（`backupctl`），
+另以 `backupctl-go` wrapper 安裝 Go binary（wrapper 補上 launcher 提供的
+release 環境變數）。接著建立 files、stop、hooks、live、Btrfs snapshot 等真實
+Docker Compose 服務與本機 restic repository，逐項比對兩個實作：唯讀指令、
+備份內容與 inventory、服務狀態、交叉還原與重建、鎖、排程、maintenance、
+`run_as` 身分、SIGINT、systemd 與 config-ops。每項斷言印出 `PASS`／`FAIL`；
+兩個實作共同、已記錄的 Python 行為印為 `KNOWN`。結果累積在 guest 的
+`/var/tmp/e2e/results.txt`，任何 `FAIL` 都會讓腳本以非零結束。
