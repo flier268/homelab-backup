@@ -21,24 +21,30 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install ShellCheck
         run: sudo apt-get update && sudo apt-get install --yes shellcheck
 
+      # Removed together with the Python implementation.
       - name: Check Python syntax
         run: python3 -m py_compile backupctl homelab_backup/*.py
 
       - name: Check shell syntax
         run: |
           bash -n install.sh
+          bash -n uninstall.sh
           bash -n backup-configs.sh
           bash -n restore-configs.sh
           bash -n config-ops-runtime.sh
+          bash -n scripts/build-release-archive.sh
 
       - name: Run ShellCheck
-        run: shellcheck install.sh backup-configs.sh restore-configs.sh config-ops-runtime.sh
+        run: >-
+          shellcheck install.sh uninstall.sh backup-configs.sh restore-configs.sh
+          config-ops-runtime.sh scripts/build-release-archive.sh
 
+  # Python unit tests; removed together with the Python implementation.
   tests:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
@@ -51,16 +57,21 @@ jobs:
           - "3.13"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install locked dependencies
         run: python -m pip install --require-hashes -r requirements.txt
+
+      # The shell-script tests run the config scripts, which call the Go
+      # binary's config-ops helper from dist/.
+      - name: Build the Go binaries for the shell-script tests
+        run: scripts/go-test.sh build
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
@@ -71,11 +82,11 @@ jobs:
           ./backupctl --version
 
   go:
-    name: Go port
+    name: Go
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # scripts/go-test.sh runs the pinned Go image as an unprivileged user,
       # with the same tools (rsync, acl, attr) as on developer machines, so CI
@@ -88,10 +99,12 @@ jobs:
 
       - name: Smoke-test the amd64 binary
         run: |
-          test "$(dist/backupctl-linux-amd64 --version)" = "backupctl $(python3 -c 'import homelab_backup; print(homelab_backup.VERSION)')"
+          version="$(sed -n 's/^const Version = "\([0-9][0-9.]*\)"$/\1/p' internal/version/version.go)"
+          test -n "$version"
+          test "$(dist/backupctl-linux-amd64 --version)" = "backupctl $version"
 
       - name: Upload Go binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backupctl-go
           path: dist/backupctl-linux-*
@@ -102,17 +115,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
+      # The pnpm version comes from packageManager in docs/package.json.
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 11.9.0
+          package_json_file: docs/package.json
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: "26"
           cache: pnpm
           cache-dependency-path: docs/pnpm-lock.yaml
 
@@ -125,7 +139,7 @@ jobs:
         run: pnpm run check
 
       - name: Upload tested single-file guide
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: homelab-backup-toolkit
           path: docs/dist/GUIDE.html
@@ -137,6 +151,7 @@ jobs:
     needs:
       - static-checks
       - tests
+      - go
       - frontend
     runs-on: ubuntu-24.04
     permissions:
@@ -145,10 +160,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out tagged source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      # internal/version/version.go is the single source of truth.
       - name: Validate release version
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -157,45 +173,30 @@ jobs:
             echo "Release tag must use vX.Y.Z format: $RELEASE_TAG" >&2
             exit 1
           fi
-
-          declared_version="$(python3 - <<'PY'
-          from homelab_backup import VERSION
-          print(VERSION)
-          PY
-          )"
+          declared_version="$(sed -n 's/^const Version = "\([0-9][0-9.]*\)"$/\1/p' internal/version/version.go)"
           if [[ "v$declared_version" != "$RELEASE_TAG" ]]; then
-            echo "Tag $RELEASE_TAG does not match homelab_backup.VERSION ($declared_version)." >&2
+            echo "Tag $RELEASE_TAG does not match internal/version/version.go ($declared_version)." >&2
             exit 1
           fi
 
       - name: Download tested documentation app
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: homelab-backup-toolkit
           path: guide-artifact
+
+      - name: Download tested Go binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: backupctl-go
+          path: bin-artifact
 
       - name: Build release archive
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          version="${RELEASE_TAG#v}"
-          archive="homelab-backup-${version}.tar"
-          mkdir -p dist
-          git -c tar.umask=0022 archive \
-            --format=tar \
-            --prefix="homelab-backup-${version}/" \
-            --output="dist/$archive" \
-            "$GITHUB_SHA" \
-            .
-          chmod 0644 guide-artifact/GUIDE.html
-          tar --append \
-            --file="dist/$archive" \
-            --transform="s|^|homelab-backup-${version}/|" \
-            -C guide-artifact \
-            GUIDE.html
-          gzip --no-name "dist/$archive"
-          cd dist
-          sha256sum "${archive}.gz" > SHA256SUMS
+          scripts/build-release-archive.sh "${RELEASE_TAG#v}" "$GITHUB_SHA" \
+            guide-artifact/GUIDE.html bin-artifact dist
 
       - name: Publish release and assets
         env:
