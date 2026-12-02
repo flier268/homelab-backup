@@ -56,8 +56,13 @@ shellcheck \
   "$ROOT_DIR/config-ops-runtime.sh"
 
 cd -- "$ROOT_DIR"
-sudo -u tester "$VENV/bin/python" -m unittest discover -s tests -v
+# The shell-script tests run config-ops-runtime.sh, which falls back to the
+# python3 on PATH when no release or $ROOT_DIR/.venv exists; CI's
+# setup-python provides one with the locked dependencies, so do the same.
+sudo -u tester env PATH="$VENV/bin:$PATH" \
+  "$VENV/bin/python" -m unittest discover -s tests -v
 
+PATH="$VENV/bin:$PATH" \
 HOMELAB_BACKUP_INTEGRATION=1 \
 HOMELAB_BACKUP_BTRFS_ROOT="$BTRFS_ROOT" \
 HOMELAB_BACKUP_VOLUME_HELPER_IMAGE="$HELPER_IMAGE" \
