@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/schedule"
@@ -58,6 +60,27 @@ var (
 	}
 )
 
+// Problem is a configuration error found while validating config.yaml.
+// Cfg reports it as errs.Die; Parse returns it, so the message can be shown
+// without printing anything.
+type Problem struct{ Message string }
+
+func (p *Problem) Error() string { return p.Message }
+
+func problemf(format string, args ...any) error {
+	return &Problem{Message: fmt.Sprintf(format, args...)}
+}
+
+// asDie turns a Problem into errs.Die (ERROR line on stderr, exit status 1)
+// and returns any other error unchanged.
+func asDie(err error) error {
+	var p *Problem
+	if errors.As(err, &p) {
+		return errs.Die(p.Message)
+	}
+	return err
+}
+
 // Cfg loads, validates and returns the global configuration. A missing or
 // invalid configuration is reported as errs.Die (ERROR line on stderr, exit
 // status 1).
@@ -69,14 +92,56 @@ func Cfg() (types.GlobalConfig, error) {
 	if image := os.Getenv("HOMELAB_BACKUP_RELEASE_VOLUME_HELPER_IMAGE"); image != "" {
 		c["volume_helper_image"] = image
 	}
-	discardRetired(c)
-	if err := validateOptionalSections(c); err != nil {
-		return nil, err
+	for _, w := range discardRetired(c, CFG) {
+		if w.once {
+			if trustedRootsWarningShown {
+				continue
+			}
+			trustedRootsWarningShown = true
+		}
+		fmt.Fprintf(stdio.Err, "WARNING: %s\n", w.message)
 	}
-	if err := validateRootSeparation(c); err != nil {
-		return nil, err
+	if err := validateBody(c, CFG); err != nil {
+		return nil, asDie(err)
 	}
 	return c, nil
+}
+
+// Parse validates the content of a config.yaml the way Cfg validates the
+// installed file, without reading or printing anything and without the
+// release's helper image override. name is the path used in messages.
+// Configuration errors are *Problem; warnings (retired fields that were
+// dropped) are returned separately.
+func Parse(data []byte, name string) (types.GlobalConfig, []string, error) {
+	if !utf8.Valid(data) {
+		return nil, nil, problemf("%s is not valid UTF-8", name)
+	}
+	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
+	v, err := ParseYAML(text)
+	if err != nil {
+		return nil, nil, problemf("%s: %v", name, err)
+	}
+	c, err := header(v, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	var warnings []string
+	for _, w := range discardRetired(c, name) {
+		warnings = append(warnings, w.message)
+	}
+	if err := validateBody(c, name); err != nil {
+		return nil, warnings, err
+	}
+	return c, warnings, nil
+}
+
+// validateBody runs the checks that follow the header: optional sections,
+// then root separation.
+func validateBody(c types.GlobalConfig, name string) error {
+	if err := validateOptionalSections(c, name); err != nil {
+		return err
+	}
+	return validateRootSeparation(c)
 }
 
 // LockFile reads just enough of the config to
@@ -101,14 +166,19 @@ func load() (types.GlobalConfig, error) {
 	default:
 		return nil, err
 	}
-	c, ok := v.(map[string]any)
-	if !ok {
-		return nil, die("%s must contain a YAML mapping", CFG)
-	}
-	return types.GlobalConfig(c), validateHeader(c)
+	c, err := header(v, CFG)
+	return c, asDie(err)
 }
 
-func die(format string, args ...any) error { return errs.Die(fmt.Sprintf(format, args...)) }
+// header checks that v is a mapping with only known fields, the required
+// strings and version 1, and fills in the path defaults.
+func header(v any, name string) (types.GlobalConfig, error) {
+	c, ok := v.(map[string]any)
+	if !ok {
+		return nil, problemf("%s must contain a YAML mapping", name)
+	}
+	return types.GlobalConfig(c), validateHeader(c, name)
+}
 
 func sortedKeysNotIn(m map[string]any, allowed []string) []string {
 	var unknown []string
@@ -130,13 +200,13 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func validateHeader(c map[string]any) error {
+func validateHeader(c map[string]any, name string) error {
 	if unknown := sortedKeysNotIn(c, allowedFields); len(unknown) > 0 {
-		return die("%s: unsupported fields: [%s]", CFG, strings.Join(unknown, ", "))
+		return problemf("%s: unsupported fields: [%s]", name, strings.Join(unknown, ", "))
 	}
 	for _, key := range requiredStrings {
 		if s, ok := c[key].(string); !ok || s == "" {
-			return die("%s: %s must be a non-empty string", CFG, key)
+			return problemf("%s: %s must be a non-empty string", name, key)
 		}
 	}
 	for _, d := range Defaults {
@@ -146,41 +216,47 @@ func validateHeader(c map[string]any) error {
 			continue
 		}
 		if s, ok := v.(string); !ok || s == "" {
-			return die("%s: %s must be a non-empty string", CFG, d.Key)
+			return problemf("%s: %s must be a non-empty string", name, d.Key)
 		}
 	}
 	for _, key := range optionalPaths {
 		if v, present := c[key]; present {
 			if s, ok := v.(string); !ok || !strings.HasPrefix(s, "/") {
-				return die("%s: %s must be an absolute path", CFG, key)
+				return problemf("%s: %s must be an absolute path", name, key)
 			}
 		}
 	}
 	if version, ok := c["version"].(int); !ok || version != 1 {
-		return die("%s: version must be 1", CFG)
+		return problemf("%s: version must be 1", name)
 	}
 	return nil
 }
 
+// retiredWarning is a warning about a dropped field; once means Cfg prints
+// it only once per process.
+type retiredWarning struct {
+	message string
+	once    bool
+}
+
 // discardRetired drops trusted_data_roots and alert.renotify_after, which
-// older deployed configs may still carry, with a warning.
-func discardRetired(c types.GlobalConfig) {
+// older deployed configs may still carry, and returns the warnings.
+func discardRetired(c types.GlobalConfig, name string) []retiredWarning {
+	var warnings []retiredWarning
 	if _, ok := c["trusted_data_roots"]; ok {
 		delete(c, "trusted_data_roots")
-		if !trustedRootsWarningShown {
-			fmt.Fprintf(stdio.Err, "WARNING: %s: trusted_data_roots is deprecated and ignored; remove it from the configuration\n", CFG)
-			trustedRootsWarningShown = true
-		}
+		warnings = append(warnings, retiredWarning{name + ": trusted_data_roots is deprecated and ignored; remove it from the configuration", true})
 	}
 	if alert, ok := c["alert"].(map[string]any); ok {
 		if _, ok := alert["renotify_after"]; ok {
 			delete(alert, "renotify_after")
-			fmt.Fprintf(stdio.Err, "WARNING: %s: alert.renotify_after is no longer used and is ignored; remove it from the configuration\n", CFG)
+			warnings = append(warnings, retiredWarning{name + ": alert.renotify_after is no longer used and is ignored; remove it from the configuration", false})
 		}
 	}
+	return warnings
 }
 
-func validateOptionalSections(c types.GlobalConfig) error {
+func validateOptionalSections(c types.GlobalConfig, name string) error {
 	sections := map[string]map[string]any{}
 	for _, s := range optionalSections {
 		v, present := c[s.name]
@@ -189,34 +265,34 @@ func validateOptionalSections(c types.GlobalConfig) error {
 		}
 		section, ok := v.(map[string]any)
 		if !ok {
-			return die("%s: %s must be a mapping", CFG, s.name)
+			return problemf("%s: %s must be a mapping", name, s.name)
 		}
 		if unknown := sortedKeysNotIn(section, s.fields); len(unknown) > 0 {
-			return die("%s: unsupported %s fields: [%s]", CFG, s.name, strings.Join(unknown, ", "))
+			return problemf("%s: unsupported %s fields: [%s]", name, s.name, strings.Join(unknown, ", "))
 		}
 		sections[s.name] = section
 	}
 	if v, ok := sections["rclone"]["bwlimit"]; ok {
 		if _, isString := v.(string); !isString {
-			return die("%s: rclone.bwlimit must be a string", CFG)
+			return problemf("%s: rclone.bwlimit must be a string", name)
 		}
 	}
 	if v, ok := sections["check"]["read_data_subset"]; ok {
 		if s, isString := v.(string); !isString || s == "" {
-			return die("%s: check.read_data_subset must be a non-empty string", CFG)
+			return problemf("%s: check.read_data_subset must be a non-empty string", name)
 		}
 	}
 	alert := sections["alert"]
 	for _, field := range []string{"max_success_age", "max_lock_age"} {
 		if v, ok := alert[field]; ok {
 			if _, err := schedule.ParseDuration(v, "alert."+field); err != nil {
-				return die("%s: %v", CFG, err)
+				return problemf("%s: %v", name, err)
 			}
 		}
 	}
 	if v, ok := alert["notify_url_file"]; ok {
 		if s, isString := v.(string); !isString || !strings.HasPrefix(s, "/") {
-			return die("%s: alert.notify_url_file must be an absolute path", CFG)
+			return problemf("%s: alert.notify_url_file must be an absolute path", name)
 		}
 	}
 	return nil
@@ -232,7 +308,7 @@ func validateRootSeparation(c types.GlobalConfig) error {
 				return err
 			}
 			if overlap {
-				return die("%s must not overlap %s", left, right)
+				return problemf("%s must not overlap %s", left, right)
 			}
 		}
 	}
@@ -247,7 +323,7 @@ func validateRootSeparation(c types.GlobalConfig) error {
 				return err
 			}
 			if overlap {
-				return die("%s must not overlap %s", root, name)
+				return problemf("%s must not overlap %s", root, name)
 			}
 		}
 		if repository := LocalRepositoryPath(str("repository")); repository != "" {
@@ -256,7 +332,7 @@ func validateRootSeparation(c types.GlobalConfig) error {
 				return err
 			}
 			if overlap {
-				return die("%s must not overlap repository", root)
+				return problemf("%s must not overlap repository", root)
 			}
 		}
 	}

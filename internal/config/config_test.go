@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"github.com/flier268/homelab-backup/internal/types"
 	"os"
 	"path/filepath"
@@ -486,5 +487,38 @@ func TestMinimalConfigGetsDefaults(t *testing.T) {
 	}
 	if _, ok := c["rclone_config"]; ok {
 		t.Error("rclone_config defaulted")
+	}
+}
+
+func TestParseValidatesWithoutPrintingOrReadingTheFile(t *testing.T) {
+	errOut := capture(t)
+	useConfig(t)
+	c, warnings, err := Parse([]byte("version: 1\nhost_id: h\nrepository: /mnt/r\ntrusted_data_roots: [/x]\n"), "candidate.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c["lock_file"] != "/run/homelab-backup/backupctl.lock" || len(warnings) != 1 ||
+		!strings.HasPrefix(warnings[0], "candidate.yaml: trusted_data_roots is deprecated") {
+		t.Fatalf("config %v, warnings %q", c, warnings)
+	}
+	for text, want := range map[string]string{
+		"version: 1\nhost_id: h\n":                            "candidate.yaml: repository must be a non-empty string",
+		"version: 1\nhost_id: h\nrepository: r\nbogus: 1\n":   "candidate.yaml: unsupported fields: [bogus]",
+		"version: 1\nhost_id: h\nrepository: r\nrclone: []\n": "candidate.yaml: rclone must be a mapping",
+		"- a\n- b\n":               "candidate.yaml must contain a YAML mapping",
+		"version: 1\nhost_id: [\n": "candidate.yaml: invalid YAML",
+		"version: 1\nhost_id: h\nrepository: r\nrestore_root: /var/lib/homelab-backup/staging/x\n": "staging_root must not overlap restore_root",
+	} {
+		_, _, err := Parse([]byte(text), "candidate.yaml")
+		var p *Problem
+		if !errors.As(err, &p) || !strings.Contains(p.Message, want) {
+			t.Errorf("%q: got %v, want %q", text, err, want)
+		}
+	}
+	if _, _, err := Parse([]byte{0xff}, "candidate.yaml"); err == nil {
+		t.Error("invalid UTF-8 accepted")
+	}
+	if errOut.Len() != 0 {
+		t.Fatalf("Parse printed %q", errOut)
 	}
 }

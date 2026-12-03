@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -115,15 +116,8 @@ func discovered(root string) []string {
 }
 
 func loadDiscovered(root, path string) (types.ServiceManifest, error) {
-	dir := filepath.Dir(path)
-	rel, err := filepath.Rel(root, dir)
+	dir, rel, err := manifestLocation(root, path)
 	if err != nil {
-		return nil, errs.FromOS(err)
-	}
-	if _, err := ValidateServiceRelativeDirectory(rel, path+" parent directory"); err != nil {
-		return nil, err
-	}
-	if _, err := security.ValidateControlDirectory(dir, false); err != nil {
 		return nil, err
 	}
 	v, err := config.LoadYAML(path, true)
@@ -133,6 +127,48 @@ func loadDiscovered(root, path string) (types.ServiceManifest, error) {
 		}
 		return nil, err
 	}
+	return manifestFromYAML(v, path, dir, rel)
+}
+
+// manifestLocation checks the directory of a backup.yaml at path below
+// root: a valid service relative directory and a protected control
+// directory. It returns the directory and its path relative to root.
+func manifestLocation(root, path string) (dir, rel string, err error) {
+	dir = filepath.Dir(path)
+	rel, err = filepath.Rel(root, dir)
+	if err != nil {
+		return "", "", errs.FromOS(err)
+	}
+	if _, err := ValidateServiceRelativeDirectory(rel, path+" parent directory"); err != nil {
+		return "", "", err
+	}
+	if _, err := security.ValidateControlDirectory(dir, false); err != nil {
+		return "", "", err
+	}
+	return dir, rel, nil
+}
+
+// ParseManifest parses candidate content for the backup.yaml at path
+// below services_root root the way the scan loads the installed file
+// (location checks, YAML, enabled flag), without reading path. The result
+// still needs ValidateManifest.
+func ParseManifest(root, path string, data []byte) (types.ServiceManifest, error) {
+	dir, rel, err := manifestLocation(root, path)
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(data) {
+		return nil, errs.Invalidf("%s is not valid UTF-8", path)
+	}
+	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
+	v, err := config.ParseYAML(text)
+	if err != nil {
+		return nil, errs.Invalidf("%s: invalid manifest YAML: %v", path, err)
+	}
+	return manifestFromYAML(v, path, dir, rel)
+}
+
+func manifestFromYAML(v any, path, dir, rel string) (types.ServiceManifest, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil, errs.Invalidf("%s: manifest must be a YAML mapping", path)

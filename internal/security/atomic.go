@@ -108,6 +108,17 @@ func AtomicWriteJSON(path string, data any) error {
 	}, nil, false)
 }
 
+// AtomicWriteFile writes data to a 0600 temporary file (owned by the
+// effective user) in path's validated control directory, fsyncs it, renames
+// it over path and fsyncs the directory, so readers see either the old or
+// the new content.
+func AtomicWriteFile(path string, data []byte) error {
+	return publish(path, func(fd int) error {
+		_, err := fdWriter(fd).Write(data)
+		return err
+	}, nil, false)
+}
+
 // ReadJSON decodes one JSON document into v. Numbers decoded into
 // interface values become json.Number, so integers keep their exact value
 // and stay integers through a load-modify-save cycle (callers validate
@@ -125,7 +136,8 @@ func ReadJSON(data []byte, v any) error {
 	return nil
 }
 
-// publish is the shared core of AtomicCopyFile and AtomicWriteJSON:
+// publish is the shared core of AtomicCopyFile, AtomicWriteJSON and
+// AtomicWriteFile:
 // validate target's parent as a control directory, write a new
 // ".NAME.<hex>.tmp" file there with O_EXCL|O_NOFOLLOW, fsync it, publish
 // it by renameat (or linkat when requireAbsent), call published, and fsync

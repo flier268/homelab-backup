@@ -21,5 +21,5 @@
 // The module root package (github.com/flier268/homelab-backup) holds the
 // embedded files; it is outside internal/ and imports nothing.
 //
-// Allowed internal imports: errs, runner, stdio, version.
+// Allowed internal imports: errs, runner, stdio, units, version.
 package install
