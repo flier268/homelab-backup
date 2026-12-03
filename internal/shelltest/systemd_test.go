@@ -100,7 +100,7 @@ func TestOneshotServicesTimeOut(t *testing.T) {
 
 func TestCheckHasItsOwnServiceAndTimer(t *testing.T) {
 	service := parseUnit(t, "homelab-backup-check.service")
-	if got := service.get(t, "Service", "ExecStart"); got != "/usr/local/sbin/backupctl check" {
+	if got := service.get(t, "Service", "ExecStart"); got != "/usr/local/sbin/backupctl repo check" {
 		t.Errorf("ExecStart=%q", got)
 	}
 	if got := service.get(t, "Service", "Type"); got != "oneshot" {
@@ -118,7 +118,7 @@ func TestCheckHasItsOwnServiceAndTimer(t *testing.T) {
 func TestMaintenanceNoLongerRunsCheck(t *testing.T) {
 	text := readRepo(t, "systemd/homelab-backup-maintenance.service")
 	assertNotContains(t, text, "ExecStopPost")
-	assertNotContains(t, text, "backupctl check")
+	assertNotContains(t, text, "backupctl repo check")
 }
 
 func TestStatusTimerRunsStaleAlert(t *testing.T) {

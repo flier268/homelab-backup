@@ -1,6 +1,6 @@
 scenario: delete-snapshot-invalid-id
 description: a non-hex or short snapshot ID is refused before calling restic
-command: backupctl delete-snapshot alpha XYZ --yes
+command: backupctl snapshots delete alpha XYZ --yes
 exit: 1
 
 == calls ==

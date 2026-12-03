@@ -1,6 +1,6 @@
 scenario: cleanup-restores-both
 description: targets together with --all is refused
-command: backupctl cleanup-restores --all demo/20260101-000000-000000001 --yes
+command: backupctl restore clean --all demo/20260101-000000-000000001 --yes
 exit: 1
 
 == calls ==

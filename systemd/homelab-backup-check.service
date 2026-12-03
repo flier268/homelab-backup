@@ -12,7 +12,7 @@ Type=oneshot
 # below alert.max_lock_age (default 13h): the check holds the global lock. If a
 # check legitimately needs longer, raise both, or lower read_data_subset.
 TimeoutStartSec=12h
-ExecStart=/usr/local/sbin/backupctl check
+ExecStart=/usr/local/sbin/backupctl repo check
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7

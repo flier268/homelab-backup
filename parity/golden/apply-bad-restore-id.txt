@@ -1,6 +1,6 @@
 scenario: apply-bad-restore-id
 description: a restore directory name that is not a restore ID is refused
-command: backupctl apply demo /var/lib/homelab-backup/restores/demo/latest --yes
+command: backupctl restore apply demo /var/lib/homelab-backup/restores/demo/latest --yes
 exit: 1
 
 == calls ==

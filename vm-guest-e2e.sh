@@ -28,7 +28,7 @@
 #   maint        check 7: maintenance commands with Go, then restic check
 #   interrupt    check 9: SIGINT during a stop-mode copy
 #   systemd      check 10: backup unit and OnFailure= through systemd
-#   configops    check 11: backupctl config backup / restore / --rotate and a
+#   configops    check 11: backupctl config export / restore / --rotate and a
 #                tampered archive (tripwire)
 #   launcher     the installed binary's release lease, helper image tag and
 #                rebuild, docs and inventory as a non-root user
@@ -39,7 +39,7 @@
 #   upgrade      (only when named; needs a clean VM) install the old Python
 #                release from HOMELAB_E2E_OLD_TREE, back up, then install this
 #                release over it twice and check timers, state, repository,
-#                status, backup, restore and config restore
+#                status, backup, restore and config import
 #   upgradego    (only when named; needs a clean VM) install the published
 #                Go release archive HOMELAB_E2E_OLD_TREE (1.1.0) with its
 #                install.sh, back up, then run its "backupctl upgrade"
@@ -847,7 +847,7 @@ phase_setup() {
     expect "$timer is not active (no scheduled run can interfere)" \
       bash -c "! systemctl is-active --quiet $timer"
   done
-  run go init init
+  run go init repo init
   expect_rc 0 'Go init creates the local repository'
   run py init init-again
   expect "Python init on the Go-initialised repository fails" test "$RC" -ne 0
@@ -1464,11 +1464,11 @@ assert s["last_result"] == "success" and (dt.datetime.now(dt.timezone.utc) - whe
 
 phase_maint() {
   section check7 "maintenance commands with Go"
-  run go maint-dry maintenance --dry-run
+  run go maint-dry repo maintain --dry-run
   expect_rc 0 "Go maintenance --dry-run"
-  run go maint maintenance
+  run go maint repo maintain
   expect_rc 0 "Go maintenance"
-  run go check check
+  run go check repo check
   expect_rc 0 "Go check"
   local victim
   victim="$(restic_ snapshots --json --tag service:slowsvc | python3 -c '
@@ -1476,7 +1476,7 @@ import json, sys
 items = sorted(json.load(sys.stdin), key=lambda s: s["time"])
 print(items[0]["id"] if len(items) > 1 else "")')"
   if [[ -n "$victim" ]]; then
-    run go delete-snapshot delete-snapshot slowsvc "${victim:0:8}" --yes
+    run go delete-snapshot snapshots delete slowsvc "${victim:0:8}" --yes
     expect_rc 0 "Go delete-snapshot slowsvc ${victim:0:8} --yes"
     # Compare IDs: later snapshots still name the deleted one as "parent".
     expect "the deleted snapshot is gone from the repository" bash -c \
@@ -1489,10 +1489,10 @@ print(items[0]["id"] if len(items) > 1 else "")')"
   expect_rc 0 "Go restore files-svc (download only)"
   expect "a restore workspace exists before cleanup" bash -c \
     "[[ -n \"\$(find '$RESTORES' -mindepth 2 -maxdepth 2 -type d)\" ]]"
-  run go cleanup-restores cleanup-restores --all --yes
+  run go cleanup-restores restore clean --all --yes
   expect_rc 0 "Go cleanup-restores --all --yes"
   expect "no restore workspace remains" bash -c "[[ -z \"\$(find '$RESTORES' -mindepth 2 -maxdepth 2)\" ]]"
-  run go unlock unlock
+  run go unlock repo unlock
   expect_rc 0 "Go unlock"
   expect "lock released after maintenance" lock_free
   if restic_locking check >"$LOGS/restic-check.log" 2>&1; then
@@ -1669,13 +1669,13 @@ start_other_units() {
 # ---------------------------------------------------------------- check 11
 
 # config_ops_backup LABEL TREE [CMD...]: create a timestamped archive in
-# TREE with CMD (default: the installed "backupctl config backup"; the
+# TREE with CMD (default: the installed "backupctl config export"; the
 # upgrade phases pass an old release's ./backup-configs.sh) through a pty;
 # sets ARCHIVE. TRIPWIRE_ON=0 drops the python tripwire from its PATH.
 config_ops_backup() {
   local label=$1 tree=$2 rc path_prefix="" name
   shift 2
-  (($#)) || set -- "$GO" config backup
+  (($#)) || set -- "$GO" config export
   name="$(basename "$1")${2:+ $2}${3:+ $3}"
   ARCHIVE=
   rm -f -- "$tree"/homelab-backup-configs-*.zip.age
@@ -1704,7 +1704,7 @@ $(cat "$E2E/age-key.pub")" -- env PATH="$path_prefix$PATH" "$@") >"$LOGS/configo
 }
 
 # config_ops_restore LABEL TREE ARCHIVE [KEY]: restore ARCHIVE with the
-# installed "backupctl config restore --yes" in TREE (python tripwire on),
+# installed "backupctl config import --yes" in TREE (python tripwire on),
 # the private KEY (default $E2E/age-key) on stdin, and check the config came
 # back.
 config_ops_restore() {
@@ -1713,11 +1713,11 @@ config_ops_restore() {
   printf '# e2e mutation\n' >>"$CFG"
   make_tripwire
   (cd "$tree" && PATH="$TRIPWIRE/bin:$PATH" \
-    "$GO" config restore --yes "$archive" <"$key") >"$LOGS/configops-restore-$label.log" 2>&1
+    "$GO" config import --yes "$archive" <"$key") >"$LOGS/configops-restore-$label.log" 2>&1
   rc=$?
   tail -n 8 "$LOGS/configops-restore-$label.log" | sed 's/^/    | /'
-  expect "$label: backupctl config restore --yes succeeds (exit $rc)" test "$rc" -eq 0
-  expect "$label: backupctl config restore used no python" test ! -s "$TRIPWIRE/log"
+  expect "$label: backupctl config import --yes succeeds (exit $rc)" test "$rc" -eq 0
+  expect "$label: backupctl config import used no python" test ! -s "$TRIPWIRE/log"
   sed 's/^/      python: /' "$TRIPWIRE/log" | head
   after="$(sha256sum "$CFG" | cut -d' ' -f1)"
   expect "$label: config.yaml is back to the archived content" test "$before" = "$after"
@@ -1727,7 +1727,7 @@ config_ops_restore() {
 }
 
 # config_ops_rotate LABEL ARCHIVE: re-encrypt ARCHIVE for a new key with
-# "backupctl config backup --rotate" through a pty: paste the old private
+# "backupctl config export --rotate" through a pty: paste the old private
 # key, end it with Ctrl-D, then paste the new public key.
 config_ops_rotate() {
   local label=$1 archive=$2 rc before
@@ -1737,11 +1737,11 @@ config_ops_rotate() {
   make_tripwire
   (cd "$(dirname "$archive")" && "${HELPER[@]}" pty-run --timeout 120 --input "$(cat "$E2E/age-key")
 $(printf '\004')
-$(cat "$E2E/age-key2.pub")" -- env PATH="$TRIPWIRE/bin:$PATH" "$GO" config backup --rotate "$archive") \
+$(cat "$E2E/age-key2.pub")" -- env PATH="$TRIPWIRE/bin:$PATH" "$GO" config export --rotate "$archive") \
     >"$LOGS/configops-rotate-$label.log" 2>&1
   rc=$?
   tail -n 6 "$LOGS/configops-rotate-$label.log" | sed 's/^/    | /'
-  expect "$label: backupctl config backup --rotate succeeds (exit $rc)" bash -c \
+  expect "$label: backupctl config export --rotate succeeds (exit $rc)" bash -c \
     "[[ $rc == 0 ]] && grep -q 'Re-encrypted with the new key: $archive' '$LOGS/configops-rotate-$label.log'"
   expect "$label: --rotate used no python" test ! -s "$TRIPWIRE/log"
   expect "$label: the archive was replaced" test "$before" != "$(sha256sum "$archive" | cut -d' ' -f1)"
@@ -1753,7 +1753,7 @@ $(cat "$E2E/age-key2.pub")" -- env PATH="$TRIPWIRE/bin:$PATH" "$GO" config backu
   # A wrong key leaves the archive alone.
   before="$(sha256sum "$archive" | cut -d' ' -f1)"
   (cd "$(dirname "$archive")" && "${HELPER[@]}" pty-run --timeout 120 --input "$(cat "$E2E/age-key")
-$(printf '\004')" -- "$GO" config backup --rotate "$archive") >"$LOGS/configops-rotate-wrong-$label.log" 2>&1
+$(printf '\004')" -- "$GO" config export --rotate "$archive") >"$LOGS/configops-rotate-wrong-$label.log" 2>&1
   rc=$?
   expect "$label: --rotate with the wrong key fails and keeps the archive (exit $rc)" bash -c \
     "[[ $rc != 0 ]] && grep -q 'decryption failed; the old archive was not changed' '$LOGS/configops-rotate-wrong-$label.log' &&
@@ -1761,7 +1761,7 @@ $(printf '\004')" -- "$GO" config backup --rotate "$archive") >"$LOGS/configops-
 }
 
 phase_configops() {
-  section check11 "backupctl config backup / restore with the installed backupctl"
+  section check11 "backupctl config export / restore with the installed backupctl"
   config_ops_backup installed "$SOURCE_TREE" || return
   config_ops_restore installed "$SOURCE_TREE" "$ARCHIVE"
   config_ops_rotate installed "$ARCHIVE"
@@ -1777,9 +1777,9 @@ phase_configops() {
   age --encrypt -R "$E2E/age-key.pub" -o "$work/bad.zip.age" "$work/bad.zip"
   local before
   before="$(sha256sum "$CFG" | cut -d' ' -f1)"
-  (cd "$SOURCE_TREE" && "$GO" config restore --yes "$work/bad.zip.age" <"$E2E/age-key") >"$LOGS/configops-tamper.log" 2>&1
+  (cd "$SOURCE_TREE" && "$GO" config import --yes "$work/bad.zip.age" <"$E2E/age-key") >"$LOGS/configops-tamper.log" 2>&1
   rc=$?
-  expect "backupctl config restore rejects an archive with unexpected members (exit $rc)" bash -c \
+  expect "backupctl config import rejects an archive with unexpected members (exit $rc)" bash -c \
     "[[ $rc != 0 ]] && grep -q 'unexpected or missing files' '$LOGS/configops-tamper.log'"
   expect "the rejected archive left config.yaml unchanged" test "$before" = "$(sha256sum "$CFG" | cut -d' ' -f1)"
   expect "the rejected archive left no plaintext workspace in /run" bash -c \
@@ -1787,7 +1787,7 @@ phase_configops() {
   # A non-tmpfs runtime is never used for plaintext: not testable without
   # remounting /run; covered by internal/configops.
   run go validate-after-configops validate
-  expect_rc 0 "validate after the config restore"
+  expect_rc 0 "validate after the config import"
 }
 
 # ------------------------------------------------------------ launcher
@@ -2155,7 +2155,7 @@ phase_upgradego() {
   old_tag="$(release_tag "$old_release")"
 
   build_fixture
-  run go init-old init
+  run go init-old repo init
   expect_rc 0 "$old_version initialises the repository"
   run go backup-old backup files-svc stopsvc
   expect_rc 0 "$old_version backs up files-svc and stopsvc"

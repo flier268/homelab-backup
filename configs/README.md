@@ -1,6 +1,6 @@
 # Encrypted disaster recovery configuration
 
-在 repository 根目錄執行 `sudo backupctl config backup` 時，Git 模式只會在此建立：
+在 repository 根目錄執行 `sudo backupctl config export` 時，Git 模式只會在此建立：
 
 - `homelab-backup-configs.zip.age`
 

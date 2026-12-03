@@ -34,6 +34,7 @@ type positional struct {
 
 type command struct {
 	name        string
+	hidden      bool
 	help        string
 	description string
 	options     []option
@@ -77,24 +78,25 @@ func (a *args) one(name string) string {
 }
 
 // parserCommands lists the subcommands in the order the help shows them.
+// A two-word name ("repo init") is a command of a group; the group word
+// alone is not a command unless listed itself ("snapshots", "restore").
 var parserCommands = []command{
-	{name: "list"},
-	{name: "status", options: []option{
-		{name: "max-age", value: true, metavar: "DURATION",
-			help: "alert when the last success is older than this (e.g. 36h); default: alert.max_success_age or two schedule periods + 1h"},
-		{name: "notify", help: "ping the healthchecks URL in alert.notify_url_file: success when everything is healthy, otherwise /fail with the problems"},
-	}},
-	{name: "validate"},
-	{name: "init"},
-	{name: "repo-test"},
-	{name: "backup",
+	{name: "status", help: "show each service's last backup, next run and staleness as JSON lines",
+		options: []option{
+			{name: "max-age", value: true, metavar: "DURATION",
+				help: "alert when the last success is older than this (e.g. 36h); default: alert.max_success_age or two schedule periods + 1h"},
+			{name: "notify", help: "ping the healthchecks URL in alert.notify_url_file: success when everything is healthy, otherwise /fail with the problems"},
+		}},
+	{name: "services", help: "list the services found under services_root"},
+	{name: "validate", help: "check config.yaml, every backup.yaml and the host before a backup"},
+	{name: "backup", help: "back up the named services now (all enabled services when none are named)",
 		positionals: []positional{{name: "services", nargs: "*"}},
 		options: []option{
 			{name: "allow-low-space", help: "continue even if staging would leave less than 1 GiB free"},
 		}},
-	{name: "run-due"},
-	{name: "snapshots", positionals: []positional{{name: "service", nargs: "?"}}},
-	{name: "delete-snapshot",
+	{name: "snapshots", help: "list the snapshots in the repository, with retention reasons for one service",
+		positionals: []positional{{name: "service", nargs: "?"}}},
+	{name: "snapshots delete", help: "delete one snapshot of a service",
 		positionals: []positional{
 			{name: "service", nargs: "1"},
 			{name: "snapshot", nargs: "1", help: "8-64 character snapshot ID or prefix"},
@@ -103,7 +105,7 @@ var parserCommands = []command{
 			{name: "prune", help: "immediately reclaim repository space after deleting the snapshot"},
 			{name: "yes", help: "confirm deletion; required whenever stdin is not a TTY"},
 		}},
-	{name: "restore",
+	{name: "restore", help: "download services from a snapshot into restore_root (and apply them with --apply)",
 		positionals: []positional{{name: "services", nargs: "*"}},
 		options: []option{
 			{name: "all", help: "restore all services without the selector"},
@@ -116,30 +118,32 @@ var parserCommands = []command{
 			{name: "keep-manifest", help: "keep an existing local backup.yaml"},
 		},
 		exclusive: [][]string{{"restore-manifest", "keep-manifest"}}},
-	{name: "cleanup-restores",
+	{name: "restore apply", help: "put a downloaded restore in place of the service's data",
+		positionals: []positional{{name: "service", nargs: "1"}, {name: "restore_dir", nargs: "1"}},
+		options:     []option{{name: "start"}, {name: "yes"}}},
+	{name: "restore clean", help: "delete downloaded restores from restore_root",
 		positionals: []positional{{name: "targets", nargs: "*", help: "SERVICE/RESTORE_ID"}},
 		options: []option{
 			{name: "all", help: "remove every downloaded restore"},
 			{name: "yes", help: "confirm deletion"},
 		}},
-	{name: "apply",
-		positionals: []positional{{name: "service", nargs: "1"}, {name: "restore_dir", nargs: "1"}},
-		options:     []option{{name: "start"}, {name: "yes"}}},
-	{name: "maintenance", options: []option{{name: "dry-run"}, {name: "no-wait"}}},
-	{name: "check", options: []option{{name: "no-wait"}}},
-	{name: "unlock"},
-	{name: "notify-failure",
-		help: "report a failed systemd unit (OnFailure=): log an ALERT line and send a healthchecks /fail ping with the last 30 journal lines of the unit",
-		description: "Log an ALERT line for UNIT and send a /fail ping with the unit name and the last 30 journal lines of the unit " +
-			"to the healthchecks URL in alert.notify_url_file. Every call pings; nothing is throttled or remembered, because " +
-			"healthchecks only notifies when the check changes state. Success pings come only from \"status --notify\".",
-		positionals: []positional{{name: "unit", nargs: "1"}}},
-	{name: "docs"},
+	{name: "repo init", help: "create a new restic repository at the configured location"},
+	{name: "repo test", help: "check that the repository is reachable and initialised (exit 10: run repo init)"},
+	{name: "repo check", help: "verify the repository's integrity (restic check)",
+		options: []option{{name: "no-wait"}}},
+	{name: "repo maintain", help: "apply each service's retention, then prune the repository",
+		options: []option{{name: "dry-run"}, {name: "no-wait"}}},
+	{name: "repo unlock", help: "remove stale restic locks"},
 	{name: "inventory",
 		help: "list a directory tree as versioned JSON Lines for the config editor (names and types only; no root needed)",
 		description: "Print the directory tree under PATH (default: the current directory) as versioned JSON Lines for the offline config editor. " +
 			"Only names and types are read, never file contents. Symlinks are listed but not followed; sockets, FIFOs and devices are left out.",
 		positionals: []positional{{name: "path", nargs: "?", help: "directory to list (default: .)"}}},
+	{name: "docs", help: "open the offline guide and config editor in a browser"},
+	// Listed for the help; cli.Main hands "config ..." to configops.Command.
+	{name: "config",
+		help:        "export or import the age-encrypted disaster-recovery configs (config export, config import)",
+		positionals: []positional{{name: "action", nargs: "1", help: "export or import; see backupctl config --help"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
 	{name: "install",
 		help: "install this binary as the active release, with its systemd units and helper image (run as root)",
@@ -157,10 +161,59 @@ var parserCommands = []command{
 		options: []option{
 			{name: "purge", help: "also remove /etc/homelab-backup, /var/lib/homelab-backup and /var/cache/homelab-backup"},
 		}},
-	// Listed for the help; cli.Main hands "config ..." to configops.Command.
-	{name: "config",
-		help:        "back up (config backup) or restore (config restore) the age-encrypted disaster-recovery configs",
-		positionals: []positional{{name: "action", nargs: "1", help: "backup or restore; see backupctl config --help"}}},
+	// Run by the systemd units, not by hand: parsed but left out of the help.
+	{name: "run-due", hidden: true},
+	{name: "notify-failure", hidden: true,
+		help: "report a failed systemd unit (OnFailure=): log an ALERT line and send a healthchecks /fail ping with the last 30 journal lines of the unit",
+		description: "Log an ALERT line for UNIT and send a /fail ping with the unit name and the last 30 journal lines of the unit " +
+			"to the healthchecks URL in alert.notify_url_file. Every call pings; nothing is throttled or remembered, because " +
+			"healthchecks only notifies when the check changes state. Success pings come only from \"status --notify\".",
+		positionals: []positional{{name: "unit", nargs: "1"}}},
+}
+
+// RemovedIn is the release that drops the deprecated command names.
+const RemovedIn = "1.5"
+
+// deprecatedCommands maps a command name of 1.2 and earlier to the words of
+// its replacement. The old name still works until RemovedIn: it prints one
+// WARNING line and runs the new command.
+var deprecatedCommands = map[string][]string{
+	"list":             {"services"},
+	"init":             {"repo", "init"},
+	"repo-test":        {"repo", "test"},
+	"check":            {"repo", "check"},
+	"maintenance":      {"repo", "maintain"},
+	"unlock":           {"repo", "unlock"},
+	"delete-snapshot":  {"snapshots", "delete"},
+	"apply":            {"restore", "apply"},
+	"cleanup-restores": {"restore", "clean"},
+}
+
+// Replacement returns argv with a deprecated command name replaced by its
+// new words, and the deprecation warning to print ("" when argv[0] is not
+// deprecated).
+func Replacement(argv []string) ([]string, string) {
+	if len(argv) == 0 {
+		return argv, ""
+	}
+	words, ok := deprecatedCommands[argv[0]]
+	if !ok {
+		return argv, ""
+	}
+	replaced := append(append([]string{}, words...), argv[1:]...)
+	return replaced, fmt.Sprintf("WARNING: \"backupctl %s\" is deprecated and will be removed in %s; use \"backupctl %s\"",
+		argv[0], RemovedIn, strings.Join(words, " "))
+}
+
+// groupCommands returns the visible commands whose first word is group.
+func groupCommands(group string) []string {
+	var names []string
+	for _, c := range commandNames() {
+		if strings.HasPrefix(c, group+" ") {
+			names = append(names, c)
+		}
+	}
+	return names
 }
 
 func findCommand(name string) *command {
@@ -173,9 +226,26 @@ func findCommand(name string) *command {
 }
 
 func commandNames() []string {
-	names := make([]string, len(parserCommands))
-	for i, c := range parserCommands {
-		names[i] = c.name
+	var names []string
+	for _, c := range parserCommands {
+		if !c.hidden {
+			names = append(names, c.name)
+		}
+	}
+	return names
+}
+
+// groupNames are the first words of the visible commands, for the usage
+// line: {status,services,...,repo,...}.
+func groupNames() []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, c := range commandNames() {
+		first, _, _ := strings.Cut(c, " ")
+		if !seen[first] {
+			seen[first] = true
+			names = append(names, first)
+		}
 	}
 	return names
 }
@@ -191,7 +261,7 @@ func usageError(usage, prog, format string, a ...any) error {
 }
 
 func mainUsage() string {
-	return fmt.Sprintf("usage: backupctl [-h] [--version] {%s} ...\n", strings.Join(commandNames(), ","))
+	return fmt.Sprintf("usage: backupctl [-h] [--version] {%s} ...\n", strings.Join(groupNames(), ","))
 }
 
 func (c *command) usage() string {
@@ -243,10 +313,10 @@ func (o option) metavarName() string {
 
 func printMainHelp(w io.Writer) {
 	fmt.Fprint(w, mainUsage())
-	fmt.Fprintf(w, "\npositional arguments:\n  {%s}\n", strings.Join(commandNames(), ","))
+	fmt.Fprint(w, "\ncommands:\n")
 	for _, c := range parserCommands {
-		if c.help != "" {
-			fmt.Fprintf(w, "    %-18s %s\n", c.name, c.help)
+		if !c.hidden {
+			fmt.Fprintf(w, "  %-18s %s\n", c.name, c.help)
 		}
 	}
 	fmt.Fprint(w, "\noptions:\n  -h, --help            show this help message and exit\n  --version             show program's version number and exit\n")
@@ -306,8 +376,16 @@ func parse(argv []string) (*args, error) {
 	if i >= len(argv) {
 		return nil, usageError(usage, "backupctl", "the following arguments are required: cmd")
 	}
+	if i+1 < len(argv) {
+		if c := findCommand(argv[i] + " " + argv[i+1]); c != nil {
+			return c.parse(argv[i+2:])
+		}
+	}
 	c := findCommand(argv[i])
 	if c == nil {
+		if group := groupCommands(argv[i]); len(group) > 0 {
+			return nil, usageError(usage, "backupctl", "%s needs a command: %s", argv[i], strings.Join(group, ", "))
+		}
 		return nil, usageError(usage, "backupctl", "argument cmd: invalid choice: %s (choose from %s)",
 			errs.Quote(argv[i]), strings.Join(commandNames(), ", "))
 	}

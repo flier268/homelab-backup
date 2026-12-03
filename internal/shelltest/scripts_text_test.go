@@ -98,7 +98,7 @@ func TestRepositoryCheckIsNotMaintenanceCleanup(t *testing.T) {
 	// ExecStopPost of maintenance.
 	unit := readRepo(t, "systemd/homelab-backup-maintenance.service")
 	assertNotContains(t, unit, "ExecStopPost")
-	assertNotContains(t, unit, "backupctl check")
+	assertNotContains(t, unit, "backupctl repo check")
 	if n := strings.Count(unit, "ExecStart="); n != 1 {
 		t.Errorf("ExecStart= appears %d times, want 1", n)
 	}

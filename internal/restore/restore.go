@@ -88,19 +88,19 @@ type RestoreArgs struct {
 	Snapshot                      string
 }
 
-// ApplyArgs are the arguments of "backupctl apply".
+// ApplyArgs are the arguments of "backupctl restore apply".
 type ApplyArgs struct {
 	Service, RestoreDir string
 	Start, Yes          bool
 }
 
-// CleanupRestoresArgs are the arguments of "backupctl cleanup-restores".
+// CleanupRestoresArgs are the arguments of "backupctl restore clean".
 type CleanupRestoresArgs struct {
 	Targets  []string
 	All, Yes bool
 }
 
-// DeleteSnapshotArgs are the arguments of "backupctl delete-snapshot".
+// DeleteSnapshotArgs are the arguments of "backupctl snapshots delete".
 type DeleteSnapshotArgs struct {
 	Service, Snapshot string
 	Prune, Yes        bool
@@ -636,7 +636,7 @@ func acquire(c types.GlobalConfig) (*lock.Lock, error) {
 // CmdCleanupRestores removes the named restore directories, or all of them.
 func CmdCleanupRestores(c types.GlobalConfig, args CleanupRestoresArgs) error {
 	if !args.Yes {
-		return errs.Die("cleanup-restores requires --yes")
+		return errs.Die("restore clean requires --yes")
 	}
 	if args.All == (len(args.Targets) > 0) {
 		return errs.Die("specify restore targets or --all, but not both")
@@ -756,7 +756,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 		if len(missing) > 0 {
 			return errs.Die("restore --apply requires a protected local manifest for: " + strings.Join(missing, ", ") +
 				"; run restore without --apply, review and install _meta/backup.yaml under services_root, " +
-				"run backupctl validate, then run backupctl apply")
+				"run backupctl validate, then run backupctl restore apply")
 		}
 	}
 	fmt.Fprintln(stdio.Out, "Selected services: "+strings.Join(selected, ", "))
@@ -896,7 +896,7 @@ func validatedApplyWorkspace(c types.GlobalConfig, service, value string) (strin
 // CmdApply applies a downloaded restore directory.
 func CmdApply(c types.GlobalConfig, args ApplyArgs) error {
 	if !args.Yes {
-		return errs.Die("apply requires --yes")
+		return errs.Die("restore apply requires --yes")
 	}
 	l, err := acquire(c)
 	if err != nil {

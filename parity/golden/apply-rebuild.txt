@@ -1,6 +1,6 @@
 scenario: apply-rebuild
 description: apply on a host where the data target and its parent are missing recreates ancestors from inventory metadata
-command: backupctl apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001 --yes
+command: backupctl restore apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001 --yes
 exit: 0
 
 == calls ==

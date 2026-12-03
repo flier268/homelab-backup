@@ -315,7 +315,7 @@ var resticNoRepository = []string{"Is there a repository at the following locati
 // CmdRepoTest checks that the configured repository is reachable, opens
 // with the password and is initialised, with "restic cat config". It
 // prints OK or the reason and returns exit status 0, 10 (reachable but not
-// initialised: run "backupctl init") or 1.
+// initialised: run "backupctl repo init") or 1.
 func CmdRepoTest(c types.GlobalConfig) error {
 	env, err := resticEnv(c)
 	if err != nil {
@@ -331,7 +331,7 @@ func CmdRepoTest(c types.GlobalConfig) error {
 		fmt.Fprintf(stdio.Out, "OK: repository %s is reachable and initialised\n", repository)
 		return nil
 	case res.ReturnCode == RepoTestUninitialised || containsAny(res.Stderr, resticNoRepository):
-		fmt.Fprintf(stdio.Err, "ERROR: repository %s is not initialised; run \"backupctl init\"\n", repository)
+		fmt.Fprintf(stdio.Err, "ERROR: repository %s is not initialised; run \"backupctl repo init\"\n", repository)
 		return errs.Exit(RepoTestUninitialised)
 	}
 	if detail := strings.TrimSpace(res.Stderr); detail != "" {

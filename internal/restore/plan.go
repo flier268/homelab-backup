@@ -251,8 +251,8 @@ func deploymentMode(m types.ServiceManifest, inv *Inventory, requireLocalManifes
 		return "", nil, err
 	}
 	if requireLocalManifest && !isRegular(manifestTarget) {
-		return "", nil, errs.Failedf("apply requires a protected local manifest; download the restore, " +
-			"review and install _meta/backup.yaml, run backupctl validate, then run backupctl apply")
+		return "", nil, errs.Failedf("restore apply requires a protected local manifest; download the restore, " +
+			"review and install _meta/backup.yaml, run backupctl validate, then run backupctl restore apply")
 	}
 	if !manifest.RequiresDocker(m) {
 		if !requireLocalManifest && !lexists(manifestTarget) {

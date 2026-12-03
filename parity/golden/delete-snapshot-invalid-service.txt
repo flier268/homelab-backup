@@ -1,6 +1,6 @@
 scenario: delete-snapshot-invalid-service
 description: an invalid service name is refused
-command: backupctl delete-snapshot ../alpha 11111111 --yes
+command: backupctl snapshots delete ../alpha 11111111 --yes
 exit: 1
 
 == calls ==

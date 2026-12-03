@@ -55,6 +55,28 @@ pnpm run check
 sudo backupctl validate
 ```
 
+## 指令名稱
+
+指令依操作對象分組，`backupctl --help` 列出全部。舊名稱在 1.5 前仍可使用：
+會先印一行 `WARNING` 指出新名稱，再執行新指令。
+
+| 舊名稱 | 新名稱 |
+|---|---|
+| `list` | `services` |
+| `init` | `repo init` |
+| `check` | `repo check` |
+| `maintenance` | `repo maintain` |
+| `unlock` | `repo unlock` |
+| `delete-snapshot` | `snapshots delete` |
+| `apply` | `restore apply` |
+| `cleanup-restores` | `restore clean` |
+| `config backup` | `config export` |
+| `config restore` | `config import` |
+
+服務 ID 剛好是 `delete`、`apply` 或 `clean` 時，`snapshots delete`、`restore apply`、
+`restore clean` 會被當成指令；請改用 `backupctl snapshots -- delete` 或
+`backupctl restore -- apply` 指定服務。
+
 ## 全新安裝
 
 `backupctl` 是單一靜態 Go binary（`linux/amd64` 與 `linux/arm64`），主機不需要
@@ -173,10 +195,10 @@ backupctl docs
    其餘路徑都有預設值（見下方「備份目的地」）。
 2. 建立各服務的 `backup.yaml`。
 3. 執行 `sudo backupctl validate`。
-4. 執行 `sudo backupctl repo-test` 確認 repository 可連線；顯示尚未初始化（exit 10）時，
-   執行 `sudo backupctl init` 建立全新 repository。
+4. 執行 `sudo backupctl repo test` 確認 repository 可連線；顯示尚未初始化（exit 10）時，
+   執行 `sudo backupctl repo init` 建立全新 repository。
 6. 手動備份並完成還原測試。
-7. 執行 `sudo backupctl config backup`，貼入 SSH 公鑰並加密災難復原必要設定。
+7. 執行 `sudo backupctl config export`，貼入 SSH 公鑰並加密災難復原必要設定。
 8. 最後才啟用 systemd timers。
 
 服務 ID、顯示名稱與部署目錄彼此獨立。例如：
@@ -235,12 +257,12 @@ release 時，解除安裝會拒絕刪除程式檔。
 - `repository_env_file`（選填）：backend 憑證，例如 `AWS_ACCESS_KEY_ID`、`B2_ACCOUNT_KEY`。
   每行一個 `KEY=VALUE`，不處理引號或變數展開；檔案必須是 root-owned `0600`。
   `RESTIC_*` 密碼與 repository、`RCLONE_CONFIG`、`PATH`、`LD_*` 等不可在此設定。
-  建議放在 `/etc/homelab-backup/repository.env`，`config backup` 才會一併封存。
+  建議放在 `/etc/homelab-backup/repository.env`，`config export` 才會一併封存。
 - `rclone_config`（選填）：只有 `rclone:` repository 需要。以
   `sudo rclone config --config /etc/homelab-backup/rclone/rclone.conf` 建立 remote，
   名稱需與 `repository` 中的 remote 相同；有設定時才需要 `rclone` 指令。
 - 本機 repository 不可與 `staging_root`、`restore_root` 重疊，也不可被 path source 涵蓋。
-- `sudo backupctl repo-test` 以 `restic cat config` 測試連線：exit 0 表示可用，
+- `sudo backupctl repo test` 以 `restic cat config` 測試連線：exit 0 表示可用，
   10 表示位置可連線但尚未 `init`，1 表示無法連線或密碼錯誤。
 
 `services_root`、`password_file`、`staging_root`、`restore_root`、`state_root`、
@@ -257,7 +279,7 @@ release 時，解除安裝會拒絕刪除程式檔。
 本專案的 private fork）：
 
 ```bash
-sudo backupctl config backup
+sudo backupctl config export
 ```
 
 Git 保存模式只在該目錄建立並提交加密 archive：
@@ -273,7 +295,7 @@ configs/homelab-backup-configs.zip.age
 加密，並先確認 `/run` 確實位於 tmpfs。Git 模式只提交密文，另一模式會產生
 timestamped 密文。
 
-`backupctl config backup` 與 `backupctl config restore` 是 binary 內建的子指令（1.1.0
+`backupctl config export` 與 `backupctl config import` 是 binary 內建的子指令（1.1.0
 之前的 release 以 `backup-configs.sh` 與 `restore-configs.sh` 提供，選項、提示與 exit
 code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使用者身分執行的步驟（讀取、
 發布、移除 archive）則以 `runuser` 執行同一個 binary；發布狀態不確定時 exit code 為
@@ -330,20 +352,20 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
 貼入 SSH 私鑰並解密：
 
 ```bash
-sudo backupctl config restore
+sudo backupctl config import
 ```
 
 非互動執行時需明確加上 `--yes`：
 
 ```bash
-sudo backupctl config restore --yes \
+sudo backupctl config import --yes \
   /safe/path/configs.zip.age
 ```
 
 換 KEY 不必重新讀取目前系統設定。輸入舊私鑰解密，接著貼入新公鑰：
 
 ```bash
-sudo backupctl config backup --rotate configs/homelab-backup-configs.zip.age
+sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
 ```
 
 指令會先以舊私鑰解密並驗證 archive 內容，再以新 age KEY 加密並原子替換。
@@ -426,7 +448,7 @@ sudo backupctl restore --all \
 existing/rebuild mode。`--yes` 只確認執行，不授權新路徑，也不會略過空間保護。
 現有部署必須通過本機 manifest 交叉驗證；snapshot manifest 不能改寫目標。
 
-只有實際 `restore --apply` 或 `backupctl apply` 會執行
+只有實際 `restore --apply` 或 `backupctl restore apply` 會執行
 `actions.restore`；只下載 snapshot 不執行。固定順序為
 `before → 還原資料 → after → finally → 恢復服務 → on_success`，失敗則在
 `finally` 後執行 `on_failure`，再停止 action 額外啟動的 containers 並完成
@@ -448,7 +470,7 @@ sudo install -o root -g root -m 0600 \
   /srv/stacks/minecraft/backup.yaml
 
 sudo backupctl validate
-sudo backupctl apply minecraft \
+sudo backupctl restore apply minecraft \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID \
   --start --yes
 ```

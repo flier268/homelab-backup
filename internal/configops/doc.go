@@ -1,5 +1,5 @@
-// Package configops implements "backupctl config backup" and "backupctl
-// config restore": the age-encrypted disaster-recovery archive of
+// Package configops implements "backupctl config export" and "backupctl
+// config import": the age-encrypted disaster-recovery archive of
 // restic-password and config.yaml, plus rclone.conf and repository.env when
 // they exist.
 //

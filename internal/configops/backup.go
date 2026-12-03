@@ -17,7 +17,7 @@ import (
 // user-side directory creation.
 var run runner.Func = runner.Run
 
-// Backup is "backupctl config backup": encrypt restic-password,
+// Backup is "backupctl config export": encrypt restic-password,
 // rclone.conf and config.yaml of the live configuration for a pasted SSH
 // public key, and either commit the archive into the Git checkout in the
 // working directory or write a timestamped archive there; with --rotate,
@@ -29,7 +29,7 @@ func Backup(args []string) error {
 		return nil
 	}
 	if !isRoot() {
-		return errs.ExitMessage("ERROR: backupctl config backup must be run as root; use sudo backupctl config backup.")
+		return errs.ExitMessage("ERROR: backupctl config export must be run as root; use sudo backupctl config export.")
 	}
 	if err := requireAge(); err != nil {
 		return err

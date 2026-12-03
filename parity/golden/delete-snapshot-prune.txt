@@ -1,6 +1,6 @@
 scenario: delete-snapshot-prune
 description: delete-snapshot --prune reclaims space afterwards
-command: backupctl delete-snapshot beta 3333333333333333 --yes --prune
+command: backupctl snapshots delete beta 3333333333333333 --yes --prune
 exit: 0
 
 == calls ==

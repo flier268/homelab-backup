@@ -14,7 +14,7 @@ check:
 rclone_config: /etc/homelab-backup/rclone/rclone.conf
 rclone:
   bwlimit: ""</code></pre>
-    <p>全域設定只接受文件列出的欄位；錯誤型別會在載入時停止，不會延後到正式備份。設定完成後以 <code>sudo backupctl repo-test</code> 測試連線（exit 10 表示尚未 <code>init</code>）。</p>
+    <p>全域設定只接受文件列出的欄位；錯誤型別會在載入時停止，不會延後到正式備份。設定完成後以 <code>sudo backupctl repo test</code> 測試連線（exit 10 表示尚未 <code>repo init</code>）。</p>
     <h3>第二台主機</h3>
     <pre v-pre><code>host_id: server-b
 repository: /mnt/backup/restic/server-b</code></pre>
@@ -25,7 +25,7 @@ repository: /mnt/backup/restic/server-b</code></pre>
     <h2>9. 備份災難復原必要設定</h2>
     <p>在保存 archive 的目錄執行；Git 模式需為 private Git repository 的工作目錄：</p>
     <pre v-pre><code>cd ~/Apps/homelab-backup-private
-sudo backupctl config backup</code></pre>
+sudo backupctl config export</code></pre>
     <p>
       指令只允許 root 執行，並在 <code>/run</code> 的 root 專用 tmpfs 目錄封裝三個必要設定；
       離開暫存目錄前會以貼入的 SSH 公鑰透過 <code>age</code> 加密。
@@ -36,10 +36,10 @@ sudo backupctl config backup</code></pre>
     </ol>
     <div class="box warn">私鑰必須另外保存在 Bitwarden 或離線安全媒體；沒有對應私鑰就無法還原。</div>
     <h3>解密並放回設定</h3>
-    <pre v-pre><code>sudo backupctl config restore</code></pre>
+    <pre v-pre><code>sudo backupctl config import</code></pre>
     <p>預設讀取目前目錄的 <code>configs/homelab-backup-configs.zip.age</code>，也可指定 archive 路徑；非互動執行需加 <code>--yes</code>。還原前會驗證 archive 包含 Restic 密碼與全域設定，以及設定中用到的 rclone 設定或 backend 憑證檔，全部整組安裝或整組回滾。</p>
     <h3>更換 SSH KEY</h3>
-    <pre v-pre><code>sudo backupctl config backup --rotate configs/homelab-backup-configs.zip.age</code></pre>
+    <pre v-pre><code>sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age</code></pre>
     <p>只有完整解密、內容驗證與重新加密成功後才會原子替換舊檔。</p>
   </section>
 

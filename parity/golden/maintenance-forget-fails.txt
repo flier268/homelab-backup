@@ -1,6 +1,6 @@
 scenario: maintenance-forget-fails
 description: a failing forget is summarised; other services and prune still run
-command: backupctl maintenance
+command: backupctl repo maintain
 exit: 1
 
 == calls ==

@@ -1,7 +1,7 @@
 <template>
   <section id="validate">
     <h2>16. 驗證並初始化 repository</h2>
-    <pre v-pre><code>sudo backupctl list
+    <pre v-pre><code>sudo backupctl services
 sudo backupctl validate</code></pre>
     <p>驗證內容包括：</p>
     <ul>
@@ -11,7 +11,7 @@ sudo backupctl validate</code></pre>
       <li>Cron、retention、consistency、helper image、Restic、rsync，以及 rclone repository 需要的 rclone。</li>
     </ul>
     <h3>第一次建立 repository</h3>
-    <pre v-pre><code>sudo backupctl init</code></pre>
+    <pre v-pre><code>sudo backupctl repo init</code></pre>
     <div class="box warn"><code>init</code> 只在 repository 尚不存在時執行；重建主機並連回既有 repository 時不要執行。</div>
   </section>
 
@@ -24,8 +24,8 @@ sudo backupctl snapshots advent-of-ascension-plus-2026</code></pre>
       不會執行 forget 或 prune。
     </p>
     <h3>刪除指定 snapshot</h3>
-    <pre v-pre><code>sudo backupctl delete-snapshot advent-of-ascension-plus-2026 01234567
-sudo backupctl delete-snapshot advent-of-ascension-plus-2026 01234567 --prune --yes</code></pre>
+    <pre v-pre><code>sudo backupctl snapshots delete advent-of-ascension-plus-2026 01234567
+sudo backupctl snapshots delete advent-of-ascension-plus-2026 01234567 --prune --yes</code></pre>
     <h3>備份全部啟用服務</h3>
     <pre v-pre><code>sudo backupctl backup</code></pre>
     <p>批次工作會隔離單一服務錯誤；只有所有來源 staging 完成後才提交 snapshot，最後統一回報失敗摘要。</p>
@@ -58,7 +58,7 @@ sudo backupctl restore minecraft --snapshot 01234567 --apply</code></pre>
     <h3><code>backup.yaml</code> 還原規則</h3>
     <ul>
       <li><strong>現有部署：</strong>受保護的本機 manifest 決定所有 path 與 volume target，並須與 snapshot inventory 相符。</li>
-      <li><strong>全新重建：</strong>先只下載並審核 snapshot manifest，再安裝為受保護的本機 manifest，完成 validate 後使用 <code>backupctl apply</code>。</li>
+      <li><strong>全新重建：</strong>先只下載並審核 snapshot manifest，再安裝為受保護的本機 manifest，完成 validate 後使用 <code>backupctl restore apply</code>。</li>
       <li><strong>混合狀態：</strong>只有部分 target 存在時一律拒絕，不猜測身分或覆寫。</li>
       <li>snapshot manifest 只描述備份內容，不能單獨授權 root 寫入；<code>--yes</code> 也只確認執行。</li>
       <li><code>--restore-manifest</code> 只允許安全投影一致的 manifest；<code>--keep-manifest</code> 保留本機版本。</li>
@@ -80,7 +80,7 @@ sudo install -o root -g root -m 0600 \
   /srv/stacks/minecraft/backup.yaml
 
 sudo backupctl validate
-sudo backupctl apply minecraft \
+sudo backupctl restore apply minecraft \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID \
   --start --yes</code></pre>
     <p>請以實際 restore ID 與審核後選定的 <code>services_root</code> 子目錄取代範例值。</p>
@@ -94,8 +94,8 @@ sudo backupctl apply minecraft \
       自動建立與安全 rollback 的範圍，必須另行管理與還原。
     </div>
     <p>只下載時資料保留在 <code>/var/lib/homelab-backup/restores/&lt;service&gt;/&lt;timestamp&gt;</code>；可清理：</p>
-    <pre v-pre><code>sudo backupctl cleanup-restores minecraft/20260717-120000-000000001 --yes
-sudo backupctl cleanup-restores --all --yes</code></pre>
+    <pre v-pre><code>sudo backupctl restore clean minecraft/20260717-120000-000000001 --yes
+sudo backupctl restore clean --all --yes</code></pre>
     <div class="box warn">上線前至少實際執行一次 <code>restore --apply</code>；成功上傳不等於能成功還原。</div>
   </section>
 
@@ -133,11 +133,11 @@ sudo backupctl status
 sudo backupctl snapshots
 
 # 預覽與正式維護
-sudo backupctl maintenance --dry-run
-sudo backupctl maintenance
-sudo backupctl check</code></pre>
+sudo backupctl repo maintain --dry-run
+sudo backupctl repo maintain
+sudo backupctl repo check</code></pre>
     <h3>非正常中斷後移除 stale lock</h3>
-    <pre v-pre><code>sudo backupctl unlock</code></pre>
+    <pre v-pre><code>sudo backupctl repo unlock</code></pre>
     <p>只有確認沒有其他 Restic process 執行時才能使用；本機 <code>flock</code> 會隨 process 自動釋放。</p>
   </section>
 
@@ -164,11 +164,11 @@ sudo backupctl check</code></pre>
     <h3>2. 放回必要設定</h3>
     <p>準備加密設定 archive（例如 clone 保存它的 private repository）與 Bitwarden 中的 SSH 私鑰，在該目錄執行：</p>
     <pre v-pre><code>cd ~/Apps/homelab-backup-private
-sudo backupctl config restore</code></pre>
+sudo backupctl config import</code></pre>
     <h3>3. 測試 repository</h3>
-    <pre v-pre><code>sudo backupctl repo-test
+    <pre v-pre><code>sudo backupctl repo test
 sudo backupctl snapshots</code></pre>
-    <div class="box warn">這是連回既有 repository，<strong>不要執行 <code>backupctl init</code></strong>。</div>
+    <div class="box warn">這是連回既有 repository，<strong>不要執行 <code>backupctl repo init</code></strong>。</div>
     <h3>4. 下載、審核並安裝各服務 manifest</h3>
     <pre v-pre><code>sudo backupctl restore --all
 
@@ -179,7 +179,7 @@ sudo install -o root -g root -m 0600 \
   /srv/stacks/minecraft/backup.yaml
 sudo backupctl validate</code></pre>
     <h3>5. 使用已安裝的本機 manifest 套用資料</h3>
-    <pre v-pre><code>sudo backupctl apply minecraft \
+    <pre v-pre><code>sudo backupctl restore apply minecraft \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID \
   --start --yes</code></pre>
     <h3>6. 檢查服務，最後才開排程</h3>

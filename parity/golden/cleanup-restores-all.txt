@@ -1,6 +1,6 @@
 scenario: cleanup-restores-all
 description: cleanup-restores --all --yes removes every downloaded restore
-command: backupctl cleanup-restores --all --yes
+command: backupctl restore clean --all --yes
 exit: 0
 
 == calls ==

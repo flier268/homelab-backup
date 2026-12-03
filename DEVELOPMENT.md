@@ -130,8 +130,8 @@ identifiers freely, never those strings; `TestExternalNames` in
 - Any other error prints `ERROR: <message>` (with a suggested fix when it
   carries one) and a hint about `BACKUPCTL_DEBUG=1`, then exits 1. With
   `BACKUPCTL_DEBUG=1` it also prints the kind, the cause chain and notes.
-- Other exit codes: 2 for a stale `status`, 75 when `config backup` or
-  `config restore` cannot tell whether it published.
+- Other exit codes: 2 for a stale `status`, 75 when `config export` or
+  `config import` cannot tell whether it published.
 
 ## Root and non-root
 

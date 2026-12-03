@@ -1,6 +1,6 @@
 scenario: maintenance-full
 description: maintenance runs forget per enabled service, clears last_retention_error, then prunes
-command: backupctl maintenance
+command: backupctl repo maintain
 exit: 0
 
 == calls ==

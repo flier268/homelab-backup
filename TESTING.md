@@ -23,7 +23,7 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 repository 合約；shim 的案例以假的 binary 在 bash 中執行 `install.sh`。
 `backupctl install`／`uninstall` 的測試在 `internal/install`（以 fake runner 取代
 apt-get、docker、systemctl，於暫存 root 下執行完整安裝、rollback、pruning 與 lease
-檢查），`backupctl config backup`／`restore` 的測試在 `internal/configops`（真實的
+檢查），`backupctl config export`／`import` 的測試在 `internal/configops`（真實的
 `age`、`ssh-keygen` 與 `git`，或注入失敗的假 `age`）。需要 root 或 `runuser` 的案例
 在非 root 時明確 skip，於 VM 內以 root 執行。
 
@@ -77,8 +77,8 @@ maintenance、finally 清理與 capture inventory 驗證。
    完成後才發布 Compose files 與 manifest
 5. 執行互動式 `sudo backupctl restore`，確認預設全選與鍵盤操作
 6. 在隔離環境測試 `--apply --start`
-7. 以測試 SSH key 執行 `backupctl config backup`、`backupctl config restore` 與
-   `config backup --rotate`
+7. 以測試 SSH key 執行 `backupctl config export`、`backupctl config import` 與
+   `config export --rotate`
 
 ## 一次性 QEMU VM
 
@@ -159,7 +159,7 @@ mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再�
 接著建立 files、stop、hooks、live、Btrfs snapshot 等真實 Docker Compose 服務與
 本機 restic repository，逐項驗證：唯讀指令、備份內容與 inventory、服務狀態、
 交叉還原與重建、鎖、排程、maintenance、`run_as` 身分、SIGINT、每個 systemd unit
-的 `systemctl start`、`backupctl config backup`／`restore`（timestamped archive、
+的 `systemctl start`、`backupctl config export`／`import`（timestamped archive、
 還原、`--rotate` 換 KEY 與錯誤 KEY、被竄改的 archive 被拒）、launcher（重新安裝時
 執行中的 `backupctl` 持有 lease，其 release 保留、helper image 被刪後自動重建），
 以及 `backupctl uninstall`（有 lease holder 時拒絕、沒有時完整移除並保留設定與
@@ -178,7 +178,7 @@ repository）。
 `HOMELAB_VM_RELEASE_ARCHIVE` 與單筆 `SHA256SUMS`，在舊版 `backupctl` 執行中執行
 1.1.0 的 `backupctl upgrade`。接著確認舊程序正常結束、舊 release 保留為
 `previous`、timers 與 state 沿用、新版能讀取並還原舊 snapshot、舊 archive 能以
-`backupctl config restore` 還原、新版 `upgrade` 回報已是最新，最後再以 archive 的
+`backupctl config import` 還原、新版 `upgrade` 回報已是最新，最後再以 archive 的
 `install.sh` 安裝一次並清除舊 release 與其 helper image。
 
 每項斷言印出 `PASS`／`FAIL`（另有不影響結果的 `NOTE`）。

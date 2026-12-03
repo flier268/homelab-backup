@@ -48,17 +48,17 @@ defaults:
 scenarios:
 - name: maintenance-full
   description: maintenance runs forget per enabled service, clears last_retention_error, then prunes
-  command: [maintenance]
+  command: [repo, maintain]
   expect_exit: 0
 
 - name: maintenance-dry-run
   description: maintenance --dry-run runs forget --dry-run only and leaves state alone
-  command: [maintenance, --dry-run]
+  command: [repo, maintain, --dry-run]
   expect_exit: 0
 
 - name: maintenance-forget-fails
   description: a failing forget is summarised; other services and prune still run
-  command: [maintenance]
+  command: [repo, maintain]
   expect_exit: 1
   fakes:
     - {tool: restic, prefix: [forget], contains: ["service:alpha"], exit: 1, stderr: "Fatal: unable to create lock\n"}
@@ -66,27 +66,27 @@ scenarios:
 
 - name: maintenance-prune-fails
   description: a failing prune is a maintenance failure
-  command: [maintenance]
+  command: [repo, maintain]
   expect_exit: 1
   fakes:
     - {tool: restic, prefix: [prune], exit: 1, stderr: "Fatal: prune failed\n"}
 
 - name: maintenance-unlock-fails
   description: a failing stale-lock cleanup only warns
-  command: [maintenance, --dry-run]
+  command: [repo, maintain, --dry-run]
   expect_exit: 0
   fakes:
     - {tool: restic, prefix: [unlock], exit: 1, stderr: "Fatal: repository unreachable\n"}
 
 - name: maintenance-no-wait-busy
   description: maintenance --no-wait skips while the global lock is held
-  command: [maintenance, --no-wait]
+  command: [repo, maintain, --no-wait]
   expect_exit: 0
   lock: {content: "pid=4242 started={{now-1m}}\n"}
 
 - name: maintenance-btrfs-journal
   description: maintenance recovers a leftover 'creating' Btrfs journal entry and reports an invalid one
-  command: [maintenance]
+  command: [repo, maintain]
   expect_exit: 1
   files:
     /var/lib/homelab-backup/state/.alpha.btrfs-snapshots.json:
@@ -105,13 +105,13 @@ scenarios:
 
 - name: check-default
   description: check runs restic check with the configured read-data subset
-  command: [check]
+  command: [repo, check]
   config: {check: {read_data_subset: 5%}}
   expect_exit: 0
 
 - name: check-fails
   description: a failing restic check exits with its status and prints the command failure
-  command: [check]
+  command: [repo, check]
   expect_exit: 3
   fakes:
     - {tool: restic, prefix: [check], exit: 3, stderr: "Fatal: repository contains errors\n", stdout: "check snapshots\n"}
@@ -119,25 +119,25 @@ scenarios:
 
 - name: check-no-wait-busy
   description: check --no-wait skips while the global lock is held
-  command: [check, --no-wait]
+  command: [repo, check, --no-wait]
   expect_exit: 0
   lock: {content: "pid=4242 started={{now-1m}}\n"}
 
 - name: unlock-ok
   description: unlock runs plain restic unlock with the repository environment
-  command: [unlock]
+  command: [repo, unlock]
   config: {rclone: {bwlimit: 5M}}
   expect_exit: 0
 
 - name: unlock-busy
   description: unlock refuses while another backupctl holds the lock
-  command: [unlock]
+  command: [repo, unlock]
   expect_exit: 1
   lock: {content: "pid=4242 started={{now-1m}}\n"}
 
 - name: init-repository
   description: init runs restic init
-  command: [init]
+  command: [repo, init]
   expect_exit: 0
 
 - name: snapshots-all
@@ -157,44 +157,44 @@ scenarios:
 
 - name: delete-snapshot-needs-yes
   description: delete-snapshot without --yes on a non-TTY stdin is refused
-  command: [delete-snapshot, beta, "33333333"]
+  command: [snapshots, delete, beta, "33333333"]
   expect_exit: 1
 
 - name: delete-snapshot-yes
   description: delete-snapshot --yes resolves the prefix and forgets the full ID
-  command: [delete-snapshot, beta, "33333333", --yes]
+  command: [snapshots, delete, beta, "33333333", --yes]
   expect_exit: 0
 
 - name: delete-snapshot-prune
   description: delete-snapshot --prune reclaims space afterwards
-  command: [delete-snapshot, beta, "3333333333333333", --yes, --prune]
+  command: [snapshots, delete, beta, "3333333333333333", --yes, --prune]
   expect_exit: 0
 
 - name: delete-snapshot-prune-fails
   description: a failing prune after a deletion is reported with context
-  command: [delete-snapshot, beta, "33333333", --yes, --prune]
+  command: [snapshots, delete, beta, "33333333", --yes, --prune]
   expect_exit: 1
   fakes:
     - {tool: restic, prefix: [prune], exit: 1, stderr: "Fatal: lock held\n"}
 
 - name: delete-snapshot-ambiguous
   description: an ambiguous prefix is refused
-  command: [delete-snapshot, alpha, "11111111", --yes]
+  command: [snapshots, delete, alpha, "11111111", --yes]
   expect_exit: 1
 
 - name: delete-snapshot-other-service
   description: a snapshot of another service or host is refused
-  command: [delete-snapshot, alpha, "44444444", --yes]
+  command: [snapshots, delete, alpha, "44444444", --yes]
   expect_exit: 1
 
 - name: delete-snapshot-invalid-id
   description: a non-hex or short snapshot ID is refused before calling restic
-  command: [delete-snapshot, alpha, "XYZ", --yes]
+  command: [snapshots, delete, alpha, "XYZ", --yes]
   expect_exit: 1
 
 - name: delete-snapshot-invalid-service
   description: an invalid service name is refused
-  command: [delete-snapshot, "../alpha", "11111111", --yes]
+  command: [snapshots, delete, "../alpha", "11111111", --yes]
   expect_exit: 1
 
 - name: cli-usage-error

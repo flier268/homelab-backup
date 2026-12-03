@@ -50,12 +50,12 @@ type commandFunc func(types.GlobalConfig, *args) error
 
 // commands maps the subcommands that run inside the lock loop.
 var commands = map[string]commandFunc{
-	"list": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdList(c) },
+	"services": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdList(c) },
 	"validate": func(c types.GlobalConfig, _ *args) error {
 		return backup.CmdValidate(c)
 	},
-	"init":      func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
-	"repo-test": func(c types.GlobalConfig, _ *args) error { return backup.CmdRepoTest(c) },
+	"repo init": func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
+	"repo test": func(c types.GlobalConfig, _ *args) error { return backup.CmdRepoTest(c) },
 	"backup": func(c types.GlobalConfig, a *args) error {
 		return backup.CmdBackup(c, backup.BackupArgs{Services: a.list("services"), AllowLowSpace: a.flag("allow-low-space")})
 	},
@@ -63,7 +63,7 @@ var commands = map[string]commandFunc{
 	"snapshots": func(c types.GlobalConfig, a *args) error {
 		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service")})
 	},
-	"delete-snapshot": func(c types.GlobalConfig, a *args) error {
+	"snapshots delete": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
 			Service: a.one("service"), Snapshot: a.one("snapshot"), Prune: a.flag("prune"), Yes: a.flag("yes"),
 		})
@@ -76,23 +76,23 @@ var commands = map[string]commandFunc{
 			AllowLowSpace: a.flag("allow-low-space"), Snapshot: a.value("snapshot", "latest"),
 		})
 	},
-	"cleanup-restores": func(c types.GlobalConfig, a *args) error {
+	"restore clean": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdCleanupRestores(c, restore.CleanupRestoresArgs{
 			Targets: a.list("targets"), All: a.flag("all"), Yes: a.flag("yes"),
 		})
 	},
-	"apply": func(c types.GlobalConfig, a *args) error {
+	"restore apply": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdApply(c, restore.ApplyArgs{
 			Service: a.one("service"), RestoreDir: a.one("restore_dir"), Start: a.flag("start"), Yes: a.flag("yes"),
 		})
 	},
-	"maintenance": func(c types.GlobalConfig, a *args) error {
+	"repo maintain": func(c types.GlobalConfig, a *args) error {
 		return maintenance.CmdMaintenance(c, maintenance.MaintenanceArgs{NoWait: a.flag("no-wait"), DryRun: a.flag("dry-run")})
 	},
-	"check": func(c types.GlobalConfig, a *args) error {
+	"repo check": func(c types.GlobalConfig, a *args) error {
 		return maintenance.CmdCheck(c, maintenance.CheckArgs{NoWait: a.flag("no-wait")})
 	},
-	"unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
+	"repo unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
 }
 
 // HandleInterrupt turns SIGINT into a UserInterrupt error: each signal
@@ -145,14 +145,18 @@ func ManagesReleases(argv []string) bool {
 // Main runs backupctl with argv (without the program name) and returns the
 // process exit status.
 func Main(argv []string) int {
+	argv, warning := Replacement(argv)
+	if warning != "" {
+		fmt.Fprintln(stdio.Err, warning)
+	}
 	if len(argv) > 0 && argv[0] == "config-ops" {
-		// Hidden: the steps of "config backup" that run as the output
+		// Hidden: the steps of "config export" that run as the output
 		// user (runuser ... backupctl config-ops ...). No root check, no
 		// global lock.
 		return exitStatus(undelivered(configOpsMain(argv[1:])), false)
 	}
 	if len(argv) > 0 && argv[0] == "config" {
-		// "config backup|restore" parse their own options, check root themselves and take the global
+		// "config export|import" parse their own options, check root themselves and take the global
 		// operation locks named by the configs they read and write.
 		interruptOnTermination()
 		return exitStatus(undelivered(configCommand(argv[1:])), true)
@@ -270,9 +274,9 @@ func absPath(p string) string {
 // global lock.
 func nonblockingRequested(a *args) bool {
 	switch a.cmd {
-	case "run-due", "unlock":
+	case "run-due", "repo unlock":
 		return true
-	case "maintenance", "check":
+	case "repo maintain", "repo check":
 		return a.flag("no-wait")
 	}
 	return false
@@ -293,7 +297,7 @@ func reportUnavailableLock(cmd string) error {
 	switch cmd {
 	case "run-due":
 		fmt.Fprintln(stdio.Out, "SKIP: another backup or maintenance process is still running")
-	case "maintenance", "check":
+	case "repo maintain", "repo check":
 		fmt.Fprintln(stdio.Out, "SKIP: backup or maintenance is still running")
 	default:
 		fmt.Fprintln(stdio.Err, "ERROR: another backupctl process is running")
