@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/version"
 	"github.com/flier268/homelab-backup/internal/web/auth"
 )
@@ -35,6 +36,28 @@ type loginRequest struct {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	identity, ok := s.checkPassword(w, r, func() (string, error) {
+		err := decodeJSON(r, &req)
+		return req.Password, err
+	}, "login")
+	if !ok {
+		return
+	}
+	id, session := s.sessions.Create(identity)
+	s.setCookie(w, id)
+	s.audit.Record(clientAddress(r), "login", "")
+	writeJSON(w, http.StatusOK, s.info(session))
+}
+
+// checkPassword verifies the administrator password that password()
+// decodes from the request (a wrong one is 401 for the sign-in and 403
+// when a signed-in user confirms an action: the browser treats a 401 as
+// an ended session), with the throttle checked before the request
+// is read and the PBKDF2 work done one request at a time. On failure it
+// has written the response (and recorded "ACTION.failed" for a wrong
+// password).
+func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, password func() (string, error), action string) (auth.Identity, bool) {
 	client := clientAddress(r)
 	s.verify.Lock()
 	defer s.verify.Unlock()
@@ -42,39 +65,79 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		seconds := int(math.Ceil(wait.Seconds()))
 		w.Header().Set("Retry-After", fmt.Sprint(seconds))
 		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many wrong passwords; try again in %d seconds", seconds))
-		return
+		return auth.Identity{}, false
 	}
-	var req loginRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "expected {\"password\": \"...\"}")
-		return
+	given, err := password()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request body")
+		return auth.Identity{}, false
 	}
 	if !s.password.Exists() {
 		writeError(w, http.StatusServiceUnavailable, "no administrator password is set; run: sudo backupctl web passwd")
-		return
+		return auth.Identity{}, false
 	}
 	hash, identity, err := s.password.Read()
 	if err != nil {
 		s.log.Printf("cannot read the password file: %v", err)
 		writeError(w, http.StatusInternalServerError, "the password file is unreadable or unsafe; see the server log")
-		return
+		return auth.Identity{}, false
 	}
-	ok, err := auth.VerifyPassword(hash, req.Password)
+	ok, err := auth.VerifyPassword(hash, given)
 	if err != nil {
 		s.log.Printf("invalid password file: %v", err)
 		writeError(w, http.StatusInternalServerError, "the password file is invalid; run: sudo backupctl web passwd")
-		return
+		return auth.Identity{}, false
 	}
 	if !ok {
 		s.throttle.Failure(client)
-		s.audit.Record(client, "login.failed", "")
-		writeError(w, http.StatusUnauthorized, "wrong password")
-		return
+		s.audit.Record(client, action+".failed", "")
+		status := http.StatusForbidden
+		if action == "login" {
+			status = http.StatusUnauthorized
+		}
+		writeError(w, status, "wrong password")
+		return auth.Identity{}, false
 	}
 	s.throttle.Success(client)
+	return identity, true
+}
+
+type passwordChange struct {
+	Current string `json:"current"`
+	New     string `json:"new"`
+}
+
+// handlePasswordChange is POST /api/password. Every session ends (the
+// password file's identity changes); this browser gets a new one.
+func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
+	var req passwordChange
+	if _, ok := s.checkPassword(w, r, func() (string, error) {
+		err := decodeJSON(r, &req)
+		return req.Current, err
+	}, "password.change"); !ok {
+		return
+	}
+	if req.New == req.Current {
+		writeError(w, http.StatusUnprocessableEntity, "the new password is the current one")
+		return
+	}
+	if err := s.password.Write(req.New); err != nil {
+		if errs.Is(err, errs.Invalid) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		s.log.Printf("cannot write the password file: %v", err)
+		writeError(w, http.StatusInternalServerError, "cannot write the password file; see the server log")
+		return
+	}
+	identity, err := s.password.Identity()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	id, session := s.sessions.Create(identity)
 	s.setCookie(w, id)
-	s.audit.Record(client, "login", "")
+	s.audit.Record(clientAddress(r), "password.change", "")
 	writeJSON(w, http.StatusOK, s.info(session))
 }
 

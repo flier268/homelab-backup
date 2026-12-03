@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/backupstate"
+	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/manifest"
 	"github.com/flier268/homelab-backup/internal/restic"
@@ -53,6 +54,15 @@ type Server struct {
 	// taskMu serialises task creation (the one-writer-task rule).
 	taskMu sync.Mutex
 	audit  *Audit
+
+	// configPath is config.yaml (config.CFG; tests use a temporary file).
+	configPath string
+	// writeMu serialises config file writes (read, compare, write).
+	writeMu sync.Mutex
+	// inventoryBusy allows one directory listing at a time.
+	inventoryBusy sync.Mutex
+	// defaultLock is the global lock when config.yaml cannot be read.
+	defaultLock string
 }
 
 // NewServer returns a server for settings, the password file at
@@ -76,6 +86,8 @@ func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.W
 		tasks:      tasks.NewStore(filepath.Join(StateDir, "tasks")),
 
 		executorProblem: "this server was started without a task executor",
+		configPath:      config.CFG,
+		defaultLock:     defaultLockFile(),
 	}
 	s.audit = &Audit{Path: filepath.Join(StateDir, "audit.log"), Log: s.log, Now: func() time.Time { return s.now() }}
 	return s
@@ -114,6 +126,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/tasks/{id}/cancel", s.authed(s.handleTaskCancel))
 	mux.Handle("POST /api/timers/{unit}", s.authed(s.handleTimer))
 	mux.Handle("GET /api/audit", s.authed(s.handleAudit))
+	mux.Handle("GET /api/config", s.authed(s.handleConfigGet))
+	mux.Handle("PUT /api/config", s.authed(s.handleConfigPut))
+	mux.Handle("GET /api/manifests", s.authed(s.handleManifestList))
+	mux.Handle("GET /api/manifest", s.authed(s.handleManifestGet))
+	mux.Handle("PUT /api/manifest", s.authed(s.handleManifestPut))
+	mux.Handle("PUT /api/manifest/schedule", s.authed(s.handleScheduleEdit))
+	mux.Handle("POST /api/schedule/preview", s.authed(s.handleCronPreview))
+	mux.Handle("POST /api/password", s.authed(s.handlePasswordChange))
+	mux.Handle("GET /api/storage", s.authed(s.handleStorage))
+	mux.Handle("GET /api/inventory", s.authed(s.handleInventory))
+	mux.Handle("PUT /api/storage/restic-password", s.authed(s.handleResticPassword))
+	mux.Handle("PUT /api/storage/env", s.authed(s.handleEnvFile))
+	mux.Handle("PUT /api/storage/rclone", s.authed(s.handleRcloneConfig))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})
@@ -150,4 +175,13 @@ func clientAddress(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return strings.ToLower(host)
+}
+
+func defaultLockFile() string {
+	for _, d := range config.Defaults {
+		if d.Key == "lock_file" {
+			return d.Value
+		}
+	}
+	panic("config.Defaults has no lock_file")
 }
