@@ -199,14 +199,20 @@ web_smoke() {
     curl -sS -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$2" \
       -o "$base.post" -w '%{http_code}' "http://127.0.0.1:8765$1"
   }
+  # wait_task: waits for the task created by the last web_post; sets
+  # task and status.
+  wait_task() {
+    task="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$base.post")"
+    status=""
+    for _ in $(seq 1 600); do
+      status="$(curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task" | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')"
+      [[ "$status" == starting || "$status" == running ]] || break
+      sleep 1
+    done
+    curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task/log?offset=0" >>"$base.task-log" || true
+  }
   expect "a web backup task starts" test "$(web_post /api/tasks '{"kind":"backup"}')" = 201
-  task="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$base.post")"
-  for _ in $(seq 1 600); do
-    status="$(curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task" | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')"
-    [[ "$status" == starting || "$status" == running ]] || break
-    sleep 1
-  done
-  curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task/log?offset=0" >"$base.task-log" || true
+  wait_task
   expect "the web backup task $task succeeded (status $status)" test "$status" = succeeded
   expect "the task's transient unit was collected" bash -c \
     "! systemctl list-units --all --no-legend 'homelab-backup-task-$task.service' | grep -q ."
@@ -217,6 +223,71 @@ web_smoke() {
   expect "the web UI disables the check timer" test "$(web_post /api/timers/homelab-backup-check.timer '{"enabled":false}')" = 204
   expect "the check timer is disabled again" bash -c "! systemctl is-enabled --quiet homelab-backup-check.timer"
   ((check_was_enabled)) && systemctl enable --now homelab-backup-check.timer >/dev/null 2>&1
+
+  # Writes from inside the hardened web unit: config.yaml in /etc, a
+  # backup.yaml below services_root, the global lock in /run.
+  web_put() {
+    curl -sS -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -H "If-Match: \"$2\"" \
+      -X PUT --data-binary "@$3" -o "$base.put" -w '%{http_code}' "http://127.0.0.1:8765$1"
+  }
+  # doc_body FILE [EXTRA]: {"content": FILE's content + EXTRA} for a PUT.
+  doc_body() {
+    python3 -c 'import json, sys; print(json.dumps({"content": open(sys.argv[1]).read() + (sys.argv[2] if len(sys.argv) > 2 else "")}))' "$@"
+  }
+  json_field() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$@"; }
+  local etag original="$base.config-original"
+  cp -- "$CFG" "$original"
+  curl -fsS -b "$jar" http://127.0.0.1:8765/api/config >"$base.config"
+  etag="$(json_field "$base.config" etag)"
+  doc_body "$original" $'# written by the web UI e2e\n' >"$base.config-body"
+  expect "the web UI saves config.yaml" test "$(web_put /api/config "$etag" "$base.config-body")" = 200
+  expect "config.yaml has the web UI's change" grep -qx '# written by the web UI e2e' "$CFG"
+  expect "config.yaml stays root:root 0600" test "$(stat -c '%U:%G %a' "$CFG")" = "root:root 600"
+  expect "the previous config.yaml was kept as a .bak" bash -c "compgen -G '$CFG.bak.*' >/dev/null"
+  expect "a save with a stale If-Match is refused (412)" test "$(web_put /api/config "$etag" "$base.config-body")" = 412
+  doc_body "$original" >"$base.config-body"
+  expect "the web UI restores the original config.yaml" test "$(web_put /api/config "$(json_field "$base.put" etag)" "$base.config-body")" = 200
+  expect "config.yaml is the original again" cmp -s "$original" "$CFG"
+
+  local manifest="$STACKS/stopsvc/backup.yaml" manifest_original="$base.manifest-original"
+  cp -- "$manifest" "$manifest_original"
+  curl -fsS -b "$jar" 'http://127.0.0.1:8765/api/manifest?dir=stopsvc' >"$base.manifest"
+  printf '%s' '{"cron":"0 5 1 1 *","enabled":true,"retry_after":"","max_lateness":""}' >"$base.schedule-body"
+  expect "the web UI edits the stopsvc schedule" \
+    test "$(web_put '/api/manifest/schedule?dir=stopsvc' "$(json_field "$base.manifest" etag)" "$base.schedule-body")" = 200
+  expect "the stopsvc schedule changed in place" grep -qx '  cron: "0 5 1 1 \*"' "$manifest"
+  expect "the rest of stopsvc's backup.yaml is unchanged" bash -c \
+    "diff <(sed '/^schedule:/,/^[a-z]/d' '$manifest_original') <(sed '/^schedule:/,/^[a-z]/d' '$manifest')"
+  doc_body "$manifest_original" >"$base.manifest-body"
+  expect "the web UI restores stopsvc's backup.yaml" \
+    test "$(web_put '/api/manifest?dir=stopsvc' "$(json_field "$base.put" etag)" "$base.manifest-body")" = 200
+  expect "stopsvc's backup.yaml is the original again" cmp -s "$manifest_original" "$manifest"
+  rm -f -- "$CFG".bak.* "$manifest".bak.*
+
+  expect "the web UI reads the backup service's journal" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/units/homelab-backup.service/log | grep -q '\"log\":'"
+  expect "the storage page sees the restic password file" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/storage | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)[\"password_file\"][\"exists\"] else 1)'"
+
+  # A downloaded restore, then the destructive path: wrong password,
+  # then a confirmed clean.
+  expect "a web restore (download) task starts" test "$(web_post /api/tasks '{"kind":"restore","services":["stopsvc"]}')" = 201
+  wait_task
+  expect "the web restore task $task succeeded (status $status)" test "$status" = succeeded
+  local restore_id
+  restore_id="$(curl -fsS -b "$jar" http://127.0.0.1:8765/api/restores |
+    python3 -c 'import json,sys; r=[x["id"] for x in json.load(sys.stdin)["restores"] if x["service"]=="stopsvc"]; print(r[0] if r else "")')"
+  expect "the restores page lists the download ($restore_id)" test -n "$restore_id"
+  expect "restore apply with a wrong password is refused (403) and nothing starts" test \
+    "$(web_post /api/tasks "{\"kind\":\"restore-apply\",\"services\":[\"stopsvc\"],\"restore_id\":\"$restore_id\",\"confirm\":\"stopsvc\",\"admin_password\":\"not the password\"}")" = 403
+  expect "restore clean without the confirmation word is refused (422)" test \
+    "$(web_post /api/tasks "{\"kind\":\"restore-clean\",\"targets\":[\"stopsvc/$restore_id\"],\"confirm\":\"stopsvc\",\"admin_password\":\"e2e web password 1\"}")" = 422
+  expect "a confirmed restore clean starts" test \
+    "$(web_post /api/tasks "{\"kind\":\"restore-clean\",\"targets\":[\"stopsvc/$restore_id\"],\"confirm\":\"delete\",\"admin_password\":\"e2e web password 1\"}")" = 201
+  wait_task
+  expect "the web restore clean task $task succeeded (status $status)" test "$status" = succeeded
+  expect "the downloaded restore is gone" test ! -e "$RESTORES/stopsvc/$restore_id"
+
   systemctl stop homelab-backup-web.service
   rm -f "$jar"
 }
