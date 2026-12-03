@@ -1,0 +1,93 @@
+package web
+
+import (
+	"encoding/json"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/flier268/homelab-backup/internal/web/auth"
+)
+
+// Server is the web UI's HTTP handler and its state.
+type Server struct {
+	settings Settings
+	password auth.PasswordFile
+	sessions *auth.Sessions
+	throttle *auth.Throttle
+	static   fs.FS
+	log      *log.Logger
+}
+
+// NewServer returns a server for settings, the password file at
+// passwordPath and the web app in static. Log lines (sign-ins and
+// failures) go to logOut.
+func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.Writer) *Server {
+	return &Server{
+		settings: settings,
+		password: auth.PasswordFile{Path: passwordPath},
+		sessions: auth.NewSessions(settings.Idle, settings.MaxAge),
+		throttle: auth.NewThrottle(),
+		static:   static,
+		log:      log.New(logOut, "web: ", 0),
+	}
+}
+
+// SetClock replaces time.Now in the sessions and throttle (tests).
+func (s *Server) SetClock(now func() time.Time) {
+	s.sessions.Now = now
+	s.throttle.Now = now
+}
+
+// Handler returns the complete handler: security middleware around the
+// API and the web app.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.Handle("POST /api/logout", s.authed(s.handleLogout))
+	mux.Handle("GET /api/session", s.authed(s.handleSession))
+	mux.Handle("POST /api/session/refresh", s.authed(s.handleSession))
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "no such API endpoint")
+	})
+	mux.Handle("/", s.staticHandler())
+	return s.secure(mux)
+}
+
+// apiError is the JSON body of every API error.
+type apiError struct {
+	Error string `json:"error"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, apiError{Error: message})
+}
+
+// decodeJSON reads a JSON request body into v; unknown fields are refused.
+func decodeJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// clientAddress is the address throttling and logs use.
+func clientAddress(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return strings.ToLower(host)
+}

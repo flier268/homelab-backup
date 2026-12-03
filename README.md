@@ -55,6 +55,34 @@ pnpm run check
 sudo backupctl validate
 ```
 
+## 網頁介面（開發中）
+
+`backupctl` 內建網頁介面，預設只監聽 `127.0.0.1:8765`。目前提供登入、
+閒置自動登出與 session 管理；dashboard、排程、任務與設定編輯會在後續版本加入。
+
+```bash
+sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
+sudo systemctl enable --now homelab-backup-web.service
+backupctl web url                    # 顯示網址
+ssh -L 8765:127.0.0.1:8765 root@伺服器   # 從其他電腦連線時建議用 SSH tunnel
+```
+
+設定檔是 `/etc/homelab-backup-web/web.yaml`（不存在時使用預設值）。它和密碼雜湊
+放在獨立目錄，因為 `config import` 會整個替換 `/etc/homelab-backup`：
+
+```yaml
+listen: 127.0.0.1:8765
+idle_timeout: 15m        # 1m～24h；背景輪詢不算活動
+session_max_age: 12h     # 登入後最長有效時間
+allow_remote: false      # 非 loopback 位址需 true 並設定 TLS，或明確寫 insecure
+tls_cert_file: ""
+tls_key_file: ""
+trusted_hosts: []        # 反向代理轉送的主機名稱；其他 Host 一律回 421
+```
+
+管理員密碼等同 root 權限（服務的 hooks 以 root 執行），請勿把網頁直接暴露在網路上。
+連續輸錯 5 次會暫時鎖定該來源；重設密碼（`web passwd`）會讓所有已登入的瀏覽器登出。
+
 ## 指令名稱
 
 指令依操作對象分組，`backupctl --help` 列出全部。舊名稱在 1.5 前仍可使用：
@@ -230,7 +258,9 @@ Docker helper images：
 sudo backupctl uninstall
 ```
 
-預設保留 `/etc/homelab-backup`、`/var/lib/homelab-backup` 與
+網頁介面服務也會一併停用並停止。
+
+預設保留 `/etc/homelab-backup`、`/etc/homelab-backup-web`、`/var/lib/homelab-backup` 與
 `/var/cache/homelab-backup`，方便稍後重新安裝。若確定連本機設定、密碼、state、
 staging、restore workspace 與 cache 都不再需要，可明確要求清除：
 

@@ -12,6 +12,7 @@ configs/repository.env
 GUIDE.html
 docs/node_modules/
 docs/dist/
+webui/dist/
 docs/coverage/
 docs/*.tsbuildinfo
 

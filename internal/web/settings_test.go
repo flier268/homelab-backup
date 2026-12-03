@@ -1,0 +1,67 @@
+package web
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseSettings(t *testing.T) {
+	s, err := ParseSettings("listen: 127.0.0.1:9000\nidle_timeout: 5m\nsession_max_age: 1h\ntrusted_hosts: [Backup.LAN]\n", "web.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Listen != "127.0.0.1:9000" || s.Idle != 5*time.Minute || s.MaxAge != time.Hour || len(s.TrustedHosts) != 1 || s.TrustedHosts[0] != "backup.lan" {
+		t.Fatalf("%+v", s)
+	}
+	if s, err := ParseSettings("{}\n", "web.yaml"); err != nil || s.Listen != DefaultListen || s.Idle != 15*time.Minute || s.MaxAge != 12*time.Hour {
+		t.Fatalf("%+v %v", s, err)
+	}
+	for _, ok := range []string{
+		"listen: '[::1]:8765'\n",
+		"listen: localhost:8765\n",
+		"listen: 0.0.0.0:8765\nallow_remote: insecure\n",
+		"listen: 0.0.0.0:8765\nallow_remote: true\ntls_cert_file: /c\ntls_key_file: /k\n",
+	} {
+		if _, err := ParseSettings(ok, "web.yaml"); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for text, want := range map[string]string{
+		"listen: 0.0.0.0:8765\n":                           "SSH tunnel",
+		"listen: 192.168.1.5:8765\nallow_remote: true\n":   "requires tls_cert_file",
+		"listen: 0.0.0.0:8765\nallow_remote: yes-please\n": "allow_remote must be",
+		"listen: localhost\n":                              "HOST:PORT",
+		"tls_cert_file: /c\n":                              "both",
+		"tls_cert_file: c\ntls_key_file: k\n":              "absolute",
+		"idle_timeout: 30s\n":                              "idle_timeout",
+		"idle_timeout: 2h\nsession_max_age: 1h\n":          "session_max_age",
+		"idle_timeout: soon\n":                             "duration",
+		"bogus: 1\n":                                       "unsupported field bogus",
+		"trusted_hosts: evil.example\n":                    "list",
+		"- a\n":                                            "mapping",
+	} {
+		_, err := ParseSettings(text, "web.yaml")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", text, err, want)
+		}
+	}
+}
+
+func TestLoadSettingsMissingFileMeansDefaults(t *testing.T) {
+	s, err := LoadSettings(t.TempDir() + "/web.yaml")
+	if err != nil || s.Listen != DefaultListen {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestURL(t *testing.T) {
+	s := DefaultSettings()
+	if s.URL() != "http://127.0.0.1:8765/" {
+		t.Error(s.URL())
+	}
+	s.Listen, s.TLSCert = "[::1]:443", "/c"
+	if s.URL() != "https://[::1]:443/" {
+		t.Error(s.URL())
+	}
+}

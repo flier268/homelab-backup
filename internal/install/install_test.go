@@ -287,6 +287,7 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 		{"docker", "run", "--rm", "--network", "none", fmt.Sprintf("sha256:%064x", 1), "rsync", "--version"},
 		{filepath.Join(release, "backupctl"), "--version"},
 		{"systemctl", "daemon-reload"},
+		{"systemctl", "try-restart", WebService},
 	}
 	if len(got) != 2+len(wantRest) || !reflect.DeepEqual(got[2:], wantRest) {
 		t.Errorf("commands = %q\nwant %q", got[2:], wantRest)
@@ -297,7 +298,7 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	if entries := h.libEntries(); !reflect.DeepEqual(entries, []string{"current", "install.lock", "releases"}) {
 		t.Errorf("library root holds %v", entries)
 	}
-	if h.out.String() != "Installed. Timers are not enabled yet.\n" {
+	if !strings.HasPrefix(h.out.String(), "Installed. Timers are not enabled yet.\nWeb UI: sudo backupctl web passwd") {
 		t.Errorf("stdout = %q", h.out.String())
 	}
 	if h.err.String() != "" {

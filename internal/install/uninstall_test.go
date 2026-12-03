@@ -46,7 +46,7 @@ func TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault(t *testing.T
 			t.Errorf("%s still active or enabled", unit)
 		}
 	}
-	if len(h.argvs("systemctl disable --now ")) != len(TimerNames) {
+	if len(h.argvs("systemctl disable --now ")) != len(TimerNames)+1 {
 		t.Errorf("disable calls = %q", h.argvs("systemctl disable --now "))
 	}
 	if len(h.argvs("systemctl stop ")) != len(ServiceNames) {

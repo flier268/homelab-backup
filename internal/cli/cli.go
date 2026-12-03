@@ -22,6 +22,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/treelist"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/upgrade"
+	"github.com/flier268/homelab-backup/internal/web"
 )
 
 // Seams that tests replace.
@@ -42,6 +43,7 @@ var (
 	cmdStatus        = maintenance.CmdStatus
 	configOpsMain    = configops.Main
 	configCommand    = configops.Command
+	webCommand       = web.Command
 )
 
 // commandFunc runs one locked subcommand with the config loaded under the
@@ -160,6 +162,11 @@ func Main(argv []string) int {
 		// operation locks named by the configs they read and write.
 		interruptOnTermination()
 		return exitStatus(undelivered(configCommand(argv[1:])), true)
+	}
+	if len(argv) > 0 && argv[0] == "web" {
+		// "web serve|passwd|url" parse their own options and check root
+		// themselves; serve runs for days and must not hold the global lock.
+		return exitStatus(undelivered(webCommand(argv[1:])), false)
 	}
 	a, err := parse(argv)
 	if err != nil {

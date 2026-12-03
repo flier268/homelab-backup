@@ -1,0 +1,271 @@
+package web
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/stdio"
+	"github.com/flier268/homelab-backup/internal/version"
+	"github.com/flier268/homelab-backup/internal/web/auth"
+)
+
+// Seams replaced by tests.
+var (
+	geteuid = os.Geteuid
+	stdin   = os.Stdin
+)
+
+// Usage is the help text of "backupctl web".
+const Usage = `usage: backupctl web serve
+       backupctl web passwd [--stdin]
+       backupctl web url
+
+  serve    run the web UI (normally the homelab-backup-web service)
+  passwd   set the administrator password (asked twice; --stdin reads one line)
+  url      print the address to open in a browser
+
+Settings: ` + "/etc/homelab-backup-web/web.yaml" + ` (listen, idle_timeout, session_max_age,
+allow_remote, tls_cert_file, tls_key_file, trusted_hosts). The default
+listen address is ` + DefaultListen + `; from another computer use an SSH tunnel:
+  ssh -L 8765:127.0.0.1:8765 root@server
+`
+
+// Command runs "backupctl web ARGS".
+func Command(argv []string) error {
+	if len(argv) == 0 || argv[0] == "-h" || argv[0] == "--help" {
+		if len(argv) == 0 {
+			fmt.Fprint(stdio.Err, Usage)
+			return errs.Exit(2)
+		}
+		fmt.Fprint(stdio.Out, Usage)
+		return nil
+	}
+	switch argv[0] {
+	case "serve":
+		if err := noArgs(argv); err != nil {
+			return err
+		}
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		return Serve()
+	case "passwd":
+		fromStdin := false
+		for _, a := range argv[1:] {
+			if a != "--stdin" {
+				return usageError(fmt.Sprintf("web passwd: unknown option %s", a))
+			}
+			fromStdin = true
+		}
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		return Passwd(fromStdin)
+	case "url":
+		if err := noArgs(argv); err != nil {
+			return err
+		}
+		settings, err := LoadSettings(SettingsPath())
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(stdio.Out, settings.URL())
+		return nil
+	}
+	return usageError(fmt.Sprintf("web: unknown command %s", argv[0]))
+}
+
+func noArgs(argv []string) error {
+	if len(argv) > 1 {
+		return usageError(fmt.Sprintf("web %s takes no arguments", argv[0]))
+	}
+	return nil
+}
+
+func usageError(message string) error {
+	fmt.Fprintf(stdio.Err, "ERROR: %s\n", message)
+	fmt.Fprint(stdio.Err, Usage)
+	return errs.Exit(2)
+}
+
+func requireRoot() error {
+	if geteuid() != 0 {
+		fmt.Fprintln(stdio.Err, "ERROR: backupctl must run as root")
+		return errs.Exit(1)
+	}
+	return nil
+}
+
+// Serve runs the server until SIGINT or SIGTERM, then lets requests in
+// flight finish (up to 10 seconds).
+func Serve() error {
+	settings, err := LoadSettings(SettingsPath())
+	if err != nil {
+		return err
+	}
+	static, built := WebApp()
+	server := NewServer(settings, PasswordPath(), static, stdio.Out)
+	if !built {
+		server.log.Printf("this build has no web app; serving a placeholder page")
+	}
+	if !server.password.Exists() {
+		server.log.Printf("no administrator password is set; run: sudo backupctl web passwd")
+	}
+
+	// cli.HandleInterrupt turned SIGINT into errs.Interrupt; the server
+	// handles it itself.
+	signal.Reset(os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	listener, err := net.Listen("tcp", settings.Listen)
+	if err != nil {
+		return errs.Die(fmt.Sprintf("web: cannot listen on %s: %v", settings.Listen, err))
+	}
+	httpServer := &http.Server{
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          server.log,
+	}
+	if settings.TLS() {
+		cert, err := tls.LoadX509KeyPair(settings.TLSCert, settings.TLSKey)
+		if err != nil {
+			_ = listener.Close()
+			return errs.Die(fmt.Sprintf("web: cannot load the TLS certificate: %v", err))
+		}
+		httpServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		listener = tls.NewListener(listener, httpServer.TLSConfig)
+	}
+	server.log.Printf("backupctl %s listening on %s (open %s)", version.Version, listener.Addr(), settings.URL())
+
+	done := make(chan error, 1)
+	go func() { done <- httpServer.Serve(listener) }()
+	select {
+	case err := <-done:
+		return errs.Die(fmt.Sprintf("web: %v", err))
+	case <-ctx.Done():
+	}
+	server.log.Printf("shutting down")
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := httpServer.Shutdown(shutdown); err != nil {
+		_ = httpServer.Close()
+	}
+	if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return errs.Die(fmt.Sprintf("web: %v", err))
+	}
+	return nil
+}
+
+// Passwd sets the administrator password. Existing sessions end, since
+// they belong to the previous password file.
+func Passwd(fromStdin bool) error {
+	var password string
+	if fromStdin {
+		line, err := readLine(stdin)
+		if err != nil {
+			return err
+		}
+		password = line
+	} else {
+		if !isTerminal(stdin) {
+			fmt.Fprintln(stdio.Err, "ERROR: web passwd: stdin is not a terminal; use --stdin to pipe the password")
+			return errs.Exit(1)
+		}
+		first, err := readSecret("New web UI password: ")
+		if err != nil {
+			return err
+		}
+		second, err := readSecret("Repeat it: ")
+		if err != nil {
+			return err
+		}
+		if first != second {
+			fmt.Fprintln(stdio.Err, "ERROR: web passwd: the passwords differ")
+			return errs.Exit(1)
+		}
+		password = first
+	}
+	if len([]rune(password)) < auth.MinPasswordLength {
+		fmt.Fprintf(stdio.Err, "ERROR: web passwd: use at least %d characters\n", auth.MinPasswordLength)
+		return errs.Exit(1)
+	}
+	if err := os.MkdirAll(Dir, 0o700); err != nil {
+		return errs.FromOS(err)
+	}
+	if err := os.Chmod(Dir, 0o700); err != nil {
+		return errs.FromOS(err)
+	}
+	if err := (auth.PasswordFile{Path: PasswordPath()}).Write(password); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdio.Out, "The web UI password is set (%s). Signed-in browsers must sign in again.\n", PasswordPath())
+	return nil
+}
+
+func isTerminal(f *os.File) bool {
+	_, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS)
+	return err == nil
+}
+
+// readSecret prompts on stderr and reads a line with echo off.
+func readSecret(prompt string) (string, error) {
+	fmt.Fprint(stdio.Err, prompt)
+	fd := int(stdin.Fd())
+	saved, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err == nil {
+		quiet := *saved
+		quiet.Lflag &^= unix.ECHO
+		_ = unix.IoctlSetTermios(fd, unix.TCSETS, &quiet)
+		defer func() {
+			_ = unix.IoctlSetTermios(fd, unix.TCSETS, saved)
+			fmt.Fprintln(stdio.Err)
+		}()
+	}
+	return readLine(stdin)
+}
+
+// readLine reads one line (without the newline and a trailing CR). End of
+// input without anything read fails.
+func readLine(r io.Reader) (string, error) {
+	var line []byte
+	buf := make([]byte, 1)
+	for {
+		n, err := r.Read(buf)
+		if n == 1 {
+			if buf[0] == '\n' {
+				break
+			}
+			line = append(line, buf[0])
+			if len(line) > 4096 {
+				fmt.Fprintln(stdio.Err, "ERROR: web passwd: the password is too long")
+				return "", errs.Exit(1)
+			}
+			continue
+		}
+		if err == io.EOF && len(line) > 0 {
+			break
+		}
+		if err != nil {
+			fmt.Fprintln(stdio.Err, "ERROR: web passwd: no password given")
+			return "", errs.Exit(1)
+		}
+	}
+	return strings.TrimSuffix(string(line), "\r"), nil
+}

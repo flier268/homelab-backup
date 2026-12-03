@@ -4,7 +4,7 @@
 // config.yaml and, in release builds, the offline GUIDE.html.
 //
 // It lives at the repository root because go:embed cannot reach outside a
-// package's directory. Only internal/install imports it.
+// package's directory. internal/install and internal/web import it.
 //
 // GUIDE.html is a build product of docs/ (pnpm run build writes it to the
 // repository root). It is embedded only when the binary is built with
@@ -21,3 +21,10 @@ import "embed"
 //
 //go:embed systemd/*.service systemd/*.timer Dockerfile.volume-rsync config.yaml.example
 var Files embed.FS
+
+// WebUI holds webui/: the committed placeholder page and, when the web app
+// was built (pnpm run build in docs/), webui/dist. internal/web serves
+// webui/dist when it exists and the placeholder otherwise.
+//
+//go:embed all:webui
+var WebUI embed.FS

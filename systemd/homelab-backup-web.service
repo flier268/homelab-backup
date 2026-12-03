@@ -1,0 +1,38 @@
+[Unit]
+Description=Homelab backup web UI (backupctl web serve)
+Documentation=https://github.com/flier268/homelab-backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Settings: /etc/homelab-backup-web/web.yaml (default listen 127.0.0.1:8765).
+# Set the password first: sudo backupctl web passwd
+ExecStart=/usr/local/sbin/backupctl web serve
+Restart=on-failure
+RestartSec=5s
+# SIGTERM to the server only; it finishes requests in flight and exits.
+KillMode=mixed
+TimeoutStopSec=30s
+# The server runs restic and rclone for the snapshot list, so the sandbox
+# keeps their needs: network (incl. netlink for name resolution), root's
+# ~/.ssh for sftp repositories (no ProtectHome), and /etc, /var writable for
+# the config editor and the task records.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -178,3 +178,30 @@ func TestSystemdOrdersAfterDockerWithoutRequiringIt(t *testing.T) {
 	assertContains(t, unit, "After=docker.service network-online.target")
 	assertNotContains(t, unit, "Requires=docker.service")
 }
+
+// The web UI is a long-running service. Its sandbox must still let the
+// restic and rclone it runs for the snapshot list reach the network
+// (netlink for name resolution) and root's ~/.ssh (sftp repositories).
+func TestWebServiceRunsTheServerWithAUsableSandbox(t *testing.T) {
+	web := parseUnit(t, "homelab-backup-web.service")
+	for key, want := range map[string]string{
+		"Type":                    "simple",
+		"ExecStart":               "/usr/local/sbin/backupctl web serve",
+		"Restart":                 "on-failure",
+		"KillMode":                "mixed",
+		"NoNewPrivileges":         "yes",
+		"RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+	} {
+		if got := web.get(t, "Service", key); got != want {
+			t.Errorf("%s=%q, want %q", key, got, want)
+		}
+	}
+	for _, key := range []string{"ProtectHome", "ProtectSystem", "PrivateNetwork", "TimeoutStartSec"} {
+		if _, ok := web["Service"][key]; ok {
+			t.Errorf("%s would break restic, rclone or the config editor", key)
+		}
+	}
+	if got := web.get(t, "Install", "WantedBy"); got != "multi-user.target" {
+		t.Errorf("WantedBy=%q", got)
+	}
+}

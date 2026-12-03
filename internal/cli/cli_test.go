@@ -475,7 +475,7 @@ func TestCommandsGetTheirArguments(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		switch c.name {
-		case "docs", "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config":
+		case "docs", "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config", "web":
 		default:
 			if commands[c.name] == nil {
 				t.Errorf("parser entry %q has no command", c.name)
@@ -540,7 +540,7 @@ func TestDeprecatedNamesAreConsistent(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		if _, ok := commands[c.name]; !ok && !map[string]bool{
-			"status": true, "inventory": true, "docs": true, "config": true, "upgrade": true,
+			"status": true, "inventory": true, "docs": true, "config": true, "web": true, "upgrade": true,
 			"install": true, "uninstall": true, "notify-failure": true,
 		}[c.name] {
 			t.Errorf("%s has no handler", c.name)

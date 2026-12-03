@@ -12,7 +12,13 @@ var UnitNames = []string{
 	"homelab-backup-status.service",
 	"homelab-backup-status.timer",
 	"homelab-backup-notify@.service",
+	WebService,
 }
+
+// WebService runs the web UI. It is not enabled by install; uninstall
+// disables and stops it with the timers, and install restarts it only if
+// it was running.
+const WebService = "homelab-backup-web.service"
 
 // TimerNames are the timers: uninstall disables them first, and they are
 // the only units the web UI may enable or disable.

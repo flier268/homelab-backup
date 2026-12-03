@@ -385,7 +385,13 @@ func (in *installer) publish() error {
 	if err := pruneReleases(newRelease, in.oldRelease); err != nil {
 		return err
 	}
+	// A running web UI moves to the new release; a stopped one stays off.
+	if err := bestEffort("systemctl", "try-restart", WebService); err != nil {
+		return err
+	}
 	fmt.Fprintln(stdio.Out, "Installed. Timers are not enabled yet.")
+	fmt.Fprintln(stdio.Out, "Web UI: sudo backupctl web passwd, then sudo systemctl enable --now "+WebService+
+		", then open http://127.0.0.1:8765/ (from another computer: ssh -L 8765:127.0.0.1:8765 this-host).")
 	return nil
 }
 

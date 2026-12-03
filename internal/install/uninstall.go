@@ -10,7 +10,7 @@ import (
 )
 
 // purgedPaths are removed by "uninstall --purge" only.
-var purgedPaths = []string{"/etc/homelab-backup", "/var/lib/homelab-backup", "/var/cache/homelab-backup"}
+var purgedPaths = []string{"/etc/homelab-backup", "/etc/homelab-backup-web", "/var/lib/homelab-backup", "/var/cache/homelab-backup"}
 
 // Uninstall stops and disables the units, refuses while a process uses
 // any release, then removes the units, the launcher, the releases and
@@ -33,7 +33,8 @@ func Uninstall(purge bool) error {
 	}
 
 	installed := func(unit string) bool { return exists(filepath.Join(at(unitRoot), unit)) }
-	for _, unit := range TimerNames {
+	// The web UI service is enabled like a timer, so it is disabled too.
+	for _, unit := range append(append([]string{}, TimerNames...), WebService) {
 		if !installed(unit) {
 			continue
 		}
