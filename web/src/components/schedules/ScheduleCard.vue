@@ -102,8 +102,11 @@ async function save(): Promise<void> {
       </div>
     </el-form>
     <div v-if="preview" class="muted small">
-      接下來 5 次（{{ preview.timezone }}）：
-      <span v-for="at in preview.next" :key="at" class="schedule-run">{{ formatTime(at) }}</span>
+      接下來 5 次（伺服器時間 {{ preview.timezone }}）：
+      <template v-if="preview.next_local?.length">
+        <span v-for="at in preview.next_local" :key="at" class="schedule-run">{{ at }}</span>
+      </template>
+      <span v-for="at in preview.next" v-else :key="at" class="schedule-run">{{ formatTime(at) }}</span>
       <span v-if="!preview.next.length">這個 cron 不會在任何真實日期執行</span>
     </div>
     <p v-if="previewError" class="error-text small">{{ previewError }}</p>

@@ -187,6 +187,8 @@ export interface ScheduleEdit {
 export interface CronPreview {
   cron: string
   timezone: string
+  /** The runs on the server's wall clock (the cron's time zone). */
+  next_local?: string[]
   next: string[]
 }
 

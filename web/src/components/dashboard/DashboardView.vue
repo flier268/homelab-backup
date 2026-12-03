@@ -264,7 +264,14 @@ function unitActive(u: UnitStatus): boolean {
 
       <section class="panel">
         <h3>排程與服務單元</h3>
-        <el-alert v-if="data.units_error" :title="data.units_error" type="warning" show-icon :closable="false" />
+        <el-alert
+          v-if="data.units_error"
+          title="無法讀取計時器與服務單元的狀態"
+          :description="data.units_error"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
         <el-table v-else :data="data.units" row-key="unit">
           <el-table-column label="單元" min-width="220">
             <template #default="{ row }">

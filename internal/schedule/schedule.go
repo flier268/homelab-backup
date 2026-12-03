@@ -57,6 +57,22 @@ func LocalTimezone() *time.Location {
 	return localLoc
 }
 
+// LocalTimezoneName returns the IANA name of the local zone (such as
+// Asia/Taipei) from the /etc/localtime symlink, or "" when it is not a
+// symlink into a zoneinfo directory. Only for display: LocalTimezone does
+// not depend on it.
+func LocalTimezoneName() string {
+	target, err := os.Readlink(localtimePath)
+	if err != nil {
+		return ""
+	}
+	_, name, ok := strings.Cut(target, "zoneinfo/")
+	if !ok || name == "" {
+		return ""
+	}
+	return name
+}
+
 // LocalNow is the current time in the local zone.
 func LocalNow() time.Time {
 	return time.Now().In(LocalTimezone())

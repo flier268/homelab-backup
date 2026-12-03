@@ -15,6 +15,9 @@
 # With a remote Docker host, forward that port first, e.g.
 #   ssh -N -L 8765:127.0.0.1:8765 user@docker-host
 #
+# HB_DEV_IDLE_TIMEOUT (default 15m) is the web idle_timeout, e.g. 1m to try
+# the automatic sign-out.
+#
 # HB_DEV_DLV=PATH runs the server under that Delve binary (linux/amd64,
 # GOOS=linux GOARCH=amd64 go install github.com/go-delve/delve/cmd/dlv@latest)
 # listening on 127.0.0.1:HB_DEV_DLV_PORT (default 2345) of the Docker host;
@@ -28,6 +31,7 @@ set -euo pipefail
 binary=${1:-dist/backupctl-linux-amd64}
 port=${HB_DEV_PORT:-8765}
 password=${HB_DEV_PASSWORD:-dev password 123}
+idle=${HB_DEV_IDLE_TIMEOUT:-15m}
 dlv=${HB_DEV_DLV:-}
 dlv_port=${HB_DEV_DLV_PORT:-2345}
 name=hb-dev-backend
@@ -52,7 +56,7 @@ trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT INT TERM
 docker cp "$binary" "$name:/usr/local/sbin/backupctl"
 
 echo "setting up the container (restic, rclone, a demo service)..."
-docker exec -i -e HB_DEV_PASSWORD="$password" "$name" bash -s <<'EOF'
+docker exec -i -e HB_DEV_PASSWORD="$password" -e HB_DEV_IDLE_TIMEOUT="$idle" "$name" bash -s <<'EOF'
 set -euo pipefail
 apt-get update -qq >/dev/null
 DEBIAN_FRONTEND=noninteractive apt-get install -qq --yes --no-install-recommends restic rclone rsync ca-certificates >/dev/null
@@ -95,6 +99,7 @@ listen: 0.0.0.0:8765
 allow_remote: insecure
 trusted_hosts: [localhost:5173, 127.0.0.1:5173]
 YAML
+echo "idle_timeout: $HB_DEV_IDLE_TIMEOUT" >>/etc/homelab-backup-web/web.yaml
 chmod 0600 /etc/homelab-backup-web/web.yaml
 printf '%s\n' "$HB_DEV_PASSWORD" | backupctl web passwd --stdin >/dev/null
 backupctl repo init >/dev/null

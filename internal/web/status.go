@@ -190,7 +190,7 @@ func (s *Server) unitStatuses() ([]UnitStatus, *string) {
 	argv := append([]string{"systemctl", "show", "--property=" + strings.Join(unitProperties, ",")}, statusUnits...)
 	res, err := s.run(argv, runner.Options{Capture: true, NoCheck: true, Quiet: true, Timeout: 10 * time.Second})
 	if err != nil {
-		return nil, ptr(err.Error())
+		return nil, ptr("systemd is not available on this host, so timers cannot be shown or switched (" + err.Error() + ")")
 	}
 	if res.ReturnCode != 0 {
 		return nil, ptr(fmt.Sprintf("systemctl show failed (exit %d): %s", res.ReturnCode, firstLine(res.Stderr)))

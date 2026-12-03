@@ -93,11 +93,17 @@ export function createSession(deps: SessionDeps) {
     return { idle: Date.parse(info.idle_expires_at) - now, absolute: Date.parse(info.absolute_expires_at) - now }
   }
 
+  /** The warning window: a minute, or half the idle timeout when shorter. */
+  function warningWindow(info: SessionInfo): number {
+    const idleSeconds = info.idle_timeout_seconds > 0 ? info.idle_timeout_seconds : Infinity
+    return Math.min(WARNING_SECONDS, idleSeconds / 2) * 1000
+  }
+
   function showWarning(): void {
     const info = state.info
     if (!info) return
     const { idle, absolute } = left(info)
-    const warningMs = WARNING_SECONDS * 1000
+    const warningMs = warningWindow(info)
     if (absolute <= warningMs && absolute <= idle) {
       state.warning = { reason: 'absolute', seconds: Math.max(0, Math.ceil(absolute / 1000)) }
     } else if (idle <= warningMs) {
@@ -142,7 +148,7 @@ export function createSession(deps: SessionDeps) {
       void refresh()
     }
     const deadline = idle <= absolute ? info.idle_expires_at : info.absolute_expires_at
-    if (Math.min(idle, absolute) <= WARNING_SECONDS * 1000 && checkedDeadline !== deadline && !checking) {
+    if (Math.min(idle, absolute) <= warningWindow(info) && checkedDeadline !== deadline && !checking) {
       checkedDeadline = deadline
       void check(false)
     }

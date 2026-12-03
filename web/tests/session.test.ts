@@ -114,6 +114,19 @@ describe('session', () => {
     expect(h.calls).not.toContain('/api/session/refresh')
   })
 
+  it('warns for half the idle timeout when that is under a minute', async () => {
+    const session = createSession({
+      request: (async () => info(T0, T0, MIN)) as SessionDeps['request'],
+      now: () => T0 + 20_000,
+      setInterval: () => 1,
+      clearInterval: () => {},
+      events: new EventTarget(),
+    })
+    await session.login('correct horse battery')
+    session.tick()
+    expect(session.state.warning).toBeNull()
+  })
+
   it('stays signed in when another tab kept the session alive', async () => {
     const h = harness()
     await h.session.login('correct horse battery')

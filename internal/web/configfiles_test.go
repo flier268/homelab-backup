@@ -339,6 +339,17 @@ func TestReplaceTopLevel(t *testing.T) {
 	}
 }
 
+func TestZoneLabel(t *testing.T) {
+	taipei := time.Date(2026, 12, 3, 12, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	if got := zoneLabel("Asia/Taipei", taipei); got != "Asia/Taipei (UTC+08:00)" {
+		t.Errorf("got %q", got)
+	}
+	india := time.Date(2026, 12, 3, 12, 0, 0, 0, time.FixedZone("", -(3*3600+30*60)))
+	if got := zoneLabel("", india); got != "UTC-03:30" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestCronPreview(t *testing.T) {
 	f := newFilesFixture(t)
 	w := f.do(req{method: "POST", path: "/api/schedule/preview", body: `{"cron":"0  3 * * mon-sun"}`, cookie: f.cookie, headers: map[string]string{csrfHeader: f.csrf}})
@@ -349,6 +360,14 @@ func TestCronPreview(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &out)
 	if w.Code != 200 || out.Cron != "0 3 * * mon-7" || len(out.Next) != 5 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var shown struct {
+		Timezone  string   `json:"timezone"`
+		NextLocal []string `json:"next_local"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &shown)
+	if !strings.Contains(shown.Timezone, "UTC") || len(shown.NextLocal) != 5 || !strings.Contains(shown.NextLocal[0], " 03:00 ") {
+		t.Errorf("timezone %q, next_local %q", shown.Timezone, shown.NextLocal)
 	}
 	for i, at := range out.Next {
 		if !at.After(f.clock.now) || at.Minute() != 0 || at.Hour() != 3 || (i > 0 && !at.After(out.Next[i-1])) {

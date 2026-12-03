@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -174,7 +175,8 @@ func (s *Server) handleCronPreview(w http.ResponseWriter, r *http.Request, _ str
 		writeJSON(w, http.StatusUnprocessableEntity, writeProblem{Error: "invalid cron expression", Problems: []string{err.Error()}})
 		return
 	}
-	at := s.now().In(schedule.LocalTimezone()).Truncate(time.Minute).Add(time.Minute)
+	zone := schedule.LocalTimezone()
+	at := s.now().In(zone).Truncate(time.Minute).Add(time.Minute)
 	runs := []time.Time{}
 	for len(runs) < 5 {
 		next, found, err := schedule.CronNext(spec, at)
@@ -184,9 +186,31 @@ func (s *Server) handleCronPreview(w http.ResponseWriter, r *http.Request, _ str
 		runs = append(runs, next)
 		at = next.Add(time.Minute)
 	}
+	// The browser shows the runs as the server's wall clock, the time the
+	// cron expression is written in.
+	local := make([]string, len(runs))
+	for i, run := range runs {
+		local[i] = run.In(zone).Format("2006-01-02 15:04 Mon")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"cron":     spec,
-		"timezone": schedule.LocalTimezone().String(),
-		"next":     runs,
+		"cron":       spec,
+		"timezone":   zoneLabel(schedule.LocalTimezoneName(), s.now().In(zone)),
+		"next":       runs,
+		"next_local": local,
 	})
+}
+
+// zoneLabel describes the server's time zone: "Asia/Taipei (UTC+08:00)",
+// or only the offset when the zone has no name.
+func zoneLabel(name string, now time.Time) string {
+	_, offset := now.Zone()
+	sign := '+'
+	if offset < 0 {
+		sign, offset = '-', -offset
+	}
+	utc := fmt.Sprintf("UTC%c%02d:%02d", sign, offset/3600, offset%3600/60)
+	if name == "" {
+		return utc
+	}
+	return name + " (" + utc + ")"
 }
