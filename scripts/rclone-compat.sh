@@ -8,8 +8,9 @@
 # wizard relies on rclone internals that may change between releases: the
 # config questions (--non-interactive --all through rclone rcd on a unix
 # socket), the config_is_local and config_token questions, and how
-# "rclone authorize" prints its login link and token. The weekly CI job
-# runs this so a change shows up here before users meet it.
+# "rclone authorize" prints its login link and token. CI runs this twice
+# a year (.github/workflows/rclone-compat.yml); run it by hand after an
+# rclone upgrade.
 #
 # The OneDrive part needs network access to login.microsoftonline.com: it
 # goes as far as a real login link and a deliberately invalid code, which
