@@ -304,3 +304,21 @@ func TestSystemdExecutorCommands(t *testing.T) {
 		t.Errorf("cancel %q", got)
 	}
 }
+
+func TestParseSystemdVersion(t *testing.T) {
+	for out, want := range map[string]int{
+		"systemd 252 (252.22-1~deb12u1)\n+PAM +AUDIT\n": 252,
+		"systemd 249 (249.11-0ubuntu3.12)\n":            249,
+		"systemd 239\n":                                 239,
+		"systemd 256~rc3 (256~rc3)\n":                   256,
+	} {
+		if got, err := parseSystemdVersion(out); err != nil || got != want {
+			t.Errorf("%q: %d %v", out, got, err)
+		}
+	}
+	for _, bad := range []string{"", "upstart 1.0", "systemd x"} {
+		if _, err := parseSystemdVersion(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

@@ -344,6 +344,18 @@ func (s *Server) chooseExecutor(backend string) error {
 		s.SetExecutor(tasks.Child{Exe: exe})
 		s.log.Printf("tasks run as child processes; restarting the server ends them")
 	case tasks.SystemdAvailable():
+		v, err := tasks.SystemdVersion(runner.Run)
+		if err == nil && v < tasks.MinSystemd {
+			err = errs.Failedf("systemd %d is older than %d", v, tasks.MinSystemd)
+		}
+		if err != nil {
+			if backend == "systemd" {
+				return errs.Die("web serve: --task-backend=systemd: " + err.Error())
+			}
+			s.executorProblem = "tasks need systemd " + fmt.Sprint(tasks.MinSystemd) + " or later (" + err.Error() + "); start the server with --task-backend=child"
+			s.log.Printf("%s", s.executorProblem)
+			return nil
+		}
 		s.SetExecutor(tasks.Systemd{Exe: exe, Run: runner.Run})
 	case backend == "systemd":
 		return errs.Die("web serve: --task-backend=systemd but systemd is not running or systemd-run is missing")

@@ -3,6 +3,7 @@ package tasks
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -109,6 +110,37 @@ func (Child) Cancel(_ string, pid int) error {
 
 // SystemdAvailable reports whether this host runs systemd with
 // systemd-run on PATH.
+// MinSystemd is the oldest systemd the systemd executor supports: it
+// needs StandardOutput=append: (systemd 240).
+const MinSystemd = 240
+
+// SystemdVersion returns the major version "systemctl --version" prints
+// ("systemd 252 (252.22-1~deb12u1)").
+func SystemdVersion(run runner.Func) (int, error) {
+	res, err := run([]string{"systemctl", "--version"}, runner.Options{Capture: true, Quiet: true, Timeout: 10 * time.Second})
+	if err != nil {
+		return 0, err
+	}
+	return parseSystemdVersion(res.Stdout)
+}
+
+func parseSystemdVersion(out string) (int, error) {
+	first, _, _ := strings.Cut(out, "\n")
+	fields := strings.Fields(first)
+	if len(fields) < 2 || fields[0] != "systemd" {
+		return 0, errs.Failedf("unexpected systemctl --version output: %q", first)
+	}
+	digits := fields[1]
+	if i := strings.IndexFunc(digits, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+		digits = digits[:i]
+	}
+	v, err := strconv.Atoi(digits)
+	if err != nil {
+		return 0, errs.Failedf("unexpected systemctl --version output: %q", first)
+	}
+	return v, nil
+}
+
 func SystemdAvailable() bool {
 	if info, err := os.Stat("/run/systemd/system"); err != nil || !info.IsDir() {
 		return false
