@@ -6,6 +6,8 @@ export interface SessionInfo {
   absolute_expires_at: string
   idle_timeout_seconds: number
   version: string
+  /** The server's clock when it answered. */
+  now?: string
 }
 
 export interface LockHolder {

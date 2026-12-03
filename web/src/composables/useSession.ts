@@ -1,10 +1,14 @@
 // The signed-in session: sign-in and sign-out, the CSRF token, and the
-// automatic sign-out. The server ends a session after idle_timeout without
-// user activity and after session_max_age in any case. Background polling
-// (X-HB-Poll) never counts as activity, so this store watches the user
-// (pointer, keys, wheel) and, at most every 30 seconds, tells the server
-// with POST /api/session/refresh. A minute before either limit it raises a
-// warning; at the limit it signs out.
+// automatic sign-out. The server decides: the HttpOnly session cookie ends
+// after idle_timeout without user activity and after session_max_age in any
+// case, and every request checks it. Background polling (X-HB-Poll) never
+// counts as activity, so this store watches the user (pointer, keys, wheel)
+// and, at most every 30 seconds, tells the server with POST
+// /api/session/refresh. The countdown only drives the warning: it runs on
+// the server's clock (the "now" of each answer), and when the warning
+// starts or the limit passes it asks the server (GET /api/session, as a
+// poll so it extends nothing). Signed out only when the server says so (or
+// cannot be reached past the limit); another tab may have kept it alive.
 
 import { reactive, readonly } from 'vue'
 import { ApiError, apiRequest, configureClient, type RequestOptions } from '../api/client'
@@ -44,6 +48,11 @@ export function createSession(deps: SessionDeps) {
   let active = false
   let lastRefresh = 0
   let refreshing = false
+  /** Server clock minus browser clock, from the last answer. */
+  let skew = 0
+  /** The deadline already checked with the server in the warning window. */
+  let checkedDeadline = ''
+  let checking = false
 
   const onActivity = (): void => {
     active = true
@@ -64,10 +73,38 @@ export function createSession(deps: SessionDeps) {
   }
 
   function signedIn(info: SessionInfo): void {
-    state.info = info
+    accept(info)
     state.status = 'signed-in'
     state.notice = ''
-    state.warning = null
+  }
+
+  function accept(info: SessionInfo): void {
+    if (info.now) {
+      const server = Date.parse(info.now)
+      if (!Number.isNaN(server)) skew = server - deps.now()
+    }
+    state.info = info
+    showWarning()
+  }
+
+  /** Time left before the idle and absolute limits, on the server clock. */
+  function left(info: SessionInfo): { idle: number; absolute: number } {
+    const now = deps.now() + skew
+    return { idle: Date.parse(info.idle_expires_at) - now, absolute: Date.parse(info.absolute_expires_at) - now }
+  }
+
+  function showWarning(): void {
+    const info = state.info
+    if (!info) return
+    const { idle, absolute } = left(info)
+    const warningMs = WARNING_SECONDS * 1000
+    if (absolute <= warningMs && absolute <= idle) {
+      state.warning = { reason: 'absolute', seconds: Math.max(0, Math.ceil(absolute / 1000)) }
+    } else if (idle <= warningMs) {
+      state.warning = { reason: 'idle', seconds: Math.max(0, Math.ceil(idle / 1000)) }
+    } else {
+      state.warning = null
+    }
   }
 
   function signOut(notice: string): void {
@@ -78,26 +115,36 @@ export function createSession(deps: SessionDeps) {
     state.notice = notice
   }
 
+  /** Asks the server whether the session lives (extends nothing). */
+  async function check(expired: boolean): Promise<void> {
+    checking = true
+    try {
+      const info = await deps.request<SessionInfo>('/api/session', { poll: true, allowUnauthorized: true })
+      if (state.status === 'signed-in') accept(info)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) signOut(EXPIRED_NOTICE)
+      else if (expired) signOut(EXPIRED_NOTICE)
+    } finally {
+      checking = false
+    }
+  }
+
   function tick(): void {
     const info = state.info
     if (state.status !== 'signed-in' || !info) return
-    const now = deps.now()
-    const idleLeft = Date.parse(info.idle_expires_at) - now
-    const absoluteLeft = Date.parse(info.absolute_expires_at) - now
-    if (Math.min(idleLeft, absoluteLeft) <= 0) {
-      signOut(EXPIRED_NOTICE)
+    const { idle, absolute } = left(info)
+    showWarning()
+    if (Math.min(idle, absolute) <= 0) {
+      if (!checking) void check(true)
       return
     }
-    if (active && now - lastRefresh >= REFRESH_INTERVAL_MS && !refreshing) {
+    if (active && deps.now() - lastRefresh >= REFRESH_INTERVAL_MS && !refreshing) {
       void refresh()
     }
-    const warningMs = WARNING_SECONDS * 1000
-    if (absoluteLeft <= warningMs && absoluteLeft <= idleLeft) {
-      state.warning = { reason: 'absolute', seconds: Math.ceil(absoluteLeft / 1000) }
-    } else if (idleLeft <= warningMs) {
-      state.warning = { reason: 'idle', seconds: Math.ceil(idleLeft / 1000) }
-    } else {
-      state.warning = null
+    const deadline = idle <= absolute ? info.idle_expires_at : info.absolute_expires_at
+    if (Math.min(idle, absolute) <= WARNING_SECONDS * 1000 && checkedDeadline !== deadline && !checking) {
+      checkedDeadline = deadline
+      void check(false)
     }
   }
 
@@ -108,10 +155,7 @@ export function createSession(deps: SessionDeps) {
     lastRefresh = deps.now()
     try {
       const info = await deps.request<SessionInfo>('/api/session/refresh', { method: 'POST' })
-      if (state.status === 'signed-in') {
-        state.info = info
-        state.warning = null
-      }
+      if (state.status === 'signed-in') accept(info)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) signOut(EXPIRED_NOTICE)
     } finally {

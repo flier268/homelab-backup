@@ -6,29 +6,41 @@ import { createSession, EXPIRED_NOTICE, type SessionDeps } from '../src/composab
 const T0 = Date.parse('2026-12-03T12:00:00Z')
 const MIN = 60_000
 
-function info(now: number, idleMs = 15 * MIN, absoluteMs = 12 * 60 * MIN): SessionInfo {
+function info(lastActive: number, serverNow: number, idleMs = 15 * MIN, absoluteMs = 12 * 60 * MIN): SessionInfo {
   return {
     csrf: 'tok',
-    idle_expires_at: new Date(now + idleMs).toISOString(),
+    idle_expires_at: new Date(lastActive + idleMs).toISOString(),
     absolute_expires_at: new Date(T0 + absoluteMs).toISOString(),
     idle_timeout_seconds: idleMs / 1000,
     version: '1.3.0',
+    now: new Date(serverNow).toISOString(),
   }
 }
 
-function harness(absoluteMs?: number) {
+/**
+ * A fake server that, like the real one, keeps the session's last activity
+ * and answers 401 once it is past the idle or absolute limit. skewMs is how
+ * far the browser's clock is ahead of the server's.
+ */
+function harness(absoluteMs = 12 * 60 * MIN, skewMs = 0) {
   let now = T0
+  let lastActive = T0
+  let reachable = true
   let tickFn: (() => void) | null = null
   const events = new EventTarget()
   const calls: string[] = []
-  const request = vi.fn(async (path: string) => {
-    calls.push(path)
+  const request = vi.fn(async (path: string, options?: { poll?: boolean }) => {
+    calls.push(options?.poll ? `${path} (poll)` : path)
+    if (!reachable) throw new TypeError('Failed to fetch')
     if (path === '/api/logout') return undefined
-    return info(now, 15 * MIN, absoluteMs)
+    if (path === '/api/login') lastActive = now
+    else if (now >= lastActive + 15 * MIN || now >= T0 + absoluteMs) throw new ApiError(401, 'sign in first')
+    else if (!options?.poll) lastActive = now
+    return info(lastActive, now, 15 * MIN, absoluteMs)
   }) as unknown as SessionDeps['request']
   const deps: SessionDeps = {
     request,
-    now: () => now,
+    now: () => now + skewMs,
     setInterval: (fn) => {
       tickFn = fn
       return 1
@@ -43,6 +55,13 @@ function harness(absoluteMs?: number) {
     session,
     calls,
     events,
+    /** Activity in another tab (extends the session on the server). */
+    otherTab() {
+      lastActive = now
+    },
+    set reachable(value: boolean) {
+      reachable = value
+    },
     get ticking() {
       return tickFn !== null
     },
@@ -78,18 +97,54 @@ describe('session', () => {
     expect(h.calls.filter((c) => c === '/api/session/refresh')).toHaveLength(2)
   })
 
-  it('warns a minute before the idle timeout and signs out at it', async () => {
+  it('warns a minute before the idle timeout and signs out when the server says it ended', async () => {
     const h = harness()
     await h.session.login('correct horse battery')
     await h.advance(14 * MIN - 1000)
     expect(h.session.state.warning).toBeNull()
     await h.advance(1000)
     expect(h.session.state.warning).toEqual({ reason: 'idle', seconds: 60 })
+    // The warning asks the server once, without extending the session.
+    expect(h.calls.filter((c) => c === '/api/session (poll)')).toHaveLength(1)
 
     await h.advance(60_000)
     expect(h.session.state.status).toBe('signed-out')
     expect(h.session.state.notice).toBe(EXPIRED_NOTICE)
     expect(h.ticking).toBe(false)
+    expect(h.calls).not.toContain('/api/session/refresh')
+  })
+
+  it('stays signed in when another tab kept the session alive', async () => {
+    const h = harness()
+    await h.session.login('correct horse battery')
+    await h.advance(10 * MIN)
+    h.otherTab()
+    await h.advance(5 * MIN)
+    expect(h.session.state.status).toBe('signed-in')
+    expect(h.session.state.warning).toBeNull()
+    await h.advance(10 * MIN)
+    expect(h.session.state.status).toBe('signed-out')
+  })
+
+  it('counts down on the server clock, not the browser clock', async () => {
+    // The browser clock is 10 minutes ahead: on its own it would warn at once.
+    const h = harness(undefined, 10 * MIN)
+    await h.session.login('correct horse battery')
+    await h.advance(13 * MIN)
+    expect(h.session.state.warning).toBeNull()
+    expect(h.session.state.status).toBe('signed-in')
+    await h.advance(2 * MIN + 1000)
+    expect(h.session.state.status).toBe('signed-out')
+  })
+
+  it('signs out past the limit when the server cannot be reached', async () => {
+    const h = harness()
+    await h.session.login('correct horse battery')
+    h.reachable = false
+    await h.advance(14 * MIN + 30_000)
+    expect(h.session.state.status).toBe('signed-in')
+    await h.advance(31_000)
+    expect(h.session.state.status).toBe('signed-out')
   })
 
   it('繼續使用 refreshes the session and clears the warning', async () => {

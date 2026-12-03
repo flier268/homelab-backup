@@ -19,6 +19,9 @@ type sessionInfo struct {
 	AbsoluteExpiresAt  time.Time `json:"absolute_expires_at"`
 	IdleTimeoutSeconds int       `json:"idle_timeout_seconds"`
 	Version            string    `json:"version"`
+	// Now is the server's clock, so the browser can show the countdown
+	// without trusting its own clock. The server alone decides expiry.
+	Now time.Time `json:"now"`
 }
 
 func (s *Server) info(session auth.Session) sessionInfo {
@@ -28,6 +31,7 @@ func (s *Server) info(session auth.Session) sessionInfo {
 		AbsoluteExpiresAt:  session.AbsoluteExpires(s.settings.MaxAge),
 		IdleTimeoutSeconds: int(s.settings.Idle / time.Second),
 		Version:            version.Version,
+		Now:                s.sessions.Now(),
 	}
 }
 
