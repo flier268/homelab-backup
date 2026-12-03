@@ -1,6 +1,6 @@
 scenario: check-fails
 description: a failing restic check exits with its status and prints the command failure
-command: backupctl check
+command: backupctl repo check
 exit: 3
 
 == calls ==
@@ -27,11 +27,11 @@ exit: 3
 
 == stderr (selected lines) ==
 ERROR: []
-<capture 0: ^  (command|stderr|stdout):> (command) []
+<capture 0: ^  (command|stderr|stdout):> (command) [check]
 <capture 0: ^  (command|stderr|stdout):> (stderr) []
 <capture 1: ^    > []
 <capture 0: ^  (command|stderr|stdout):> (stdout) []
-<capture 1: ^    > []
+<capture 1: ^    > [check]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

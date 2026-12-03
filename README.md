@@ -1,6 +1,7 @@
 # Homelab Docker 備份
 
-Docker Compose 服務的 Restic + OneDrive 備份工具。
+Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 restic repository：
+本機磁碟或 NAS 掛載、sftp、rest-server、S3 相容儲存、B2，或任何 rclone remote（例如 OneDrive）。
 
 - 每個 `/srv/stacks/**/backup.yaml` 自行宣告 Cron、retention、來源與一致性策略；
   可用安全的巢狀目錄分類服務，目錄位置不等於服務 ID。
@@ -23,42 +24,189 @@ Docker Compose 服務的 Restic + OneDrive 備份工具。
 
 ## 設定檔編輯器
 
-專案提供 Vue 3 + Element Plus 的離線設定檔編輯器，可建立或匯入全域
+網頁介面（見下一節）內含 Vue 3 + Element Plus 的設定檔編輯器，可建立或匯入全域
 `config.yaml` 與服務 `backup.yaml`。服務編輯器包含 Cron、retention、五種
 一致性模式、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
 
-編輯器會顯示可在服務根目錄執行的 `backupctl inventory` 清單命令（可改帶目錄
+路徑挑選可直接按「在伺服器掃描」列出服務目錄（`services_root` 之下，不跟隨
+symlink），或在服務根目錄執行 `backupctl inventory` 清單命令（可改帶目錄
 參數，不需要 root 或 Python）。命令輸出版本化 JSON Lines，不依賴 `ls` 的語系格式，
 並可安全表示空白、Unicode、tab 與換行；舊版 `python3` 命令產生的同格式輸出仍可匯入；
 將結果貼入或匯入編輯器後，即可把檔案標成備份、排除或不納入，再整理成多個
 source 群組。清單不含檔案內容，也不會由瀏覽器上傳。
 
-Release archive 根目錄包含可直接雙擊開啟的 `GUIDE.html`。
-指南與編輯器由同一套 Vue 原始碼編譯成單一離線頁面；預設開啟設定編輯器，
-可在頁面內切換完整指南，編輯器各區也會連到對應說明章節。本機開發與產生
-離線 HTML：
+完整指南也在網頁介面內，編輯器各區會連到對應說明章節。編輯器直接從主機開啟
+`config.yaml` 與各服務的 `backup.yaml`，存檔前顯示差異（整份存檔會移除 YAML 註解，
+會先提醒；只改排程請用排程頁，其餘內容與註解都會保留）；仍可下載 YAML。前端原始碼在
+`web/`，開發方式見 `webui/README.md`：
 
 ```bash
-cd docs
+cd web
 pnpm install
-pnpm run dev
-pnpm run check
+pnpm run dev      # /api 轉到 HB_API（預設 http://127.0.0.1:8765）
+pnpm run check    # 型別檢查、測試，並把建置結果複製到 webui/dist
 ```
 
-建置會產生 repository 根目錄的 `GUIDE.html`，並保留
-`docs/dist/GUIDE.html`。兩者皆已加入 `.gitignore`，不由 Git 追蹤。
-編輯器只做靜態 schema 驗證；部署設定後仍必須在目標主機執行：
+`webui/dist` 是建置產物，已加入 `.gitignore`；`go build` 會把它嵌入 binary，沒有時
+嵌入 `webui/placeholder` 的提示頁。
+瀏覽器端只做靜態 schema 驗證，存檔時伺服器會用與 CLI 相同的驗證；Docker 相關檢查
+仍需在目標主機執行：
 
 ```bash
 sudo backupctl validate
 ```
 
+## 網頁介面
+
+`backupctl` 內建網頁介面，預設只監聽 `127.0.0.1:8765`。目前提供：
+
+- 儀表板：主機與 repository、全域鎖、systemd timers、各服務的排程、上次結果、
+  下次執行與「逾期未成功」警示；備份 timer 未啟用時醒目提示。
+- 快照：列出本主機的 restic snapshots，可依服務篩選。查詢使用 `--no-lock`、不取得
+  全域鎖，因此備份進行中也能瀏覽；同時只會執行一個查詢，60 秒逾時。
+- 任務：立即備份（全部或指定服務）、檢查設定、測試／初始化／檢查儲存庫、套用保留規則並
+  清理、解除過期鎖，以及「下載還原」（只下載到 `restore_root`，不覆寫服務資料）。可即時
+  查看輸出、取消執行中的任務。
+- 還原：列出已下載到 `restore_root` 的還原，可套用（取代服務資料，可選擇套用後啟動
+  Compose stack）或刪除；快照頁可刪除單一 snapshot（可選擇立即 prune）。這些破壞性
+  操作都要再次輸入管理員密碼，並輸入服務名稱（刪除還原則輸入 `delete`）確認。
+- 排程：在儀表板啟用或停用四個 timers，並查看各 unit 最近的 journal。備份 timer 要等
+  至少一個服務成功備份過才能啟用。排程頁可修改各服務的 cron、啟用狀態、重試與逾期
+  設定，並預覽接下來 5 次執行時間；只會改 `schedule:` 區塊，檔案其他內容與註解保留。
+- 設定：直接編輯並存回 `config.yaml` 與 `backup.yaml`（見上一節）。
+- 儲存：設定 restic 密碼（需再次輸入管理員密碼；只寫入密碼檔，不會變更 repository
+  的金鑰，用於接回既有 repository）、`repository_env_file` 的憑證（S3、B2 等），以及
+  rclone remote。這些秘密只能寫入，網頁讀不回內容，只顯示 key 名稱或 remote 名稱。
+- rclone remote 精靈：依 rclone 自己的設定問題逐題填寫，支援所有 backend。需要 OAuth
+  的服務（OneDrive、Google Drive 等）開啟登入連結登入後，瀏覽器會停在打不開的
+  `http://localhost:53682/?code=…`，把整段網址貼回網頁即可，主機上不需要瀏覽器。需要
+  rclone 1.56 以上；也可以改貼 `rclone config show NAME` 的輸出。
+- 首次設定精靈：`config.yaml` 尚未建立或仍是安裝時的範例時，引導設定主機名稱與備份
+  目的地、密碼與憑證、測試並初始化 repository、建立第一個服務、第一次備份與啟用排程。
+- 稽核紀錄：登入、任務、設定與秘密檔寫入（記錄舊版本的備份檔名，不記內容）、timer 切換。
+- 帳號：在設定頁變更管理員密碼（其他已登入的瀏覽器會登出），以及設定兩步驟驗證與
+  Passkey（見下方「兩步驟驗證與 Passkey」）。
+- 登入、閒置自動登出：由伺服器判斷，session cookie 在 `idle_timeout` 內沒有操作就失效
+  （背景輪詢不算操作），網頁只依伺服器時間顯示倒數並在到期前提醒。
+
+網頁寫入設定檔時：檔案在載入後被 CLI 或其他人修改過會拒絕（不會覆蓋）；內容驗證失敗
+不會寫入；備份、檢查或維護正持有全域鎖時會拒絕，瀏覽器保留草稿並可在鎖釋放後自動重試。
+舊版本保留為同目錄的 `檔名.bak.時間`（最新 5 份），新檔以 0600 原子寫入。
+
+任務以 `systemd-run` 啟動為獨立的 transient unit（`homelab-backup-task-<ID>.service`），
+重新啟動或升級網頁服務不會中斷它們；取消等同在終端機按 Ctrl-C，CLI 照常清理。網頁
+只能啟動上列固定的指令，不接受任意參數；同時只執行一個會寫入的任務（檢查設定與測試
+儲存庫除外），檢查與清理一律帶 `--no-wait`，不會排在執行中的備份後面。紀錄放在
+`/var/lib/homelab-backup/web/`（`tasks/` 保留最近 200 筆或 30 天，`audit.log`
+滿 1 MiB 輪替一次）。沒有 systemd 的環境（例如容器）可用
+`backupctl web serve --task-backend=child`，此時任務是網頁程序的子程序，停止網頁服務時會先取消它們（等同 Ctrl-C，最多等 20 秒）。
+另一個備份、檢查或維護正持有全域鎖時，會寫入的任務直接拒絕，不會在背景排隊。
+
+```bash
+sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
+sudo systemctl enable --now homelab-backup-web.service
+sudo backupctl web url               # 顯示網址（http://localhost:8765/）
+ssh -L 8765:127.0.0.1:8765 root@伺服器   # 從其他電腦連線時建議用 SSH tunnel
+```
+
+設定檔是 `/etc/homelab-backup-web/web.yaml`（不存在時使用預設值）。它和密碼雜湊
+放在獨立目錄，因為 `config import` 會整個替換 `/etc/homelab-backup`：
+
+```yaml
+listen: 127.0.0.1:8765
+idle_timeout: 15m        # 1m～24h；背景輪詢不算活動
+session_max_age: 12h     # 登入後最長有效時間
+allow_remote: false      # 非 loopback 位址需 true 並設定 TLS，或明確寫 insecure
+tls_cert_file: ""
+tls_key_file: ""
+trusted_hosts: []        # 瀏覽器使用的其他主機名稱或 IP（反向代理、0.0.0.0 時必填）；其他 Host 一律回 421
+trusted_proxies: []      # 反向代理的 IP 或 CIDR，例如 [127.0.0.1]
+```
+
+TLS 憑證檔案更新（例如自動續期）後會自動重新載入，不必重啟服務；新憑證無法載入時沿用
+舊的並記錄在 journal。
+
+放在反向代理（Caddy、Traefik、Nginx 等）後面時，`listen` 維持 `127.0.0.1:8765`，把對外
+的主機名稱加到 `trusted_hosts`，代理的位址加到 `trusted_proxies`。只有來自這些位址的
+請求才會採信 `X-Forwarded-For`（登入節流與稽核紀錄用最右邊不屬於代理的位址）與
+`X-Forwarded-Proto`（為 `https` 時 cookie 加上 `Secure` 並送出 HSTS）。例如 Caddy：
+
+```
+backup.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+```yaml
+trusted_hosts: [backup.example.com]
+trusted_proxies: [127.0.0.1]
+```
+
+管理員密碼等同 root 權限（服務的 hooks 以 root 執行），請勿把網頁直接暴露在網路上。
+連續輸錯 5 次會暫時鎖定該來源；重設密碼（`web passwd`）會讓所有已登入的瀏覽器登出。
+
+### 兩步驟驗證與 Passkey
+
+在設定頁可以加上：
+
+- **驗證器 App（TOTP）**：用 Google Authenticator、1Password、Bitwarden 等掃描 QR code，
+  輸入一次 App 顯示的 6 位數確認後啟用。之後登入要先輸入密碼，再輸入當下的驗證碼；每組
+  驗證碼只能用一次，容許前後 30 秒的時間誤差，所以主機與手機的時間要正確（NTP）。
+- **Passkey**：用裝置的指紋、臉部辨識或 PIN（或安全金鑰）直接登入，不需要密碼，也不再
+  詢問驗證碼。Passkey 綁定建立時的主機名稱：用 `http://localhost:8765`（SSH tunnel，
+  `backupctl web url` 顯示的網址）或反向代理的 HTTPS 網域都可以，但**不能用 IP 位址**
+  （例如 `http://127.0.0.1:8765`）開啟，也不能用沒有 HTTPS 的區網名稱；不同主機名稱要
+  各自建立。
+
+變更密碼、新增或移除 Passkey、啟用或關閉兩步驟驗證，以及破壞性操作（套用還原、刪除快照等）
+和設定 restic 密碼之前，都要先確認身分：輸入管理員密碼，或使用 Passkey。確認後的 5 分鐘內，
+這個瀏覽器不必再確認。變更密碼或登入方式後，其他已登入的瀏覽器會登出。驗證碼與 Passkey
+失敗和密碼錯誤共用同一個鎖定計數。
+
+**只用 Passkey**：替目前的主機名稱建立 Passkey 之後，可以在設定頁按「移除密碼」。之後只能用
+Passkey 登入與確認身分；驗證器 App 是密碼之後的第二步，會一併關閉。沒有密碼時，最後一把
+Passkey 不能移除。之後想恢復密碼，可以在設定頁「設定密碼」（先用 Passkey 確認身分），或
+在主機上執行 `sudo backupctl web passwd`。
+
+設定存在 `/etc/homelab-backup-web/factors.json`（root、0600）。手機或 Passkey 遺失時，在
+主機上查看或全部移除，之後只用密碼即可登入，再到設定頁重新設定。已經移除密碼時，要先用
+`sudo backupctl web passwd` 設定新密碼：
+
+```bash
+sudo backupctl web 2fa status
+sudo backupctl web 2fa reset
+sudo backupctl web passwd   # 只用 Passkey 而 Passkey 遺失時
+```
+
+## 指令名稱
+
+指令依操作對象分組，`backupctl --help` 列出全部。舊名稱在 1.5 前仍可使用：
+會先印一行 `WARNING` 指出新名稱，再執行新指令。
+
+| 舊名稱 | 新名稱 |
+|---|---|
+| `list` | `services` |
+| `init` | `repo init` |
+| `check` | `repo check` |
+| `maintenance` | `repo maintain` |
+| `unlock` | `repo unlock` |
+| `delete-snapshot` | `snapshots delete` |
+| `apply` | `restore apply` |
+| `cleanup-restores` | `restore clean` |
+| `config backup` | `config export` |
+| `config restore` | `config import` |
+| `docs`（離線 GUIDE.html 已移除） | `web url` |
+
+服務 ID 剛好是 `delete`、`apply` 或 `clean` 時，`snapshots delete`、`restore apply`、
+`restore clean` 會被當成指令；請改用 `backupctl snapshots -- delete` 或
+`backupctl restore -- apply` 指定服務。
+
 ## 全新安裝
 
 `backupctl` 是單一靜態 Go binary（`linux/amd64` 與 `linux/arm64`），主機不需要
 Python。安裝只需要這一個檔案：systemd units、helper Dockerfile、
-`config.yaml.example` 與 `GUIDE.html` 都已嵌入 binary。從 GitHub Releases 下載
+`config.yaml.example` 與網頁介面都已嵌入 binary。從 GitHub Releases 下載
 對應架構的 `backupctl-linux-amd64`（ARM 主機為 `backupctl-linux-arm64`）與同一個
 Release 內的 `backupctl-SHA256SUMS`，驗證後安裝：
 
@@ -87,15 +235,13 @@ sudo ./install.sh
 cd ~/Apps
 git clone https://github.com/flier268/homelab-backup.git
 cd homelab-backup
-(cd docs && pnpm install --frozen-lockfile && pnpm run build)   # 產生 GUIDE.html，可略過
+(cd web && pnpm install --frozen-lockfile && pnpm run build)   # 產生網頁介面，可略過
 scripts/go-test.sh build
 sudo dist/backupctl-linux-amd64 install
 ```
 
-`scripts/go-test.sh build` 在根目錄有 `GUIDE.html` 時以 `-tags embedguide` 將其嵌入；
-沒有時仍可建置，但會提示 guide 未嵌入，`backupctl install --help` 也會註明，安裝時
-警告該 release 沒有 `backupctl docs`。Release 的 binary 一律嵌入 CI 建置並測試過的
-`GUIDE.html`。
+`scripts/go-test.sh build` 會嵌入 `webui/dist`；沒有時仍可建置，但網頁只會顯示提示頁，
+`backupctl install --help` 也會註明。Release 的 binary 一律嵌入 CI 建置並測試過的網頁介面。
 
 `backupctl install` 會：
 
@@ -103,7 +249,7 @@ sudo dist/backupctl-linux-amd64 install
    （與先前的 `install.sh` 相同）；
 2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
    複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
-   Dockerfile 與 `GUIDE.html`，以及建置並測試過的 per-release Docker helper image
+   Dockerfile，以及建置並測試過的 per-release Docker helper image
    標籤（`volume-helper-image`）；
 3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
 4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
@@ -160,22 +306,49 @@ helper image）。
 安裝器只有在 binary、Docker helper、launcher 與 systemd units 全部準備完成後才
 原子切換 `current`；失敗時目前版本仍維持啟用。
 
-升級後可由桌面使用者開啟目前版本隨附的離線指南與設定檔編輯器：
+### 回到前一版
+
+`upgrade` 不會降版。要回到前一版，用保留的 `previous` release 重新安裝：
 
 ```bash
-backupctl docs
+sudo /usr/local/lib/homelab-backup/previous/backupctl install
+```
+
+從含網頁介面與任意 repository 的版本回到 1.2.1 或更早的版本時，先確認：
+
+1. **config.yaml 要補回完整欄位。** 新版只要求 `host_id` 與 `repository`，其餘
+   路徑有預設值；舊版要求每個路徑欄位都寫明，且必須有 `rclone_config`、不認得
+   `repository_env_file`。回滾前依 `config.yaml.example` 把省略的欄位補回，否則
+   舊版的 `validate` 與備份會拒絕這份設定。非 rclone 的 repository（本機、sftp、
+   s3…）在舊版無法使用。
+2. **新版匯出的設定封存不一定能由舊版匯入。** 沒有 `rclone.conf` 或含
+   `repository.env` 的封存，舊版 `config import` 會在事前檢查就失敗，不會改動
+   任何檔案；請用新版匯入，或在回滾前以舊版重新匯出。
+3. **先停用網頁介面。** 舊版沒有 `web` 指令：
+
+   ```bash
+   sudo systemctl disable --now homelab-backup-web.service
+   ```
+
+   `/etc/homelab-backup-web/`（網頁設定與密碼）不受影響，再升級時沿用。
+
+指南與設定檔編輯器在網頁介面內（見「網頁介面」）；顯示網址：
+
+```bash
+sudo backupctl web url
 ```
 
 接著：
 
-1. 設定 OneDrive rclone remote。
-2. 編輯 `/etc/homelab-backup/config.yaml`。
-3. 建立各服務的 `backup.yaml`。
-4. 執行 `sudo backupctl validate`。
-5. 執行 `sudo backupctl init` 建立全新 repository。
-6. 手動備份並完成還原測試。
-7. 執行 `sudo backupctl config backup`，貼入 SSH 公鑰並加密災難復原必要設定。
-8. 最後才啟用 systemd timers。
+1. 編輯 `/etc/homelab-backup/config.yaml`：通常只需要 `host_id` 與 `repository`，
+   其餘路徑都有預設值（見下方「備份目的地」）。
+2. 建立各服務的 `backup.yaml`。
+3. 執行 `sudo backupctl validate`。
+4. 執行 `sudo backupctl repo test` 確認 repository 可連線；顯示尚未初始化（exit 10）時，
+   執行 `sudo backupctl repo init` 建立全新 repository。
+5. 手動備份並完成還原測試。
+6. 執行 `sudo backupctl config export`，貼入 SSH 公鑰並加密災難復原必要設定。
+7. 最後才啟用 systemd timers。
 
 服務 ID、顯示名稱與部署目錄彼此獨立。例如：
 
@@ -206,7 +379,9 @@ Docker helper images：
 sudo backupctl uninstall
 ```
 
-預設保留 `/etc/homelab-backup`、`/var/lib/homelab-backup` 與
+網頁介面服務也會一併停用並停止。
+
+預設保留 `/etc/homelab-backup`、`/etc/homelab-backup-web`、`/var/lib/homelab-backup` 與
 `/var/cache/homelab-backup`，方便稍後重新安裝。若確定連本機設定、密碼、state、
 staging、restore workspace 與 cache 都不再需要，可明確要求清除：
 
@@ -216,15 +391,46 @@ sudo backupctl uninstall --purge
 
 兩種模式都不會移除安裝器透過 APT 安裝的共用系統套件、遠端 Restic repository，
 也不會刪除 `/srv/stacks` 或 `/srv/data`。執行中的手動 `backupctl` 程序仍在使用
-release 時，解除安裝會拒絕刪除程式檔。
+release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在執行時，會列出它們的 unit 名稱。
+
+## 備份目的地
+
+`repository` 直接交給 restic，任何 restic backend 都可以使用：
+
+| 目的地 | `repository` 範例 | 額外設定 |
+|---|---|---|
+| 本機磁碟、NAS 掛載 | `/mnt/backup/restic/server-a` | 無 |
+| sftp | `sftp:backup@nas.lan:/srv/restic/server-a` | root 的 `~/.ssh` 金鑰與 `known_hosts` |
+| rest-server | `rest:https://nas.lan:8000/server-a` | 無（帳密可寫在 URL，輸出時會遮蔽） |
+| S3 相容、B2、Azure、GCS、Swift | `s3:https://s3.example.com/bucket/server-a` | `repository_env_file` |
+| rclone remote（OneDrive 等） | `rclone:onedrive:Backups/restic/server-a` | `rclone_config` |
+
+- `repository_env_file`（選填）：backend 憑證，例如 `AWS_ACCESS_KEY_ID`、`B2_ACCOUNT_KEY`。
+  每行一個 `KEY=VALUE`，不處理引號或變數展開；檔案必須是 root-owned `0600`。
+  `RESTIC_*` 密碼與 repository、`RCLONE_CONFIG`、`PATH`、`LD_*` 等不可在此設定。
+  建議放在 `/etc/homelab-backup/repository.env`，`config export` 才會一併封存。
+- `rclone_config`（選填）：只有 `rclone:` repository 需要。以
+  `sudo rclone config --config /etc/homelab-backup/rclone/rclone.conf` 建立 remote，
+  名稱需與 `repository` 中的 remote 相同；有設定時才需要 `rclone` 指令。
+- 本機 repository 不可與 `staging_root`、`restore_root` 重疊，也不可被 path source 涵蓋。
+- `sudo backupctl repo test` 以 `restic cat config` 測試連線：exit 0 表示可用，
+  10 表示位置可連線但尚未 `init`，1 表示無法連線或密碼錯誤。
+
+`services_root`、`password_file`、`staging_root`、`restore_root`、`state_root`、
+`cache_root`、`lock_file` 與 `volume_helper_image` 省略時使用 `config.yaml.example`
+註解中的預設值。注意：省略這些欄位的設定檔無法被 1.2.x 以前的版本讀取，
+回滾到舊版前請先補回。
 
 ## 災難復原必要設定
+
+封存內容為 `restic-password`、`config.yaml`，以及存在時的 `rclone/rclone.conf` 與
+`repository.env`。還原會整個替換 `/etc/homelab-backup`。
 
 在要保存 archive 的目錄執行（Git 模式需為 private Git repository 的工作目錄，例如
 本專案的 private fork）：
 
 ```bash
-sudo backupctl config backup
+sudo backupctl config export
 ```
 
 Git 保存模式只在該目錄建立並提交加密 archive：
@@ -240,7 +446,7 @@ configs/homelab-backup-configs.zip.age
 加密，並先確認 `/run` 確實位於 tmpfs。Git 模式只提交密文，另一模式會產生
 timestamped 密文。
 
-`backupctl config backup` 與 `backupctl config restore` 是 binary 內建的子指令（1.1.0
+`backupctl config export` 與 `backupctl config import` 是 binary 內建的子指令（1.1.0
 之前的 release 以 `backup-configs.sh` 與 `restore-configs.sh` 提供，選項、提示與 exit
 code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使用者身分執行的步驟（讀取、
 發布、移除 archive）則以 `runuser` 執行同一個 binary；發布狀態不確定時 exit code 為
@@ -274,7 +480,7 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
   等非 Btrfs filesystem 可作一般 file-level、best-effort path source；斷線或
   automount 尚未就緒時不保證可用，metadata 與 POSIX 語意取決於 filesystem
   及 mount options，且不提供 snapshot consistency。
-- 所有 Compose YAML、`compose.env_file`、Restic 密碼與 rclone 設定必須是
+- 所有 Compose YAML、`compose.env_file`、Restic 密碼、rclone 設定與 `repository_env_file` 必須是
   root-owned、不可 group/world write 的普通檔案，且不可為 symlink。Compose
   不載入隱含 `.env` 或外部 `COMPOSE_*` 設定；需要插值時必須在 manifest 明確設定：
 
@@ -291,26 +497,26 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
   進行但標記為 best-effort，例如服務已停用時的 `docker exec ... pg_dump`。無法判斷
   容器狀態（例如 Docker daemon 無回應）時仍會執行 action 並警告。`actions.restore`
   不接受此欄位。
-  完整欄位、writer 判定與 Btrfs 限制請見 `GUIDE.html`。
+  完整欄位、writer 判定與 Btrfs 限制請見網頁介面的指南。
 
 從預設加密檔（目前目錄的 `configs/homelab-backup-configs.zip.age`）放回系統，依提示
 貼入 SSH 私鑰並解密：
 
 ```bash
-sudo backupctl config restore
+sudo backupctl config import
 ```
 
 非互動執行時需明確加上 `--yes`：
 
 ```bash
-sudo backupctl config restore --yes \
+sudo backupctl config import --yes \
   /safe/path/configs.zip.age
 ```
 
 換 KEY 不必重新讀取目前系統設定。輸入舊私鑰解密，接著貼入新公鑰：
 
 ```bash
-sudo backupctl config backup --rotate configs/homelab-backup-configs.zip.age
+sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
 ```
 
 指令會先以舊私鑰解密並驗證 archive 內容，再以新 age KEY 加密並原子替換。
@@ -393,7 +599,7 @@ sudo backupctl restore --all \
 existing/rebuild mode。`--yes` 只確認執行，不授權新路徑，也不會略過空間保護。
 現有部署必須通過本機 manifest 交叉驗證；snapshot manifest 不能改寫目標。
 
-只有實際 `restore --apply` 或 `backupctl apply` 會執行
+只有實際 `restore --apply` 或 `backupctl restore apply` 會執行
 `actions.restore`；只下載 snapshot 不執行。固定順序為
 `before → 還原資料 → after → finally → 恢復服務 → on_success`，失敗則在
 `finally` 後執行 `on_failure`，再停止 action 額外啟動的 containers 並完成
@@ -415,7 +621,7 @@ sudo install -o root -g root -m 0600 \
   /srv/stacks/minecraft/backup.yaml
 
 sudo backupctl validate
-sudo backupctl apply minecraft \
+sudo backupctl restore apply minecraft \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID \
   --start --yes
 ```
@@ -434,6 +640,4 @@ rollback，因此不支援由這個流程直接覆寫；請將它視為獨立管
 
 請以實際輸出的 restore ID 與審核後選定的服務目錄取代範例值。只有部分 target
 存在的混合狀態一律拒絕。歷史 snapshot、刪除與 restore workspace 清理方式請見
-`GUIDE.html`。
-
-完整說明請開啟 `GUIDE.html`。
+網頁介面的指南。災難復原所需的步驟都寫在本 README，主機無法開啟網頁時也能照做。

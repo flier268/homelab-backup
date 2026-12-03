@@ -3,6 +3,7 @@ package configops
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,7 +17,7 @@ import (
 // user-side directory creation.
 var run runner.Func = runner.Run
 
-// Backup is "backupctl config backup": encrypt restic-password,
+// Backup is "backupctl config export": encrypt restic-password,
 // rclone.conf and config.yaml of the live configuration for a pasted SSH
 // public key, and either commit the archive into the Git checkout in the
 // working directory or write a timestamped archive there; with --rotate,
@@ -28,7 +29,7 @@ func Backup(args []string) error {
 		return nil
 	}
 	if !isRoot() {
-		return errs.ExitMessage("ERROR: backupctl config backup must be run as root; use sudo backupctl config backup.")
+		return errs.ExitMessage("ERROR: backupctl config export must be run as root; use sudo backupctl config export.")
 	}
 	if err := requireAge(); err != nil {
 		return err
@@ -62,8 +63,8 @@ func Backup(args []string) error {
 	}
 	defer lock.release()
 
-	for _, source := range configSources() {
-		if !regularNoSymlink(source) {
+	for _, member := range configSources() {
+		if source := filepath.Join(configDir, member.installed); !regularNoSymlink(source) {
 			return die("required source is missing or is a symlink: %s", source)
 		}
 	}
@@ -94,12 +95,17 @@ func Backup(args []string) error {
 	return die("invalid choice.")
 }
 
-func configSources() []string {
-	return []string{
-		filepath.Join(configDir, "restic-password"),
-		filepath.Join(configDir, "rclone", "rclone.conf"),
-		filepath.Join(configDir, "config.yaml"),
+// configSources returns the live file of every config member to bundle:
+// the required ones always, the optional ones when they exist.
+func configSources() []configMember {
+	var sources []configMember
+	for _, m := range configMembers {
+		if m.optional && !exists(filepath.Join(configDir, m.installed)) {
+			continue
+		}
+		sources = append(sources, m)
 	}
+	return sources
 }
 
 // acquireConsistentGlobalLock takes the global operation lock named by the
@@ -143,9 +149,9 @@ func (s *session) createPlainArchive() (string, error) {
 			return "", errs.FromOS(err)
 		}
 	}
-	for i, name := range []string{"restic-password", "rclone.conf", "config.yaml"} {
-		target := filepath.Join(source, name)
-		if err := copyFile(configSources()[i], target); err != nil {
+	for _, member := range configSources() {
+		target := filepath.Join(source, path.Base(member.archive))
+		if err := copyFile(filepath.Join(configDir, member.installed), target); err != nil {
 			return "", err
 		}
 		if err := os.Chown(target, bundleOwner[0], bundleOwner[1]); err != nil {

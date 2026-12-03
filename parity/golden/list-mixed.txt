@@ -1,6 +1,6 @@
 scenario: list-mixed
 description: list shows DUE, next-at, retry-at, missed and disabled-schedule reasons
-command: backupctl list
+command: backupctl services
 exit: 0
 
 == calls ==

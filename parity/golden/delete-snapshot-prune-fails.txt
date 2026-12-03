@@ -1,6 +1,6 @@
 scenario: delete-snapshot-prune-fails
 description: a failing prune after a deletion is reported with context
-command: backupctl delete-snapshot beta 33333333 --yes --prune
+command: backupctl snapshots delete beta 33333333 --yes --prune
 exit: 1
 
 == calls ==

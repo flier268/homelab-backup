@@ -62,11 +62,13 @@ func mode(t *testing.T, path string) os.FileMode {
 
 // host is one sandboxed installation target.
 type host struct {
-	t    *testing.T
-	root string
-	fake *runnertest.Fake
-	out  *bytes.Buffer
-	err  *bytes.Buffer
+	// taskUnits is what "systemctl list-units homelab-backup-task-*" prints.
+	taskUnits string
+	t         *testing.T
+	root      string
+	fake      *runnertest.Fake
+	out       *bytes.Buffer
+	err       *bytes.Buffer
 	// fail, when set, decides the result of a call: a non-nil error makes
 	// it fail. Calls it does not fail get the default answers below.
 	fail func(argv []string) error
@@ -87,11 +89,10 @@ func newHost(t *testing.T) *host {
 	}
 	self := filepath.Join(t.TempDir(), "backupctl-linux-amd64")
 	must(t, os.WriteFile(self, []byte("backupctl binary"), 0o755))
-	saved := []any{root, rootUID, rootGID, selfExecutable, guide}
+	saved := []any{root, rootUID, rootGID, selfExecutable}
 	root, rootUID, rootGID, selfExecutable = h.root, os.Geteuid(), os.Getegid(), self
-	guide = []byte("<html>guide</html>")
 	t.Cleanup(func() {
-		root, rootUID, rootGID, selfExecutable, guide = saved[0].(string), saved[1].(int), saved[2].(int), saved[3].(string), saved[4].([]byte)
+		root, rootUID, rootGID, selfExecutable = saved[0].(string), saved[1].(int), saved[2].(int), saved[3].(string)
 	})
 	h.out, h.err = &bytes.Buffer{}, &bytes.Buffer{}
 	t.Cleanup(stdio.Swap(h.out, h.err))
@@ -140,6 +141,8 @@ func (h *host) handle(argv []string, opts runner.Options) (runner.Result, error)
 	case strings.HasPrefix(cmd, "systemctl disable --now "):
 		delete(h.active, argv[3])
 		delete(h.enabled, argv[3])
+	case strings.HasPrefix(cmd, "systemctl list-units --plain --no-legend --state=active homelab-backup-task-*"):
+		return runner.Result{Stdout: h.taskUnits}, nil
 	case strings.HasPrefix(cmd, "systemctl stop "):
 		delete(h.active, argv[2])
 	}
@@ -211,7 +214,7 @@ func (h *host) argvs(prefix string) [][]string {
 }
 
 // Install publishes one release with the binary, lease,
-// guide, Dockerfile and helper metadata as current, running the
+// Dockerfile and helper metadata as current, running the
 // expected commands in order.
 func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	h := newHost(t)
@@ -235,7 +238,6 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	}{
 		"backupctl":               {"backupctl binary", 0o755},
 		".lease":                  {"", 0o644},
-		"GUIDE.html":              {"<html>guide</html>", 0o644},
 		"Dockerfile.volume-rsync": {readRepo(t, "Dockerfile.volume-rsync"), 0o644},
 	} {
 		path := filepath.Join(release, name)
@@ -287,6 +289,7 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 		{"docker", "run", "--rm", "--network", "none", fmt.Sprintf("sha256:%064x", 1), "rsync", "--version"},
 		{filepath.Join(release, "backupctl"), "--version"},
 		{"systemctl", "daemon-reload"},
+		{"systemctl", "try-restart", WebService},
 	}
 	if len(got) != 2+len(wantRest) || !reflect.DeepEqual(got[2:], wantRest) {
 		t.Errorf("commands = %q\nwant %q", got[2:], wantRest)
@@ -297,7 +300,7 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	if entries := h.libEntries(); !reflect.DeepEqual(entries, []string{"current", "install.lock", "releases"}) {
 		t.Errorf("library root holds %v", entries)
 	}
-	if h.out.String() != "Installed. Timers are not enabled yet.\n" {
+	if !strings.HasPrefix(h.out.String(), "Installed. Timers are not enabled yet.\nWeb UI: sudo backupctl web passwd") {
 		t.Errorf("stdout = %q", h.out.String())
 	}
 	if h.err.String() != "" {
@@ -655,15 +658,12 @@ func TestCurrentMustBeASymlinkIntoTheReleaseStore(t *testing.T) {
 	}
 }
 
-func TestInstallWithoutAnEmbeddedGuideWarns(t *testing.T) {
+// The offline guide is gone: the web UI is part of the binary.
+func TestInstallWritesNoGuide(t *testing.T) {
 	h := newHost(t)
-	guide = nil
 	release := h.mustInstall()
 	if exists(filepath.Join(release, "GUIDE.html")) {
 		t.Error("GUIDE.html installed")
-	}
-	if !strings.Contains(h.err.String(), "built without GUIDE.html") {
-		t.Errorf("stderr = %q", h.err.String())
 	}
 }
 

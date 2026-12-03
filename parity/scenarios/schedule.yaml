@@ -80,12 +80,17 @@ defaults:
 scenarios:
 - name: list-mixed
   description: list shows DUE, next-at, retry-at, missed and disabled-schedule reasons
+  command: [services]
+  expect_exit: 0
+
+- name: deprecated-list-alias
+  description: the 1.2 name "list" prints one deprecation WARNING and runs "services"
   command: [list]
   expect_exit: 0
 
 - name: list-invalid-manifest
   description: list reports an invalid manifest and still lists the others
-  command: [list]
+  command: [services]
   expect_exit: 1
   services:
     - {dir: ok, compose: null, manifest: "version: 1\nservice: ok\nschedule: {cron: '0 0 1 1 *'}\nretention: {keep_last: 1}\nconsistency: {mode: files}\n"}
@@ -94,7 +99,7 @@ scenarios:
 
 - name: list-invalid-state
   description: a corrupt state file is reported per service
-  command: [list]
+  command: [services]
   expect_exit: 1
   state:
     daily: "[1, 2]\n"

@@ -1,6 +1,6 @@
 scenario: apply-needs-yes
 description: apply without --yes is refused
-command: backupctl apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001
+command: backupctl restore apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001
 exit: 1
 
 == calls ==
@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: []
+ERROR: [apply]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

@@ -1,6 +1,6 @@
 scenario: init-repository
 description: init runs restic init
-command: backupctl init
+command: backupctl repo init
 exit: 0
 
 == calls ==

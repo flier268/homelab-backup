@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/backupstate"
@@ -300,4 +301,72 @@ func CmdInit(c types.GlobalConfig) error {
 	}
 	_, err = run([]string{"restic", "init"}, runner.Options{Env: env})
 	return err
+}
+
+// RepoTestUninitialised is the exit status of "backupctl repo-test" when
+// the repository location is reachable but holds no restic repository
+// (restic's own status 10 for this case).
+const RepoTestUninitialised = 10
+
+// resticNoRepository is how restic before 0.17 (which had no status 10)
+// reports a location without a repository.
+var resticNoRepository = []string{"Is there a repository at the following location?", "repository does not exist"}
+
+// CmdRepoTest checks that the configured repository is reachable, opens
+// with the password and is initialised, with "restic cat config". It
+// prints OK or the reason and returns exit status 0, 10 (reachable but not
+// initialised: run "backupctl repo init") or 1.
+func CmdRepoTest(c types.GlobalConfig) error {
+	env, err := resticEnv(c)
+	if err != nil {
+		return err
+	}
+	repository := RedactRepository(str(c["repository"]))
+	res, err := run([]string{"restic", "cat", "config", "--no-lock"}, runner.Options{Env: env, Capture: true, NoCheck: true, Timeout: 5 * time.Minute})
+	if err != nil {
+		return err
+	}
+	switch {
+	case res.ReturnCode == 0:
+		fmt.Fprintf(stdio.Out, "OK: repository %s is reachable and initialised\n", repository)
+		return nil
+	case res.ReturnCode == RepoTestUninitialised || containsAny(res.Stderr, resticNoRepository):
+		fmt.Fprintf(stdio.Err, "ERROR: repository %s is not initialised; run \"backupctl repo init\"\n", repository)
+		return errs.Exit(RepoTestUninitialised)
+	}
+	if detail := strings.TrimSpace(res.Stderr); detail != "" {
+		fmt.Fprintln(stdio.Err, detail)
+	}
+	return errs.Die(fmt.Sprintf("repository %s is unreachable or the password is wrong (restic exit status %d)", repository, res.ReturnCode))
+}
+
+// RedactRepository hides the password of a URL-style repository
+// ("rest:https://user:secret@host/" becomes "rest:https://user:***@host/").
+func RedactRepository(repository string) string {
+	scheme, rest, ok := strings.Cut(repository, "://")
+	if !ok {
+		return repository
+	}
+	host, path, _ := strings.Cut(rest, "/")
+	userinfo, hostname, ok := strings.Cut(host, "@")
+	if !ok {
+		return repository
+	}
+	if user, _, hasPassword := strings.Cut(userinfo, ":"); hasPassword {
+		userinfo = user + ":***"
+	}
+	redacted := scheme + "://" + userinfo + "@" + hostname
+	if strings.Contains(rest, "/") {
+		redacted += "/" + path
+	}
+	return redacted
+}
+
+func containsAny(s string, fragments []string) bool {
+	for _, f := range fragments {
+		if strings.Contains(s, f) {
+			return true
+		}
+	}
+	return false
 }

@@ -9,7 +9,6 @@
 //	    .lease                    shared flock while a process uses the release
 //	    volume-helper-image       {"tag":"homelab/volume-rsync:release.XXXXXX","image_id":"sha256:..."}
 //	    Dockerfile.volume-rsync   to rebuild a pruned helper image
-//	    GUIDE.html                for backupctl docs
 //	/usr/local/lib/homelab-backup/current -> releases/release.XXXXXX
 //	/usr/local/sbin/backupctl -> /usr/local/lib/homelab-backup/releases/release.XXXXXX/backupctl
 //

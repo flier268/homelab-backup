@@ -90,7 +90,7 @@ func TestPathSourceRejectsEveryRuntimeAndLocalRepositoryOverlap(t *testing.T) {
 	source := src("id", "data", "path", sourcePath)
 	m := withSources(t, root, []any{source}, nil)
 	for _, key := range []string{"staging_root", "restore_root", "cache_root", "state_root",
-		"password_file", "rclone_config", "lock_file"} {
+		"password_file", "rclone_config", "repository_env_file", "lock_file"} {
 		_, err := ValidatePathSourcePolicy(types.GlobalConfig{key: filepath.Join(sourcePath, "control")}, m, source)
 		wantKind(t, err, errs.Invalid)
 		if !strings.Contains(err.Error(), key) {

@@ -1,6 +1,6 @@
 scenario: maintenance-unlock-fails
 description: a failing stale-lock cleanup only warns
-command: backupctl maintenance --dry-run
+command: backupctl repo maintain --dry-run
 exit: 0
 
 == calls ==

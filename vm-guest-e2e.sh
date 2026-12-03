@@ -28,7 +28,7 @@
 #   maint        check 7: maintenance commands with Go, then restic check
 #   interrupt    check 9: SIGINT during a stop-mode copy
 #   systemd      check 10: backup unit and OnFailure= through systemd
-#   configops    check 11: backupctl config backup / restore / --rotate and a
+#   configops    check 11: backupctl config export / restore / --rotate and a
 #                tampered archive (tripwire)
 #   launcher     the installed binary's release lease, helper image tag and
 #                rebuild, docs and inventory as a non-root user
@@ -39,7 +39,7 @@
 #   upgrade      (only when named; needs a clean VM) install the old Python
 #                release from HOMELAB_E2E_OLD_TREE, back up, then install this
 #                release over it twice and check timers, state, repository,
-#                status, backup, restore and config restore
+#                status, backup, restore and config import
 #   upgradego    (only when named; needs a clean VM) install the published
 #                Go release archive HOMELAB_E2E_OLD_TREE (1.1.0) with its
 #                install.sh, back up, then run its "backupctl upgrade"
@@ -169,6 +169,131 @@ impl_bin() {
 other_impl() { [[ "$1" == py ]] && echo go || echo py; }
 
 # run IMPL LABEL ARGS...: run one backupctl command; sets RC, OUT and ERR.
+# web_smoke sets the web UI password, runs homelab-backup-web.service and
+# signs in with curl: the session cookie, the dashboard (this host's
+# services) and the snapshot list (restic in the service's sandbox).
+web_smoke() {
+  local base=$1 jar
+  jar="$(mktemp)"
+  printf '%s\n' 'e2e web password 1' | "$GO" web passwd --stdin >"$base.passwd" 2>&1
+  expect "backupctl web passwd --stdin sets the password" test -s /etc/homelab-backup-web/admin-password
+  systemctl start homelab-backup-web.service
+  local up=0
+  for _ in $(seq 1 30); do
+    curl -fsS http://127.0.0.1:8765/api/healthz >/dev/null 2>&1 && { up=1; break; }
+    sleep 1
+  done
+  expect "homelab-backup-web.service answers on 127.0.0.1:8765" test "$up" = 1
+  expect "the web UI refuses a foreign Host header (421)" bash -c \
+    "[[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example:8765' http://127.0.0.1:8765/) == 421 ]]"
+  expect "the web UI signs in" curl -fsS -c "$jar" -H 'Content-Type: application/json' \
+    -d '{"password":"e2e web password 1"}' -o "$base.login" http://127.0.0.1:8765/api/login
+  expect "the dashboard lists this host's services" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/dashboard | tee '$base.dashboard' | grep -q '\"service\":'"
+  expect "the snapshot list works inside the web service's sandbox" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/snapshots | tee '$base.snapshots' | grep -q '\"snapshots\":'"
+  # Tasks run as transient units outside the web service's sandbox.
+  local csrf task status=""
+  csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' "$base.login")"
+  web_post() {
+    curl -sS -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$2" \
+      -o "$base.post" -w '%{http_code}' "http://127.0.0.1:8765$1"
+  }
+  # wait_task: waits for the task created by the last web_post; sets
+  # task and status.
+  wait_task() {
+    task="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$base.post")"
+    status=""
+    for _ in $(seq 1 600); do
+      status="$(curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task" | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')"
+      [[ "$status" == starting || "$status" == running ]] || break
+      sleep 1
+    done
+    curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task/log?offset=0" >>"$base.task-log" || true
+  }
+  expect "a web backup task starts" test "$(web_post /api/tasks '{"kind":"backup"}')" = 201
+  wait_task
+  expect "the web backup task $task succeeded (status $status)" test "$status" = succeeded
+  expect "the task's transient unit was collected" bash -c \
+    "! systemctl list-units --all --no-legend 'homelab-backup-task-$task.service' | grep -q ."
+  local check_was_enabled=0
+  systemctl is-enabled --quiet homelab-backup-check.timer && check_was_enabled=1
+  expect "the web UI enables the check timer" test "$(web_post /api/timers/homelab-backup-check.timer '{"enabled":true}')" = 204
+  expect "the check timer is enabled" systemctl is-enabled --quiet homelab-backup-check.timer
+  expect "the web UI disables the check timer" test "$(web_post /api/timers/homelab-backup-check.timer '{"enabled":false}')" = 204
+  expect "the check timer is disabled again" bash -c "! systemctl is-enabled --quiet homelab-backup-check.timer"
+  ((check_was_enabled)) && systemctl enable --now homelab-backup-check.timer >/dev/null 2>&1
+
+  # Writes from inside the hardened web unit: config.yaml in /etc, a
+  # backup.yaml below services_root, the global lock in /run.
+  web_put() {
+    curl -sS -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -H "If-Match: \"$2\"" \
+      -X PUT --data-binary "@$3" -o "$base.put" -w '%{http_code}' "http://127.0.0.1:8765$1"
+  }
+  # doc_body FILE [EXTRA]: {"content": FILE's content + EXTRA} for a PUT.
+  doc_body() {
+    python3 -c 'import json, sys; print(json.dumps({"content": open(sys.argv[1]).read() + (sys.argv[2] if len(sys.argv) > 2 else "")}))' "$@"
+  }
+  json_field() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$@"; }
+  local etag original="$base.config-original"
+  cp -- "$CFG" "$original"
+  curl -fsS -b "$jar" http://127.0.0.1:8765/api/config >"$base.config"
+  etag="$(json_field "$base.config" etag)"
+  doc_body "$original" $'# written by the web UI e2e\n' >"$base.config-body"
+  expect "the web UI saves config.yaml" test "$(web_put /api/config "$etag" "$base.config-body")" = 200
+  expect "config.yaml has the web UI's change" grep -qx '# written by the web UI e2e' "$CFG"
+  expect "config.yaml stays root:root 0600" test "$(stat -c '%U:%G %a' "$CFG")" = "root:root 600"
+  expect "the previous config.yaml was kept as a .bak" bash -c "compgen -G '$CFG.bak.*' >/dev/null"
+  local saved
+  saved="$(json_field "$base.put" etag)"
+  expect "a save with a stale If-Match is refused (412)" test "$(web_put /api/config "$etag" "$base.config-body")" = 412
+  doc_body "$original" >"$base.config-body"
+  expect "the web UI restores the original config.yaml" test "$(web_put /api/config "$saved" "$base.config-body")" = 200
+  expect "config.yaml is the original again" cmp -s "$original" "$CFG"
+
+  local manifest="$STACKS/stopsvc/backup.yaml" manifest_original="$base.manifest-original"
+  cp -- "$manifest" "$manifest_original"
+  curl -fsS -b "$jar" 'http://127.0.0.1:8765/api/manifest?dir=stopsvc' >"$base.manifest"
+  printf '%s' '{"cron":"0 5 1 1 *","enabled":true,"retry_after":"","max_lateness":""}' >"$base.schedule-body"
+  expect "the web UI edits the stopsvc schedule" \
+    test "$(web_put '/api/manifest/schedule?dir=stopsvc' "$(json_field "$base.manifest" etag)" "$base.schedule-body")" = 200
+  expect "the stopsvc schedule changed in place" grep -qx '  cron: "0 5 1 1 \*"' "$manifest"
+  expect "the rest of stopsvc's backup.yaml is unchanged" bash -c \
+    "diff <(sed '/^schedule:/,/^[a-z]/d' '$manifest_original') <(sed '/^schedule:/,/^[a-z]/d' '$manifest')"
+  doc_body "$manifest_original" >"$base.manifest-body"
+  expect "the web UI restores stopsvc's backup.yaml" \
+    test "$(web_put '/api/manifest?dir=stopsvc' "$(json_field "$base.put" etag)" "$base.manifest-body")" = 200
+  expect "stopsvc's backup.yaml is the original again" cmp -s "$manifest_original" "$manifest"
+  rm -f -- "$CFG".bak.* "$manifest".bak.*
+
+  expect "the web UI reads the backup service's journal" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/units/homelab-backup.service/log | grep -q '\"log\":'"
+  expect "the storage page sees the restic password file" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/storage | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)[\"password_file\"][\"exists\"] else 1)'"
+
+  # A downloaded restore, then the destructive path: wrong password,
+  # then a confirmed clean.
+  expect "a web restore (download) task starts" test "$(web_post /api/tasks '{"kind":"restore","services":["stopsvc"]}')" = 201
+  wait_task
+  expect "the web restore task $task succeeded (status $status)" test "$status" = succeeded
+  local restore_id
+  restore_id="$(curl -fsS -b "$jar" http://127.0.0.1:8765/api/restores |
+    python3 -c 'import json,sys; r=[x["id"] for x in json.load(sys.stdin)["restores"] if x["service"]=="stopsvc"]; print(r[0] if r else "")')"
+  expect "the restores page lists the download ($restore_id)" test -n "$restore_id"
+  expect "restore apply with a wrong password is refused (403) and nothing starts" test \
+    "$(web_post /api/tasks "{\"kind\":\"restore-apply\",\"services\":[\"stopsvc\"],\"restore_id\":\"$restore_id\",\"confirm\":\"stopsvc\",\"admin_password\":\"not the password\"}")" = 403
+  expect "restore clean without the confirmation word is refused (422)" test \
+    "$(web_post /api/tasks "{\"kind\":\"restore-clean\",\"targets\":[\"stopsvc/$restore_id\"],\"confirm\":\"stopsvc\",\"admin_password\":\"e2e web password 1\"}")" = 422
+  expect "a confirmed restore clean starts" test \
+    "$(web_post /api/tasks "{\"kind\":\"restore-clean\",\"targets\":[\"stopsvc/$restore_id\"],\"confirm\":\"delete\",\"admin_password\":\"e2e web password 1\"}")" = 201
+  wait_task
+  expect "the web restore clean task $task succeeded (status $status)" test "$status" = succeeded
+  expect "the downloaded restore is gone" test ! -e "$RESTORES/stopsvc/$restore_id"
+
+  systemctl stop homelab-backup-web.service
+  rm -f "$jar"
+}
+
 run() {
   local impl=$1 label=$2 base bin
   shift 2
@@ -512,21 +637,18 @@ verify_installed_layout() {
   expect "installed backupctl --version matches the source version" test \
     "$("$GO" --version)" = "backupctl $(sed -n 's/^const Version = "\([0-9.]*\)"$/\1/p' "$SOURCE_TREE/internal/version/version.go")"
   local expected="./.lease ./Dockerfile.volume-rsync ./backupctl ./volume-helper-image"
-  [[ -f "$release/GUIDE.html" ]] && expected+=" ./GUIDE.html"
-  if "$GO" install --help | grep -q 'This build embeds GUIDE.html.'; then
-    expect "the embedded GUIDE.html is installed" test -f "$release/GUIDE.html"
-  else
-    note "this backupctl does not embed GUIDE.html"
+  if ! "$GO" install --help | grep -q 'This build embeds the web UI.'; then
+    note "this backupctl does not embed the web UI (placeholder page only)"
   fi
   if [[ -n "$RELEASE_ARCHIVE" ]]; then
-    expect "the release archive's binary embeds GUIDE.html" bash -c \
-      "'$GO' install --help | grep -q 'This build embeds GUIDE.html.'"
+    expect "the release archive's binary embeds the web UI" bash -c \
+      "'$GO' install --help | grep -q 'This build embeds the web UI.'"
   fi
   expect "the installed units are the embedded copies of systemd/" bash -c \
     "for f in '$SOURCE_TREE'/systemd/*; do cmp -s \"\$f\" /etc/systemd/system/\$(basename \"\$f\") || exit 1; done"
   expect "the release's helper Dockerfile is the embedded copy" \
     cmp -s "$SOURCE_TREE/Dockerfile.volume-rsync" "$release/Dockerfile.volume-rsync"
-  expect "the release holds only the binary, lease, helper metadata, Dockerfile and guide" test \
+  expect "the release holds only the binary, lease, helper metadata and Dockerfile" test \
     "$(cd "$release" && find . -mindepth 1 | sort | tr '\n' ' ')" = \
     "$(tr ' ' '\n' <<<"$expected" | sort | tr '\n' ' ')"
   verify_no_python_installed "${1:-}"
@@ -847,7 +969,7 @@ phase_setup() {
     expect "$timer is not active (no scheduled run can interfere)" \
       bash -c "! systemctl is-active --quiet $timer"
   done
-  run go init init
+  run go init repo init
   expect_rc 0 'Go init creates the local repository'
   run py init init-again
   expect "Python init on the Go-initialised repository fails" test "$RC" -ne 0
@@ -1464,11 +1586,11 @@ assert s["last_result"] == "success" and (dt.datetime.now(dt.timezone.utc) - whe
 
 phase_maint() {
   section check7 "maintenance commands with Go"
-  run go maint-dry maintenance --dry-run
+  run go maint-dry repo maintain --dry-run
   expect_rc 0 "Go maintenance --dry-run"
-  run go maint maintenance
+  run go maint repo maintain
   expect_rc 0 "Go maintenance"
-  run go check check
+  run go check repo check
   expect_rc 0 "Go check"
   local victim
   victim="$(restic_ snapshots --json --tag service:slowsvc | python3 -c '
@@ -1476,7 +1598,7 @@ import json, sys
 items = sorted(json.load(sys.stdin), key=lambda s: s["time"])
 print(items[0]["id"] if len(items) > 1 else "")')"
   if [[ -n "$victim" ]]; then
-    run go delete-snapshot delete-snapshot slowsvc "${victim:0:8}" --yes
+    run go delete-snapshot snapshots delete slowsvc "${victim:0:8}" --yes
     expect_rc 0 "Go delete-snapshot slowsvc ${victim:0:8} --yes"
     # Compare IDs: later snapshots still name the deleted one as "parent".
     expect "the deleted snapshot is gone from the repository" bash -c \
@@ -1489,10 +1611,10 @@ print(items[0]["id"] if len(items) > 1 else "")')"
   expect_rc 0 "Go restore files-svc (download only)"
   expect "a restore workspace exists before cleanup" bash -c \
     "[[ -n \"\$(find '$RESTORES' -mindepth 2 -maxdepth 2 -type d)\" ]]"
-  run go cleanup-restores cleanup-restores --all --yes
+  run go cleanup-restores restore clean --all --yes
   expect_rc 0 "Go cleanup-restores --all --yes"
   expect "no restore workspace remains" bash -c "[[ -z \"\$(find '$RESTORES' -mindepth 2 -maxdepth 2)\" ]]"
-  run go unlock unlock
+  run go unlock repo unlock
   expect_rc 0 "Go unlock"
   expect "lock released after maintenance" lock_free
   if restic_locking check >"$LOGS/restic-check.log" 2>&1; then
@@ -1669,13 +1791,13 @@ start_other_units() {
 # ---------------------------------------------------------------- check 11
 
 # config_ops_backup LABEL TREE [CMD...]: create a timestamped archive in
-# TREE with CMD (default: the installed "backupctl config backup"; the
+# TREE with CMD (default: the installed "backupctl config export"; the
 # upgrade phases pass an old release's ./backup-configs.sh) through a pty;
 # sets ARCHIVE. TRIPWIRE_ON=0 drops the python tripwire from its PATH.
 config_ops_backup() {
   local label=$1 tree=$2 rc path_prefix="" name
   shift 2
-  (($#)) || set -- "$GO" config backup
+  (($#)) || set -- "$GO" config export
   name="$(basename "$1")${2:+ $2}${3:+ $3}"
   ARCHIVE=
   rm -f -- "$tree"/homelab-backup-configs-*.zip.age
@@ -1704,7 +1826,7 @@ $(cat "$E2E/age-key.pub")" -- env PATH="$path_prefix$PATH" "$@") >"$LOGS/configo
 }
 
 # config_ops_restore LABEL TREE ARCHIVE [KEY]: restore ARCHIVE with the
-# installed "backupctl config restore --yes" in TREE (python tripwire on),
+# installed "backupctl config import --yes" in TREE (python tripwire on),
 # the private KEY (default $E2E/age-key) on stdin, and check the config came
 # back.
 config_ops_restore() {
@@ -1713,11 +1835,11 @@ config_ops_restore() {
   printf '# e2e mutation\n' >>"$CFG"
   make_tripwire
   (cd "$tree" && PATH="$TRIPWIRE/bin:$PATH" \
-    "$GO" config restore --yes "$archive" <"$key") >"$LOGS/configops-restore-$label.log" 2>&1
+    "$GO" config import --yes "$archive" <"$key") >"$LOGS/configops-restore-$label.log" 2>&1
   rc=$?
   tail -n 8 "$LOGS/configops-restore-$label.log" | sed 's/^/    | /'
-  expect "$label: backupctl config restore --yes succeeds (exit $rc)" test "$rc" -eq 0
-  expect "$label: backupctl config restore used no python" test ! -s "$TRIPWIRE/log"
+  expect "$label: backupctl config import --yes succeeds (exit $rc)" test "$rc" -eq 0
+  expect "$label: backupctl config import used no python" test ! -s "$TRIPWIRE/log"
   sed 's/^/      python: /' "$TRIPWIRE/log" | head
   after="$(sha256sum "$CFG" | cut -d' ' -f1)"
   expect "$label: config.yaml is back to the archived content" test "$before" = "$after"
@@ -1727,7 +1849,7 @@ config_ops_restore() {
 }
 
 # config_ops_rotate LABEL ARCHIVE: re-encrypt ARCHIVE for a new key with
-# "backupctl config backup --rotate" through a pty: paste the old private
+# "backupctl config export --rotate" through a pty: paste the old private
 # key, end it with Ctrl-D, then paste the new public key.
 config_ops_rotate() {
   local label=$1 archive=$2 rc before
@@ -1737,11 +1859,11 @@ config_ops_rotate() {
   make_tripwire
   (cd "$(dirname "$archive")" && "${HELPER[@]}" pty-run --timeout 120 --input "$(cat "$E2E/age-key")
 $(printf '\004')
-$(cat "$E2E/age-key2.pub")" -- env PATH="$TRIPWIRE/bin:$PATH" "$GO" config backup --rotate "$archive") \
+$(cat "$E2E/age-key2.pub")" -- env PATH="$TRIPWIRE/bin:$PATH" "$GO" config export --rotate "$archive") \
     >"$LOGS/configops-rotate-$label.log" 2>&1
   rc=$?
   tail -n 6 "$LOGS/configops-rotate-$label.log" | sed 's/^/    | /'
-  expect "$label: backupctl config backup --rotate succeeds (exit $rc)" bash -c \
+  expect "$label: backupctl config export --rotate succeeds (exit $rc)" bash -c \
     "[[ $rc == 0 ]] && grep -q 'Re-encrypted with the new key: $archive' '$LOGS/configops-rotate-$label.log'"
   expect "$label: --rotate used no python" test ! -s "$TRIPWIRE/log"
   expect "$label: the archive was replaced" test "$before" != "$(sha256sum "$archive" | cut -d' ' -f1)"
@@ -1753,7 +1875,7 @@ $(cat "$E2E/age-key2.pub")" -- env PATH="$TRIPWIRE/bin:$PATH" "$GO" config backu
   # A wrong key leaves the archive alone.
   before="$(sha256sum "$archive" | cut -d' ' -f1)"
   (cd "$(dirname "$archive")" && "${HELPER[@]}" pty-run --timeout 120 --input "$(cat "$E2E/age-key")
-$(printf '\004')" -- "$GO" config backup --rotate "$archive") >"$LOGS/configops-rotate-wrong-$label.log" 2>&1
+$(printf '\004')" -- "$GO" config export --rotate "$archive") >"$LOGS/configops-rotate-wrong-$label.log" 2>&1
   rc=$?
   expect "$label: --rotate with the wrong key fails and keeps the archive (exit $rc)" bash -c \
     "[[ $rc != 0 ]] && grep -q 'decryption failed; the old archive was not changed' '$LOGS/configops-rotate-wrong-$label.log' &&
@@ -1761,7 +1883,7 @@ $(printf '\004')" -- "$GO" config backup --rotate "$archive") >"$LOGS/configops-
 }
 
 phase_configops() {
-  section check11 "backupctl config backup / restore with the installed backupctl"
+  section check11 "backupctl config export / restore with the installed backupctl"
   config_ops_backup installed "$SOURCE_TREE" || return
   config_ops_restore installed "$SOURCE_TREE" "$ARCHIVE"
   config_ops_rotate installed "$ARCHIVE"
@@ -1777,9 +1899,9 @@ phase_configops() {
   age --encrypt -R "$E2E/age-key.pub" -o "$work/bad.zip.age" "$work/bad.zip"
   local before
   before="$(sha256sum "$CFG" | cut -d' ' -f1)"
-  (cd "$SOURCE_TREE" && "$GO" config restore --yes "$work/bad.zip.age" <"$E2E/age-key") >"$LOGS/configops-tamper.log" 2>&1
+  (cd "$SOURCE_TREE" && "$GO" config import --yes "$work/bad.zip.age" <"$E2E/age-key") >"$LOGS/configops-tamper.log" 2>&1
   rc=$?
-  expect "backupctl config restore rejects an archive with unexpected members (exit $rc)" bash -c \
+  expect "backupctl config import rejects an archive with unexpected members (exit $rc)" bash -c \
     "[[ $rc != 0 ]] && grep -q 'unexpected or missing files' '$LOGS/configops-tamper.log'"
   expect "the rejected archive left config.yaml unchanged" test "$before" = "$(sha256sum "$CFG" | cut -d' ' -f1)"
   expect "the rejected archive left no plaintext workspace in /run" bash -c \
@@ -1787,7 +1909,7 @@ phase_configops() {
   # A non-tmpfs runtime is never used for plaintext: not testable without
   # remounting /run; covered by internal/configops.
   run go validate-after-configops validate
-  expect_rc 0 "validate after the config restore"
+  expect_rc 0 "validate after the config import"
 }
 
 # ------------------------------------------------------------ launcher
@@ -1857,16 +1979,8 @@ phase_launcher() {
   expect "stopsvc container is running after the backup" wait_running e2e-stop-app
 
   STEP=$((STEP + 1))
-  base=$LOGS/$(printf '%03d' "$STEP")-docs-tester
-  (cd /home/tester && sudo -u tester env HOME=/home/tester "$GO" docs) >"$base.out" 2>"$base.err" </dev/null
-  rc=$?
-  sed 's/^/    | /' "$base.err" | tail -n 4
-  if ((rc == 0)); then
-    ok "backupctl docs as tester opened the installed guide"
-  else
-    expect "backupctl docs as tester found $release/GUIDE.html (no browser in the VM; exit $rc)" \
-      grep -q "$release/GUIDE.html" "$base.err"
-  fi
+  base=$LOGS/$(printf '%03d' "$STEP")-web-ui
+  web_smoke "$base"
   STEP=$((STEP + 1))
   base=$LOGS/$(printf '%03d' "$STEP")-inventory-tester
   (cd /home/tester && sudo -u tester "$GO" inventory /home/tester/homelab-backup/systemd) >"$base.out" 2>"$base.err" </dev/null
@@ -1904,7 +2018,7 @@ phase_uninstall() {
   expect "backupctl uninstall used no python" test ! -s "$TRIPWIRE/log"
   expect "launcher removed" test ! -e /usr/local/sbin/backupctl -a ! -L /usr/local/sbin/backupctl
   expect "$LIB_ROOT removed" test ! -e "$LIB_ROOT"
-  for unit in homelab-backup.service homelab-backup.timer homelab-backup-notify@.service; do
+  for unit in homelab-backup.service homelab-backup.timer homelab-backup-notify@.service homelab-backup-web.service; do
     expect "$unit removed" test ! -e "/etc/systemd/system/$unit"
   done
   expect "the release helper image $tag was removed" bash -c "! docker image inspect '$tag' >/dev/null 2>&1"
@@ -2155,7 +2269,7 @@ phase_upgradego() {
   old_tag="$(release_tag "$old_release")"
 
   build_fixture
-  run go init-old init
+  run go init-old repo init
   expect_rc 0 "$old_version initialises the repository"
   run go backup-old backup files-svc stopsvc
   expect_rc 0 "$old_version backs up files-svc and stopsvc"
@@ -2258,7 +2372,7 @@ phase_gounit() {
   mkdir -p "$root_tree" "$user_tree"
   local tree
   for tree in "$root_tree" "$user_tree"; do
-    tar -C "$ROOT_DIR" --exclude=./dist --exclude=./docs/node_modules \
+    tar -C "$ROOT_DIR" --exclude=./dist --exclude=./web/node_modules --exclude=./web/dist \
       -cf - . | tar -C "$tree" -xf -
   done
   chmod 0700 "$root_tree"

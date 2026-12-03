@@ -1,6 +1,6 @@
 scenario: apply-outside-restore-root
 description: a restore directory outside restore_root is refused
-command: backupctl apply demo /srv/parity/20260101-000000-000000001 --yes
+command: backupctl restore apply demo /srv/parity/20260101-000000-000000001 --yes
 exit: 1
 
 == calls ==

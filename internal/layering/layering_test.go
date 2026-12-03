@@ -121,7 +121,7 @@ func TestImportsMatchDeclarations(t *testing.T) {
 }
 
 // The module root package only embeds the files backupctl install writes
-// (assets.go); internal/install is its one importer.
+// and serves (assets.go); internal/install and internal/web import it.
 func TestOnlyInstallImportsTheEmbeddedAssets(t *testing.T) {
 	const assets = "github.com/flier268/homelab-backup"
 	err := filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
@@ -133,8 +133,8 @@ func TestOnlyInstallImportsTheEmbeddedAssets(t *testing.T) {
 			return err
 		}
 		for _, spec := range file.Imports {
-			if p, _ := strconv.Unquote(spec.Path.Value); p == assets && filepath.Base(filepath.Dir(path)) != "install" {
-				t.Errorf("%s imports the embedded assets package; only internal/install may", path)
+			if p, _ := strconv.Unquote(spec.Path.Value); p == assets && !map[string]bool{"install": true, "web": true}[filepath.Base(filepath.Dir(path))] {
+				t.Errorf("%s imports the embedded assets package; only internal/install and internal/web may", path)
 			}
 		}
 		return nil

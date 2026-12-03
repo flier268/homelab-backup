@@ -1,6 +1,6 @@
 scenario: delete-snapshot-other-service
 description: a snapshot of another service or host is refused
-command: backupctl delete-snapshot alpha 44444444 --yes
+command: backupctl snapshots delete alpha 44444444 --yes
 exit: 1
 
 == calls ==

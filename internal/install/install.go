@@ -21,13 +21,6 @@ var Packages = []string{
 	"btrfs-progs", "util-linux",
 }
 
-// guide is the embedded GUIDE.html (nil in builds without it); tests
-// replace it.
-var guide = homelabbackup.Guide
-
-// GuideEmbedded reports whether this binary carries GUIDE.html.
-func GuideEmbedded() bool { return len(guide) > 0 }
-
 // asset returns an embedded repository file.
 func asset(name string) ([]byte, error) {
 	return homelabbackup.Files.ReadFile(name)
@@ -130,13 +123,6 @@ func (in *installer) run() error {
 	}
 	if err := copySelf(filepath.Join(next, "backupctl")); err != nil {
 		return err
-	}
-	if GuideEmbedded() {
-		if err := writeFile(filepath.Join(next, "GUIDE.html"), guide, 0o644); err != nil {
-			return errs.FromOS(err)
-		}
-	} else {
-		warn("this backupctl was built without GUIDE.html; `backupctl docs` will not be available for this release")
 	}
 
 	// Prepare every shared runtime dependency before publishing. A failure
@@ -385,7 +371,13 @@ func (in *installer) publish() error {
 	if err := pruneReleases(newRelease, in.oldRelease); err != nil {
 		return err
 	}
+	// A running web UI moves to the new release; a stopped one stays off.
+	if err := bestEffort("systemctl", "try-restart", WebService); err != nil {
+		return err
+	}
 	fmt.Fprintln(stdio.Out, "Installed. Timers are not enabled yet.")
+	fmt.Fprintln(stdio.Out, "Web UI: sudo backupctl web passwd, then sudo systemctl enable --now "+WebService+
+		", then open http://localhost:8765/ (from another computer: ssh -L 8765:127.0.0.1:8765 this-host).")
 	return nil
 }
 

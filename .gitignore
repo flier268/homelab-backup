@@ -7,12 +7,13 @@ homelab-backup-configs-*.zip.age
 configs/restic-password
 configs/rclone.conf
 configs/config.yaml
+configs/repository.env
 
-GUIDE.html
-docs/node_modules/
-docs/dist/
-docs/coverage/
-docs/*.tsbuildinfo
+web/node_modules/
+web/dist/
+webui/dist/
+web/coverage/
+web/*.tsbuildinfo
 
 # Go port build output (scripts/go-test.sh build)
 /dist/

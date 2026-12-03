@@ -287,3 +287,23 @@ func TestActionUserAndExecutableAreChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestRcloneIsRequiredOnlyForRcloneRepositories(t *testing.T) {
+	f := newValidate(t, testManifest(t, t.TempDir(), nil))
+	delete(f.config, "rclone_config")
+	f.config["repository"] = "sftp:backup@nas:/restic"
+	f.missing["rclone"] = true
+	_, stderr := captureOutput(t)
+	must(t, CmdValidate(f.config))
+	if slices.Contains(f.calls, "which rclone") {
+		t.Fatalf("rclone looked up for an sftp repository: %v (%q)", f.calls, stderr)
+	}
+
+	f.config["repository"] = "rclone:remote:restic"
+	stdout, stderr := captureOutput(t)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
+	items := summary(t, stderr.String())
+	if !slices.ContainsFunc(items, func(s string) bool { return strings.Contains(s, "uses rclone but rclone_config is not set") }) {
+		t.Fatalf("%q %q", items, stdout)
+	}
+}

@@ -46,7 +46,7 @@ func TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault(t *testing.T
 			t.Errorf("%s still active or enabled", unit)
 		}
 	}
-	if len(h.argvs("systemctl disable --now ")) != len(TimerNames) {
+	if len(h.argvs("systemctl disable --now ")) != len(TimerNames)+1 {
 		t.Errorf("disable calls = %q", h.argvs("systemctl disable --now "))
 	}
 	if len(h.argvs("systemctl stop ")) != len(ServiceNames) {
@@ -130,6 +130,13 @@ func TestUninstallerRefusesToRemoveAnActiveRelease(t *testing.T) {
 	if err == nil || err.Error() != "ERROR: an active process still uses release: "+releases[0] {
 		t.Fatalf("uninstall = %v", err)
 	}
+	// A web UI task holds the lease: the refusal names its unit.
+	h.taskUnits = "homelab-backup-task-20261203T040417-accd7749.service loaded active running homelab-backup web task\n"
+	err = Uninstall(true)
+	if err == nil || !strings.Contains(err.Error(), "web UI tasks are still running; wait for them or cancel them with: systemctl stop homelab-backup-task-20261203T040417-accd7749.service") {
+		t.Fatalf("uninstall with a task = %v", err)
+	}
+	h.taskUnits = ""
 	for _, kept := range append([]string{launcherPath, currentRoot, "etc/homelab-backup/config.yaml"}, unitPaths()...) {
 		if !exists(h.path(kept)) {
 			t.Errorf("%s was removed", kept)
@@ -159,7 +166,7 @@ func TestUninstallRefusesWhenATimerStaysActive(t *testing.T) {
 		return previous(argv, opts)
 	}
 	err := Uninstall(false)
-	if err == nil || err.Error() != "ERROR: could not disable and stop systemd timer: homelab-backup-check.timer" {
+	if err == nil || err.Error() != "ERROR: could not disable and stop systemd unit: homelab-backup-check.timer" {
 		t.Fatalf("uninstall = %v", err)
 	}
 	if !exists(h.path(launcherPath)) {

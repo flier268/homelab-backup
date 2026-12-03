@@ -15,7 +15,7 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 開發時可直接執行 `dist/backupctl-linux-amd64`（或在 Linux 上 `go run ./cmd/backupctl`）。
 只有從 `/usr/local/lib/homelab-backup/releases/release.*/backupctl`（即
 `/usr/local/sbin/backupctl` 指向的位置）執行時，binary 才會取得 release lease 並
-使用 release 的 helper image 與 `GUIDE.html`；其他位置一律視為開發執行，不讀
+使用 release 的 helper image；其他位置一律視為開發執行，不讀
 `current`、不改環境變數。
 
 `go test ./...` 也包含 `internal/shelltest`：仍保留的 shell（`install.sh` shim 與
@@ -23,7 +23,7 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 repository 合約；shim 的案例以假的 binary 在 bash 中執行 `install.sh`。
 `backupctl install`／`uninstall` 的測試在 `internal/install`（以 fake runner 取代
 apt-get、docker、systemctl，於暫存 root 下執行完整安裝、rollback、pruning 與 lease
-檢查），`backupctl config backup`／`restore` 的測試在 `internal/configops`（真實的
+檢查），`backupctl config export`／`import` 的測試在 `internal/configops`（真實的
 `age`、`ssh-keygen` 與 `git`，或注入失敗的假 `age`）。需要 root 或 `runuser` 的案例
 在非 root 時明確 skip，於 VM 內以 root 執行。
 
@@ -40,7 +40,7 @@ sudo HOMELAB_BACKUP_INTEGRATION=1 \
 subvolume。`./vm-test.sh test` 與 `./vm-test.sh e2e gounit` 會以 root 執行它們。
 
 Release archive 與 workflow 使用同一支 `scripts/build-release-archive.sh VERSION REV
-GUIDE_HTML BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
+BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
 
 ## 靜態檢查
 
@@ -77,8 +77,8 @@ maintenance、finally 清理與 capture inventory 驗證。
    完成後才發布 Compose files 與 manifest
 5. 執行互動式 `sudo backupctl restore`，確認預設全選與鍵盤操作
 6. 在隔離環境測試 `--apply --start`
-7. 以測試 SSH key 執行 `backupctl config backup`、`backupctl config restore` 與
-   `config backup --rotate`
+7. 以測試 SSH key 執行 `backupctl config export`、`backupctl config import` 與
+   `config export --rotate`
 
 ## 一次性 QEMU VM
 
@@ -117,8 +117,8 @@ git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed
 
 ### 端對端測試
 
-先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`（根目錄有
-`GUIDE.html` 時會嵌入），或以 `HOMELAB_VM_RELEASE_ARCHIVE` 指定
+先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`（有
+`webui/dist` 時會嵌入網頁介面），或以 `HOMELAB_VM_RELEASE_ARCHIVE` 指定
 `scripts/build-release-archive.sh` 產生的 release archive，再執行：
 
 ```bash
@@ -140,7 +140,7 @@ HOMELAB_VM_OLD_TREE=/path/homelab-backup-1.1.0.tar.gz \
 `dist/backupctl-linux-amd64` 單獨複製到空目錄，以 `./backupctl install` 安裝
 （單檔安裝，並確認目錄內只有該 binary）；有 release archive 時從解開的 archive
 執行其 `install.sh` shim。接著檢查 release 目錄、`/usr/local/sbin/backupctl`
-symlink、lease、helper image 標籤、嵌入的 `GUIDE.html`，以及 units 與 helper
+symlink、lease、helper image 標籤、網頁介面服務 unit，以及 units 與 helper
 Dockerfile 和 `systemd/`、`Dockerfile.volume-rsync` 完全相同。安裝與之後的每個
 Go 指令都在 PATH 最前面放一組 `python3` tripwire：呼叫會被記錄，phase 結束時若有
 紀錄即判定 `FAIL`。
@@ -159,7 +159,7 @@ mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再�
 接著建立 files、stop、hooks、live、Btrfs snapshot 等真實 Docker Compose 服務與
 本機 restic repository，逐項驗證：唯讀指令、備份內容與 inventory、服務狀態、
 交叉還原與重建、鎖、排程、maintenance、`run_as` 身分、SIGINT、每個 systemd unit
-的 `systemctl start`、`backupctl config backup`／`restore`（timestamped archive、
+的 `systemctl start`、`backupctl config export`／`import`（timestamped archive、
 還原、`--rotate` 換 KEY 與錯誤 KEY、被竄改的 archive 被拒）、launcher（重新安裝時
 執行中的 `backupctl` 持有 lease，其 release 保留、helper image 被刪後自動重建），
 以及 `backupctl uninstall`（有 lease holder 時拒絕、沒有時完整移除並保留設定與
@@ -178,7 +178,7 @@ repository）。
 `HOMELAB_VM_RELEASE_ARCHIVE` 與單筆 `SHA256SUMS`，在舊版 `backupctl` 執行中執行
 1.1.0 的 `backupctl upgrade`。接著確認舊程序正常結束、舊 release 保留為
 `previous`、timers 與 state 沿用、新版能讀取並還原舊 snapshot、舊 archive 能以
-`backupctl config restore` 還原、新版 `upgrade` 回報已是最新，最後再以 archive 的
+`backupctl config import` 還原、新版 `upgrade` 回報已是最新，最後再以 archive 的
 `install.sh` 安裝一次並清除舊 release 與其 helper image。
 
 每項斷言印出 `PASS`／`FAIL`（另有不影響結果的 `NOTE`）。

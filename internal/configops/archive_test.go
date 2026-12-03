@@ -278,3 +278,41 @@ func TestRemoveArchive(t *testing.T) {
 	_, err = mainErr(t, "remove-archive", other)
 	wantError(t, err, "not an owned regular file")
 }
+
+func TestArchiveOptionalMembers(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "plain")
+	os.MkdirAll(filepath.Join(source, "configs"), 0o700)
+	for name, content := range map[string]string{"restic-password": "pw", "config.yaml": "cfg", "repository.env": "K=v\n"} {
+		os.WriteFile(filepath.Join(source, "configs", name), []byte(content), 0o600)
+	}
+	archive := filepath.Join(dir, "configs.zip")
+	if _, err := mainErr(t, "create-archive", source, archive); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.OpenReader(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range r.File {
+		names = append(names, f.Name)
+	}
+	r.Close()
+	if strings.Join(names, ",") != "configs/restic-password,configs/config.yaml,configs/repository.env" {
+		t.Fatal(names)
+	}
+	dest := filepath.Join(dir, "extracted")
+	if _, err := mainErr(t, "extract-archive", archive, dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "configs", "rclone.conf")); !os.IsNotExist(err) {
+		t.Fatalf("rclone.conf extracted: %v", err)
+	}
+
+	// A required member is still required.
+	os.Remove(filepath.Join(source, "configs", "config.yaml"))
+	if _, err := mainErr(t, "create-archive", source, filepath.Join(dir, "incomplete.zip")); err == nil {
+		t.Fatal("archive without config.yaml created")
+	}
+}

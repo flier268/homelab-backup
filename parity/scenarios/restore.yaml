@@ -152,7 +152,7 @@ scenarios:
 
 - name: apply-rebuild
   description: apply on a host where the data target and its parent are missing recreates ancestors from inventory metadata
-  command: [apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001, --yes]
+  command: [restore, apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001, --yes]
   files:
     /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
     /srv/parity/data/demo: null
@@ -167,7 +167,7 @@ scenarios:
 
 - name: apply-existing
   description: apply of a prepared restore directory over an existing deployment
-  command: [apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001, --yes]
+  command: [restore, apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001, --yes]
   files:
     /srv/parity/data/demo: {type: dir, mode: '0755'}
     /srv/parity/data/demo/a.txt: "local alpha\n"
@@ -178,24 +178,24 @@ scenarios:
 
 - name: apply-needs-yes
   description: apply without --yes is refused
-  command: [apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001]
+  command: [restore, apply, demo, /var/lib/homelab-backup/restores/demo/20260101-000000-000000001]
   expect_exit: 1
 
 - name: apply-outside-restore-root
   description: a restore directory outside restore_root is refused
-  command: [apply, demo, /srv/parity/20260101-000000-000000001, --yes]
+  command: [restore, apply, demo, /srv/parity/20260101-000000-000000001, --yes]
   files:
     /srv/parity/20260101-000000-000000001: {type: dir, mode: '0700'}
   expect_exit: 1
 
 - name: apply-bad-restore-id
   description: a restore directory name that is not a restore ID is refused
-  command: [apply, demo, /var/lib/homelab-backup/restores/demo/latest, --yes]
+  command: [restore, apply, demo, /var/lib/homelab-backup/restores/demo/latest, --yes]
   expect_exit: 1
 
 - name: cleanup-restores-all
   description: cleanup-restores --all --yes removes every downloaded restore
-  command: [cleanup-restores, --all, --yes]
+  command: [restore, clean, --all, --yes]
   files:
     /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
     /var/lib/homelab-backup/restores/demo/20260101-000000-000000001: {type: dir, mode: '0700'}
@@ -207,7 +207,7 @@ scenarios:
 
 - name: cleanup-restores-targets
   description: cleanup-restores SERVICE/ID removes only that restore; a missing one is reported
-  command: [cleanup-restores, demo/20260101-000000-000000001, demo/20260109-000000-000000009, --yes]
+  command: [restore, clean, demo/20260101-000000-000000001, demo/20260109-000000-000000009, --yes]
   files:
     /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
     /var/lib/homelab-backup/restores/demo/20260101-000000-000000001: {type: dir, mode: '0700'}
@@ -216,22 +216,22 @@ scenarios:
 
 - name: cleanup-restores-needs-yes
   description: cleanup-restores without --yes is refused
-  command: [cleanup-restores, --all]
+  command: [restore, clean, --all]
   expect_exit: 1
 
 - name: cleanup-restores-both
   description: targets together with --all is refused
-  command: [cleanup-restores, --all, demo/20260101-000000-000000001, --yes]
+  command: [restore, clean, --all, demo/20260101-000000-000000001, --yes]
   expect_exit: 1
 
 - name: cleanup-restores-invalid-target
   description: a target that is not SERVICE/RESTORE_ID is refused
-  command: [cleanup-restores, ../etc, --yes]
+  command: [restore, clean, ../etc, --yes]
   expect_exit: 1
 
 - name: cleanup-restores-stray-entry
   description: --all refuses a restore root containing an unexpected directory
-  command: [cleanup-restores, --all, --yes]
+  command: [restore, clean, --all, --yes]
   files:
     /var/lib/homelab-backup/restores/demo: {type: dir, mode: '0700'}
     /var/lib/homelab-backup/restores/demo/notes: {type: dir, mode: '0700'}

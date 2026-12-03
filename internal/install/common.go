@@ -14,6 +14,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/stdio"
+	"github.com/flier268/homelab-backup/internal/units"
 )
 
 // Installed paths (before root is prepended).
@@ -46,35 +47,15 @@ var (
 // at returns an installed path below root.
 func at(path string) string { return filepath.Join(root, path) }
 
-// UnitNames are the systemd units install ships and uninstall removes:
-// every file of systemd/ in the repository.
-var UnitNames = []string{
-	"homelab-backup.service",
-	"homelab-backup.timer",
-	"homelab-backup-maintenance.service",
-	"homelab-backup-maintenance.timer",
-	"homelab-backup-check.service",
-	"homelab-backup-check.timer",
-	"homelab-backup-status.service",
-	"homelab-backup-status.timer",
-	"homelab-backup-notify@.service",
-}
+// The unit lists live in package units, shared with the web UI.
+var (
+	UnitNames    = units.UnitNames
+	TimerNames   = units.TimerNames
+	ServiceNames = units.ServiceNames
+)
 
-// TimerNames are the timers uninstall disables first.
-var TimerNames = []string{
-	"homelab-backup.timer",
-	"homelab-backup-maintenance.timer",
-	"homelab-backup-check.timer",
-	"homelab-backup-status.timer",
-}
-
-// ServiceNames are the services uninstall stops after the timers.
-var ServiceNames = []string{
-	"homelab-backup.service",
-	"homelab-backup-maintenance.service",
-	"homelab-backup-check.service",
-	"homelab-backup-status.service",
-}
+// WebService is the web UI's unit.
+const WebService = units.WebService
 
 var (
 	helperTagRE    = regexp.MustCompile(`^homelab/volume-rsync:release\.[A-Za-z0-9]+$`)

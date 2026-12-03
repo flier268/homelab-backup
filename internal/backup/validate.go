@@ -3,6 +3,7 @@ package backup
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/flier268/homelab-backup/internal/actions"
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -132,7 +133,15 @@ func CmdValidate(c types.GlobalConfig) error {
 		ready = append(ready, readyManifest{m, label})
 	}
 	needsDocker := slices.ContainsFunc(schemaValid, manifest.RequiresDocker)
-	required := []string{"restic", "rclone", "rsync"}
+	repository, rcloneConfig := str(c["repository"]), str(c["rclone_config"])
+	usesRclone := strings.HasPrefix(repository, "rclone:")
+	required := []string{"restic", "rsync"}
+	if usesRclone || rcloneConfig != "" {
+		required = []string{"restic", "rclone", "rsync"}
+	}
+	if usesRclone && rcloneConfig == "" {
+		problems = append(problems, "repository "+repository+" uses rclone but rclone_config is not set")
+	}
 	if needsDocker {
 		required = append([]string{"docker"}, required...)
 	}
@@ -169,7 +178,10 @@ func CmdValidate(c types.GlobalConfig) error {
 			}
 		}
 	}
-	for _, key := range []string{"password_file", "rclone_config"} {
+	for _, key := range []string{"password_file", "rclone_config", "repository_env_file"} {
+		if key != "password_file" && str(c[key]) == "" {
+			continue
+		}
 		if _, err := validateControlFile(str(c[key])); err != nil {
 			if !caught(err, errs.OS, errs.Invalid) {
 				return err

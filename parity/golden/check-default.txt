@@ -1,6 +1,6 @@
 scenario: check-default
 description: check runs restic check with the configured read-data subset
-command: backupctl check
+command: backupctl repo check
 exit: 0
 
 == calls ==

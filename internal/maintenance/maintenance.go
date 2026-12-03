@@ -625,7 +625,7 @@ func CmdSnapshots(c types.GlobalConfig, args SnapshotsArgs) error {
 	return err
 }
 
-// MaintenanceArgs are the arguments of "backupctl maintenance".
+// MaintenanceArgs are the arguments of "backupctl repo maintain".
 type MaintenanceArgs struct{ NoWait, DryRun bool }
 
 // CmdMaintenance recovers leftover Btrfs snapshot
@@ -727,7 +727,7 @@ func retain(c types.GlobalConfig, m types.ServiceManifest, dryRun bool, failures
 	return nil
 }
 
-// CheckArgs are the arguments of "backupctl check".
+// CheckArgs are the arguments of "backupctl repo check".
 type CheckArgs struct{ NoWait bool }
 
 // CmdCheck runs restic check, with --read-data-subset from the

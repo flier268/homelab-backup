@@ -5,7 +5,7 @@
 // The installed layout is the one internal/launcher documents. Install
 // copies the running executable (/proc/self/exe) and the files embedded in
 // the module root package (systemd units, helper Dockerfile, example
-// config.yaml and, in release builds, GUIDE.html) into a new
+// config.yaml) into a new
 // releases/release.XXXXXX, builds and smoke-tests that release's helper
 // image, then publishes the units, the /usr/local/sbin/backupctl symlink,
 // previous and current in that order, rolling every published step back
@@ -21,5 +21,5 @@
 // The module root package (github.com/flier268/homelab-backup) holds the
 // embedded files; it is outside internal/ and imports nothing.
 //
-// Allowed internal imports: errs, runner, stdio, version.
+// Allowed internal imports: errs, runner, stdio, units, version.
 package install

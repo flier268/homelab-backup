@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
 // purgedPaths are removed by "uninstall --purge" only.
-var purgedPaths = []string{"/etc/homelab-backup", "/var/lib/homelab-backup", "/var/cache/homelab-backup"}
+var purgedPaths = []string{"/etc/homelab-backup", "/etc/homelab-backup-web", "/var/lib/homelab-backup", "/var/cache/homelab-backup"}
 
 // Uninstall stops and disables the units, refuses while a process uses
 // any release, then removes the units, the launcher, the releases and
@@ -33,7 +35,8 @@ func Uninstall(purge bool) error {
 	}
 
 	installed := func(unit string) bool { return exists(filepath.Join(at(unitRoot), unit)) }
-	for _, unit := range TimerNames {
+	// The web UI service is enabled like a timer, so it is disabled too.
+	for _, unit := range append(append([]string{}, TimerNames...), WebService) {
 		if !installed(unit) {
 			continue
 		}
@@ -49,7 +52,7 @@ func Uninstall(purge bool) error {
 			return err
 		}
 		if active || enabled {
-			return fail("could not disable and stop systemd timer: %s", unit)
+			return fail("could not disable and stop systemd unit: %s", unit)
 		}
 	}
 	for _, unit := range ServiceNames {
@@ -85,6 +88,12 @@ func Uninstall(purge bool) error {
 				return errs.FromOS(err)
 			}
 			if lease == nil {
+				if tasks := runningWebTasks(); len(tasks) > 0 {
+					// The web UI is already stopped here; systemctl stop
+					// cancels a task cleanly (its KillSignal is SIGINT).
+					return fail("web UI tasks are still running; wait for them or cancel them with: systemctl stop %s",
+						strings.Join(tasks, " "))
+				}
 				return fail("an active process still uses release: %s", release)
 			}
 			defer lease.Close()
@@ -167,4 +176,21 @@ func ignoreFailure(argv ...string) error {
 		return err
 	}
 	return nil
+}
+
+// runningWebTasks lists the transient units of web UI tasks that still
+// run (they hold the release lease). Best effort: nil on any failure.
+func runningWebTasks() []string {
+	result, err := run([]string{"systemctl", "list-units", "--plain", "--no-legend", "--state=active", "homelab-backup-task-*"},
+		runner.Options{Quiet: true, Capture: true, NoCheck: true})
+	if err != nil || result.ReturnCode != 0 {
+		return nil
+	}
+	var names []string
+	for _, line := range strings.Split(result.Stdout, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && strings.HasPrefix(fields[0], "homelab-backup-task-") {
+			names = append(names, fields[0])
+		}
+	}
+	return names
 }

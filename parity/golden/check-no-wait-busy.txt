@@ -1,6 +1,6 @@
 scenario: check-no-wait-busy
 description: check --no-wait skips while the global lock is held
-command: backupctl check --no-wait
+command: backupctl repo check --no-wait
 exit: 0
 
 == calls ==

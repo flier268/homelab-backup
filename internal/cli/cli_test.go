@@ -3,11 +3,11 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/flier268/homelab-backup/internal/docs"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/maintenance"
@@ -103,13 +103,13 @@ func TestUsageErrorsExitTwoWithoutAnErrorLine(t *testing.T) {
 	refuseLock(t)
 	patch(t, &geteuid, func() int { t.Error("root check reached"); return 0 })
 	for _, argv := range [][]string{
-		nil, {"frobnicate"}, {"--bogus"}, {"list", "extra"}, {"list", "--bogus"},
-		{"delete-snapshot", "demo"}, {"apply", "demo"}, {"notify-failure"},
+		nil, {"frobnicate"}, {"--bogus"}, {"services", "extra"}, {"services", "--bogus"}, {"repo"},
+		{"snapshots", "delete", "demo"}, {"restore", "apply", "demo"}, {"notify-failure"},
 		{"restore", "--snapshot"}, {"restore", "--snapshot", "--yes"},
 		{"restore", "--restore-manifest", "--keep-manifest"},
-		{"snapshots", "a", "b"}, {"backup", "--allow-low-space=yes"}, {"check", "--dry-run"},
-		{"status", "-x"}, {"maintenance", "--no-wait", "--dry", "--x"}, {"restore", "--a"},
-		{"restore", "a", "--yes", "b"}, {"snapshots", "x", "--yes", "y"}, {"delete-snapshot", "a", "b", "--yes", "c"},
+		{"snapshots", "a", "b"}, {"backup", "--allow-low-space=yes"}, {"repo", "check", "--dry-run"},
+		{"status", "-x"}, {"repo", "maintain", "--no-wait", "--dry", "--x"}, {"restore", "--a"},
+		{"restore", "a", "--yes", "b"}, {"snapshots", "x", "--yes", "y"}, {"snapshots", "delete", "a", "b", "--yes", "c"},
 	} {
 		out, errOut := capture(t)
 		code := Main(argv)
@@ -122,7 +122,7 @@ func TestUsageErrorsExitTwoWithoutAnErrorLine(t *testing.T) {
 // Each run of positionals between options is matched against the
 // positionals still open.
 func TestPositionalsAcrossOptions(t *testing.T) {
-	a := mustParse(t, "delete-snapshot", "demo", "--yes", "01234567")
+	a := mustParse(t, "snapshots", "delete", "demo", "--yes", "01234567")
 	if a.one("service") != "demo" || a.one("snapshot") != "01234567" || !a.flag("yes") {
 		t.Fatal(a)
 	}
@@ -138,31 +138,10 @@ func TestPositionalsAcrossOptions(t *testing.T) {
 	}
 }
 
-// The docs subcommand takes no options.
-func TestDocsParserAcceptsNoOptions(t *testing.T) {
-	if a := mustParse(t, "docs"); a.cmd != "docs" {
-		t.Fatal(a.cmd)
-	}
-}
-
-// docs runs without root, the config or the backup lock.
-func TestDocsRunsWithoutRootConfigOrBackupLock(t *testing.T) {
-	patch(t, &geteuid, func() int { return 1000 })
-	patch(t, &lockFile, mustNotCall[string](t, "config_lock_file"))
-	patch(t, &cfg, mustNotCall[types.GlobalConfig](t, "cfg"))
-	refuseLock(t)
-	called := 0
-	patch(t, &cmdDocs, func() error { called++; return nil })
-	if code := Main([]string{"docs"}); code != 0 || called != 1 {
-		t.Fatalf("exit %d, called %d", code, called)
-	}
-}
-
-func TestDocsAndUpgradeErrorsAreErrorLines(t *testing.T) {
+func TestUpgradeErrorsAreErrorLines(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
-	patch(t, &cmdDocs, func() error { return errs.New(docs.DocsFailed, "no guide") })
 	patch(t, &cmdUpg, func() error { return errs.New(upgrade.UpgradeFailed, "no release") })
-	for _, argv := range [][]string{{"docs"}, {"upgrade"}} {
+	for _, argv := range [][]string{{"upgrade"}} {
 		_, errOut := capture(t)
 		if code := Main(argv); code != 1 || strings.Count(errOut.String(), "ERROR: ") != 1 || strings.Contains(errOut.String(), "BACKUPCTL_DEBUG") {
 			t.Fatalf("%q: exit %d, %q", argv, code, errOut.String())
@@ -214,8 +193,8 @@ func TestRestoreParserAcceptsExplicitLowSpaceOverride(t *testing.T) {
 
 // cleanup-restores supports selected and batch modes.
 func TestCleanupRestoresParserSupportsSelectedAndBatchModes(t *testing.T) {
-	selected := mustParse(t, "cleanup-restores", "demo/20260717-120000-000000001", "--yes")
-	batch := mustParse(t, "cleanup-restores", "--all", "--yes")
+	selected := mustParse(t, "restore", "clean", "demo/20260717-120000-000000001", "--yes")
+	batch := mustParse(t, "restore", "clean", "--all", "--yes")
 	if !reflect.DeepEqual(selected.list("targets"), []string{"demo/20260717-120000-000000001"}) || selected.flag("all") || !selected.flag("yes") {
 		t.Fatal(selected)
 	}
@@ -226,7 +205,7 @@ func TestCleanupRestoresParserSupportsSelectedAndBatchModes(t *testing.T) {
 
 // delete-snapshot accepts confirmation and prune.
 func TestDeleteSnapshotParserAcceptsConfirmationAndPrune(t *testing.T) {
-	a := mustParse(t, "delete-snapshot", "demo", "01234567", "--prune", "--yes")
+	a := mustParse(t, "snapshots", "delete", "demo", "01234567", "--prune", "--yes")
 	if a.one("service") != "demo" || a.one("snapshot") != "01234567" || !a.flag("prune") || !a.flag("yes") {
 		t.Fatal(a)
 	}
@@ -246,7 +225,7 @@ func TestNonRootSubcommandIsRejectedBeforeLoadingConfig(t *testing.T) {
 	patch(t, &cfg, mustNotCall[types.GlobalConfig](t, "cfg"))
 	patch(t, &lockFile, mustNotCall[string](t, "config_lock_file"))
 	_, errOut := capture(t)
-	if code := Main([]string{"list"}); code != 1 || !strings.HasPrefix(errOut.String(), "ERROR: ") {
+	if code := Main([]string{"services"}); code != 1 || !strings.HasPrefix(errOut.String(), "ERROR: ") {
 		t.Fatalf("exit %d, %q", code, errOut.String())
 	}
 }
@@ -283,8 +262,8 @@ func TestMainReloadsConfigIfLockFileChangesBeforeAcquisition(t *testing.T) {
 	tracking := &trackingLock{}
 	tracking.install(t)
 	var got []types.GlobalConfig
-	patchCommand(t, "list", func(c types.GlobalConfig, _ *args) error { got = append(got, c); return nil })
-	if code := Main([]string{"list"}); code != 0 {
+	patchCommand(t, "services", func(c types.GlobalConfig, _ *args) error { got = append(got, c); return nil })
+	if code := Main([]string{"services"}); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	if !reflect.DeepEqual(tracking.paths, []string{"/run/old.lock", "/run/current.lock"}) || loads != 2 {
@@ -302,9 +281,9 @@ func TestNoWaitDoesNotBlockWhileLoadingConsistentConfig(t *testing.T) {
 	patch(t, &cfg, mustNotCall[types.GlobalConfig](t, "cfg"))
 	tracking := &trackingLock{busy: true}
 	tracking.install(t)
-	patchCommand(t, "check", func(types.GlobalConfig, *args) error { t.Error("command called"); return nil })
+	patchCommand(t, "repo check", func(types.GlobalConfig, *args) error { t.Error("command called"); return nil })
 	out, _ := capture(t)
-	if code := Main([]string{"check", "--no-wait"}); code != 0 {
+	if code := Main([]string{"repo", "check", "--no-wait"}); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	if !reflect.DeepEqual(tracking.opts, []lock.Options{{NonBlocking: true}}) || !strings.HasPrefix(out.String(), "SKIP: ") {
@@ -326,15 +305,19 @@ func TestLockOptionsAndBusyReports(t *testing.T) {
 		stdout, stderr string
 	}{
 		{[]string{"run-due"}, lock.Options{NonBlocking: true, Retries: 3}, 0, "SKIP: another backup", ""},
-		{[]string{"check", "--no-wait"}, lock.Options{NonBlocking: true}, 0, "SKIP", ""},
-		{[]string{"maintenance", "--no-wait"}, lock.Options{NonBlocking: true}, 0, "SKIP", ""},
-		{[]string{"unlock"}, lock.Options{NonBlocking: true}, 1, "", "ERROR: another backupctl process is running"},
+		{[]string{"repo", "check", "--no-wait"}, lock.Options{NonBlocking: true}, 0, "SKIP", ""},
+		{[]string{"repo", "maintain", "--no-wait"}, lock.Options{NonBlocking: true}, 0, "SKIP", ""},
+		{[]string{"repo", "unlock"}, lock.Options{NonBlocking: true}, 1, "", "ERROR: another backupctl process is running"},
 		{[]string{"backup"}, lock.Options{}, 1, "", "ERROR: another backupctl process is running"},
-		{[]string{"maintenance"}, lock.Options{}, 0, "SKIP", ""},
+		{[]string{"repo", "maintain"}, lock.Options{}, 0, "SKIP", ""},
 	} {
 		tracking := &trackingLock{busy: true}
 		tracking.install(t)
-		patchCommand(t, tc.argv[0], func(types.GlobalConfig, *args) error { t.Error("command called"); return nil })
+		key := tc.argv[0]
+		if len(tc.argv) > 1 && commands[key+" "+tc.argv[1]] != nil {
+			key += " " + tc.argv[1]
+		}
+		patchCommand(t, key, func(types.GlobalConfig, *args) error { t.Error("command called"); return nil })
 		out, errOut := capture(t)
 		code := Main(tc.argv)
 		if code != tc.code || !reflect.DeepEqual(tracking.opts, []lock.Options{tc.opts}) {
@@ -430,9 +413,9 @@ func runLocked(t *testing.T, err error) (int, string) {
 	patch(t, &lockFile, func() (string, error) { return "/run/x.lock", nil })
 	patch(t, &cfg, func() (types.GlobalConfig, error) { return types.GlobalConfig{"lock_file": "/run/x.lock"}, nil })
 	(&trackingLock{}).install(t)
-	patchCommand(t, "list", func(types.GlobalConfig, *args) error { return err })
+	patchCommand(t, "services", func(types.GlobalConfig, *args) error { return err })
 	_, errOut := capture(t)
-	return Main([]string{"list"}), errOut.String()
+	return Main([]string{"services"}), errOut.String()
 }
 
 func TestErrorToExitMapping(t *testing.T) {
@@ -470,7 +453,7 @@ func TestCommandsGetTheirArguments(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		switch c.name {
-		case "docs", "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config":
+		case "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config", "web":
 		default:
 			if commands[c.name] == nil {
 				t.Errorf("parser entry %q has no command", c.name)
@@ -489,5 +472,102 @@ func TestConfigOpsForwardsArgumentsWithoutRootOrLock(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, []string{"publish-bundle", "a", "b", "--owner-uid", "5"}) {
 		t.Fatal(got)
+	}
+}
+
+// A command name of 1.2 and earlier prints one WARNING and runs its
+// replacement; the warning names the new command and the removal release.
+func TestDeprecatedCommandsForwardToTheirReplacement(t *testing.T) {
+	patch(t, &geteuid, func() int { return 0 })
+	patch(t, &lockFile, func() (string, error) { return "/run/x.lock", nil })
+	patch(t, &cfg, func() (types.GlobalConfig, error) { return types.GlobalConfig{"lock_file": "/run/x.lock"}, nil })
+	(&trackingLock{}).install(t)
+	for old, words := range deprecatedCommands {
+		key := strings.Join(words, " ")
+		if words[0] == "web" {
+			continue // TestDocsForwardsToWebURL
+		}
+		var ran *args
+		patchCommand(t, key, func(_ types.GlobalConfig, a *args) error { ran = a; return nil })
+		argv := []string{old}
+		switch key {
+		case "snapshots delete":
+			argv = append(argv, "demo", "01234567", "--yes")
+		case "restore apply":
+			argv = append(argv, "demo", "dir", "--yes")
+		}
+		_, errOut := capture(t)
+		if code := Main(argv); code != 0 || ran == nil || ran.cmd != key {
+			t.Errorf("%s: exit %d, ran %+v", old, code, ran)
+			continue
+		}
+		want := fmt.Sprintf("WARNING: \"backupctl %s\" is deprecated and will be removed in %s; use \"backupctl %s\"\n", old, RemovedIn, key)
+		if errOut.String() != want {
+			t.Errorf("%s: stderr %q, want %q", old, errOut.String(), want)
+		}
+	}
+}
+
+// "docs" opened the offline GUIDE.html; it now prints the web UI address.
+func TestDocsForwardsToWebURL(t *testing.T) {
+	var got []string
+	patch(t, &webCommand, func(a []string) error { got = a; return nil })
+	_, errOut := capture(t)
+	if code := Main([]string{"docs"}); code != 0 || !reflect.DeepEqual(got, []string{"url"}) {
+		t.Fatalf("exit %d, web %q", code, got)
+	}
+	want := "WARNING: \"backupctl docs\" is deprecated and will be removed in " + RemovedIn + "; use \"backupctl web url\"\n"
+	if errOut.String() != want {
+		t.Fatalf("%q", errOut.String())
+	}
+}
+
+// Every deprecated name points at a real command, and no new name is
+// itself deprecated.
+func TestDeprecatedNamesAreConsistent(t *testing.T) {
+	for old, words := range deprecatedCommands {
+		if words[0] == "web" {
+			// "web ..." is dispatched before the parser.
+			if findCommand("web") == nil {
+				t.Errorf("%s -> %v: no web command", old, words)
+			}
+			continue
+		}
+		if findCommand(strings.Join(words, " ")) == nil {
+			t.Errorf("%s -> %v: no such command", old, words)
+		}
+		if findCommand(old) != nil {
+			t.Errorf("%s is both deprecated and a command", old)
+		}
+	}
+	for _, c := range parserCommands {
+		if _, ok := commands[c.name]; !ok && !map[string]bool{
+			"status": true, "inventory": true, "config": true, "web": true, "upgrade": true,
+			"install": true, "uninstall": true, "notify-failure": true,
+		}[c.name] {
+			t.Errorf("%s has no handler", c.name)
+		}
+	}
+}
+
+func TestGroupWordAloneListsItsCommands(t *testing.T) {
+	_, errOut := capture(t)
+	if code := Main([]string{"repo"}); code != 2 || !strings.Contains(errOut.String(), "repo needs a command: repo init, repo test, repo check, repo maintain, repo unlock") {
+		t.Fatalf("exit %d, %q", code, errOut.String())
+	}
+}
+
+// A service whose ID is a group's command word is reached with "--".
+func TestDoubleDashReachesAServiceNamedLikeACommand(t *testing.T) {
+	a := mustParse(t, "snapshots", "--", "delete")
+	if a.cmd != "snapshots" || a.one("service") != "delete" {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "restore", "--", "apply", "clean")
+	if a.cmd != "restore" || !reflect.DeepEqual(a.list("services"), []string{"apply", "clean"}) {
+		t.Fatalf("%+v", a)
+	}
+	if a = mustParse(t, "restore", "apply", "svc", "dir"); a.cmd != "restore apply" {
+		t.Fatalf("%+v", a)
 	}
 }

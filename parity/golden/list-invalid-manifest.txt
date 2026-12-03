@@ -1,6 +1,6 @@
 scenario: list-invalid-manifest
 description: list reports an invalid manifest and still lists the others
-command: backupctl list
+command: backupctl services
 exit: 1
 
 == calls ==

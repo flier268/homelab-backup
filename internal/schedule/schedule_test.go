@@ -186,3 +186,25 @@ func TestCronInvalidExternalName(t *testing.T) {
 		t.Fatalf("external name %q, want CronSimError", got)
 	}
 }
+
+func TestLocalTimezoneName(t *testing.T) {
+	dir := t.TempDir()
+	old := localtimePath
+	t.Cleanup(func() { localtimePath = old })
+	link := dir + "/localtime"
+	if err := os.Symlink("/usr/share/zoneinfo/Asia/Taipei", link); err != nil {
+		t.Fatal(err)
+	}
+	localtimePath = link
+	if got := LocalTimezoneName(); got != "Asia/Taipei" {
+		t.Errorf("symlink: got %q", got)
+	}
+	plain := dir + "/plain"
+	if err := os.WriteFile(plain, []byte("TZif"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	localtimePath = plain
+	if got := LocalTimezoneName(); got != "" {
+		t.Errorf("regular file: got %q", got)
+	}
+}

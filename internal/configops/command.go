@@ -124,10 +124,15 @@ func Command(args []string) error {
 		return errs.Exit(2)
 	}
 	switch args[0] {
-	case "backup":
+	case "export":
 		return Backup(args[1:])
-	case "restore":
+	case "import":
 		return Restore(args[1:])
+	case "backup", "restore":
+		// Names of 1.2 and earlier, removed in 1.5.
+		replacement := map[string]string{"backup": "export", "restore": "import"}[args[0]]
+		fmt.Fprintf(stdio.Err, "WARNING: \"backupctl config %s\" is deprecated and will be removed in 1.5; use \"backupctl config %s\"\n", args[0], replacement)
+		return Command(append([]string{replacement}, args[1:]...))
 	case "-h", "--help":
 		fmt.Fprint(stdio.Out, commandUsage)
 		return nil
@@ -137,21 +142,21 @@ func Command(args []string) error {
 }
 
 const commandUsage = `Usage:
-  sudo backupctl config backup                  encrypt the recovery configs (Git commit or timestamped archive)
-  sudo backupctl config backup --rotate ARCHIVE.zip.age
+  sudo backupctl config export                  encrypt the recovery configs (Git commit or timestamped archive)
+  sudo backupctl config export --rotate ARCHIVE.zip.age
                                                 re-encrypt an archive for a new key
-  sudo backupctl config restore [--yes] [ARCHIVE.zip.age]
+  sudo backupctl config import [--yes] [ARCHIVE.zip.age]
                                                 decrypt an archive into /etc/homelab-backup
 Run in the directory that holds (or should hold) the archives: Git mode uses
 its configs/homelab-backup-configs.zip.age, which restore reads by default.
 `
 
 const backupUsage = `Usage:
-  sudo backupctl config backup
-  sudo backupctl config backup --rotate ARCHIVE.zip.age
+  sudo backupctl config export
+  sudo backupctl config export --rotate ARCHIVE.zip.age
 `
 
-const restoreUsage = "Usage: sudo backupctl config restore [--yes] [ARCHIVE.zip.age]\n"
+const restoreUsage = "Usage: sudo backupctl config import [--yes] [ARCHIVE.zip.age]\n"
 
 // userIDs resolves a user name as `id -u`/`id -g` did.
 func userIDs(name string) (uid, gid int, ok bool) {

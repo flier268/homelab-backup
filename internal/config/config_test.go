@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"github.com/flier268/homelab-backup/internal/types"
 	"os"
 	"path/filepath"
@@ -429,5 +430,95 @@ func TestDestructiveRootsMustNotOverlapControlPaths(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestOptionalPathsAndLocalRepository(t *testing.T) {
+	for name, over := range map[string]map[string]any{
+		"relative rclone_config":       {"rclone_config": "rclone.conf"},
+		"empty repository_env_file":    {"repository_env_file": ""},
+		"numeric repository_env_file":  {"repository_env_file": 1},
+		"env file inside restore_root": {"repository_env_file": "RESTORE/repository.env"},
+		"repository inside staging":    {"repository": "STAGING/restic"},
+		"local: repository in restore": {"repository": "local:RESTORE/restic"},
+		"restore_root inside repo":     {"repository": "ROOT"},
+	} {
+		capture(t)
+		path := useConfig(t)
+		root := filepath.Dir(path)
+		data := baseData(root)
+		for k, v := range over {
+			if s, ok := v.(string); ok {
+				s = strings.ReplaceAll(s, "RESTORE", data["restore_root"].(string))
+				s = strings.ReplaceAll(s, "STAGING", data["staging_root"].(string))
+				v = strings.ReplaceAll(s, "ROOT", root)
+			}
+			data[k] = v
+		}
+		mockLoad(data)
+		if _, err := Cfg(); !errs.Is(err, errs.ExitRequest) {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	for _, repository := range []string{"/mnt/backup/restic", "sftp:user@host:/srv/restic", "s3:s3.amazonaws.com/bucket"} {
+		capture(t)
+		path := useConfig(t)
+		data := with(baseData(filepath.Dir(path)), map[string]any{"repository": repository, "rclone_config": nil,
+			"repository_env_file": "/etc/homelab-backup/repository.env"})
+		mockLoad(data)
+		if _, err := Cfg(); err != nil {
+			t.Errorf("%s: %v", repository, err)
+		}
+	}
+}
+
+func TestMinimalConfigGetsDefaults(t *testing.T) {
+	capture(t)
+	useConfig(t)
+	mockLoad(map[string]any{"version": 1, "host_id": "h", "repository": "/mnt/backup/restic"})
+	c, err := Cfg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range Defaults {
+		if c[d.Key] != d.Value {
+			t.Errorf("%s = %v, want %s", d.Key, c[d.Key], d.Value)
+		}
+	}
+	if _, ok := c["rclone_config"]; ok {
+		t.Error("rclone_config defaulted")
+	}
+}
+
+func TestParseValidatesWithoutPrintingOrReadingTheFile(t *testing.T) {
+	errOut := capture(t)
+	useConfig(t)
+	c, warnings, err := Parse([]byte("version: 1\nhost_id: h\nrepository: /mnt/r\ntrusted_data_roots: [/x]\n"), "candidate.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c["lock_file"] != "/run/homelab-backup/backupctl.lock" || len(warnings) != 1 ||
+		!strings.HasPrefix(warnings[0], "candidate.yaml: trusted_data_roots is deprecated") {
+		t.Fatalf("config %v, warnings %q", c, warnings)
+	}
+	for text, want := range map[string]string{
+		"version: 1\nhost_id: h\n":                            "candidate.yaml: repository must be a non-empty string",
+		"version: 1\nhost_id: h\nrepository: r\nbogus: 1\n":   "candidate.yaml: unsupported fields: [bogus]",
+		"version: 1\nhost_id: h\nrepository: r\nrclone: []\n": "candidate.yaml: rclone must be a mapping",
+		"- a\n- b\n":               "candidate.yaml must contain a YAML mapping",
+		"version: 1\nhost_id: [\n": "candidate.yaml: invalid YAML",
+		"version: 1\nhost_id: h\nrepository: r\nrestore_root: /var/lib/homelab-backup/staging/x\n": "staging_root must not overlap restore_root",
+	} {
+		_, _, err := Parse([]byte(text), "candidate.yaml")
+		var p *Problem
+		if !errors.As(err, &p) || !strings.Contains(p.Message, want) {
+			t.Errorf("%q: got %v, want %q", text, err, want)
+		}
+	}
+	if _, _, err := Parse([]byte{0xff}, "candidate.yaml"); err == nil {
+		t.Error("invalid UTF-8 accepted")
+	}
+	if errOut.Len() != 0 {
+		t.Fatalf("Parse printed %q", errOut)
 	}
 }

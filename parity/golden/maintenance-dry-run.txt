@@ -1,6 +1,6 @@
 scenario: maintenance-dry-run
 description: maintenance --dry-run runs forget --dry-run only and leaves state alone
-command: backupctl maintenance --dry-run
+command: backupctl repo maintain --dry-run
 exit: 0
 
 == calls ==

@@ -1,6 +1,6 @@
 scenario: list-invalid-state
 description: a corrupt state file is reported per service
-command: backupctl list
+command: backupctl services
 exit: 1
 
 == calls ==

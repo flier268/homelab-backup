@@ -1,6 +1,6 @@
 scenario: maintenance-no-wait-busy
 description: maintenance --no-wait skips while the global lock is held
-command: backupctl maintenance --no-wait
+command: backupctl repo maintain --no-wait
 exit: 0
 
 == calls ==

@@ -312,3 +312,34 @@ func TestManifestAtServicesRootIsInvalid(t *testing.T) {
 		t.Fatalf("%v %v %v", values, err, failed)
 	}
 }
+
+func TestParseManifestMatchesTheLoaderWithoutReadingTheFile(t *testing.T) {
+	root, cfg := newRoot(t)
+	service(t, root, "Games/One", "version: 1\nservice: one\n")
+	installed, err := Manifest(cfg, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := installed["_path"].(string)
+	candidate, err := ParseManifest(root, path, []byte("version: 1\r\nservice: one\r\nenabled: false\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidate["_path"] != path || candidate["_dir"] != installed["_dir"] ||
+		candidate["_relative_dir"] != "Games/One" || candidate["enabled"] != false {
+		t.Fatalf("%v", candidate)
+	}
+	for text, want := range map[string]string{
+		"version: 1\nenabled: yes please\n": "enabled must be boolean",
+		"- a\n":                             "must be a YAML mapping",
+		"service: [\n":                      "invalid manifest YAML",
+		"\xff":                              "not valid UTF-8",
+	} {
+		if _, err := ParseManifest(root, path, []byte(text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", text, err, want)
+		}
+	}
+	if _, err := ParseManifest(root, filepath.Join(root, "backup.yaml"), []byte("version: 1\n")); err == nil {
+		t.Error("a backup.yaml directly in services_root accepted")
+	}
+}

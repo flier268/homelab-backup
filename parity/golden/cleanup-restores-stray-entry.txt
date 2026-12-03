@@ -1,6 +1,6 @@
 scenario: cleanup-restores-stray-entry
 description: --all refuses a restore root containing an unexpected directory
-command: backupctl cleanup-restores --all --yes
+command: backupctl restore clean --all --yes
 exit: 1
 
 == calls ==

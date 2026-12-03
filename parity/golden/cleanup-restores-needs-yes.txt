@@ -1,6 +1,6 @@
 scenario: cleanup-restores-needs-yes
 description: cleanup-restores without --yes is refused
-command: backupctl cleanup-restores --all
+command: backupctl restore clean --all
 exit: 1
 
 == calls ==
@@ -10,7 +10,7 @@ exit: 1
 == stdout (selected lines) ==
 
 == stderr (selected lines) ==
-ERROR: []
+ERROR: [clean]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

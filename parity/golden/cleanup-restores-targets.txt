@@ -1,6 +1,6 @@
 scenario: cleanup-restores-targets
 description: cleanup-restores SERVICE/ID removes only that restore; a missing one is reported
-command: backupctl cleanup-restores demo/20260101-000000-000000001 demo/20260109-000000-000000009 --yes
+command: backupctl restore clean demo/20260101-000000-000000001 demo/20260109-000000-000000009 --yes
 exit: 1
 
 == calls ==

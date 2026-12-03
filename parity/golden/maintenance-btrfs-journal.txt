@@ -1,6 +1,6 @@
 scenario: maintenance-btrfs-journal
 description: maintenance recovers a leftover 'creating' Btrfs journal entry and reports an invalid one
-command: backupctl maintenance
+command: backupctl repo maintain
 exit: 1
 
 == calls ==

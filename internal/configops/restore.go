@@ -9,7 +9,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
-// Restore is "backupctl config restore": decrypt an encrypted recovery
+// Restore is "backupctl config import": decrypt an encrypted recovery
 // archive with a pasted SSH private key, validate it, and replace the live
 // configuration as one directory generation, under the global operation
 // locks of both the live and the restored config.
@@ -37,7 +37,7 @@ func Restore(args []string) error {
 		return errs.Exit(2)
 	}
 	if !isRoot() {
-		return errs.ExitMessage("ERROR: backupctl config restore must be run as root; use sudo backupctl config restore.")
+		return errs.ExitMessage("ERROR: backupctl config import must be run as root; use sudo backupctl config import.")
 	}
 	archive := ""
 	if len(rest) == 1 {

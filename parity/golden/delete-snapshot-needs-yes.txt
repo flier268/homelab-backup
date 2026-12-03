@@ -1,6 +1,6 @@
 scenario: delete-snapshot-needs-yes
 description: delete-snapshot without --yes on a non-TTY stdin is refused
-command: backupctl delete-snapshot beta 33333333
+command: backupctl snapshots delete beta 33333333
 exit: 1
 
 == calls ==

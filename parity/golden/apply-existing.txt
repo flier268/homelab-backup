@@ -1,6 +1,6 @@
 scenario: apply-existing
 description: apply of a prepared restore directory over an existing deployment
-command: backupctl apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001 --yes
+command: backupctl restore apply demo /var/lib/homelab-backup/restores/demo/20260101-000000-000000001 --yes
 exit: 0
 
 == calls ==

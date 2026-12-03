@@ -652,3 +652,22 @@ func TestJSONKeepsIntegersThroughLoadModifySave(t *testing.T) {
 	wantError(t, ReadJSON([]byte(`{} {}`), &state), errs.InvalidJSON, "")
 	wantError(t, ReadJSON([]byte(`{`), &state), errs.Invalid, "")
 }
+
+func TestAtomicWriteFileReplacesContentWithAPrivateFile(t *testing.T) {
+	dir := tempDir(t)
+	path := filepath.Join(dir, "config.yaml")
+	writeFile(t, path, "old\n", 0o644)
+	if err := AtomicWriteFile(path, []byte("new: 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new: 1\n" || stat(t, path).Mode&0o7777 != 0o600 {
+		t.Fatalf("content %q mode %o", got, stat(t, path).Mode&0o7777)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("temporary file left behind: %v", entries)
+	}
+	if err := AtomicWriteFile(filepath.Join(dir, "missing", "x"), nil); err == nil {
+		t.Fatal("write into a missing directory succeeded")
+	}
+}

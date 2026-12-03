@@ -1,6 +1,6 @@
 scenario: unlock-busy
 description: unlock refuses while another backupctl holds the lock
-command: backupctl unlock
+command: backupctl repo unlock
 exit: 1
 
 == calls ==

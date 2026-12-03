@@ -2,6 +2,7 @@ package configops
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/restic"
 )
 
 var geteuid = os.Geteuid
@@ -66,7 +68,8 @@ func ValidateLockPath(lock string) error {
 }
 
 // PreflightBundle validates a restored configs/ directory (members,
-// password, config.yaml, rclone.conf) before anything is installed.
+// password, config.yaml and, when the config uses them, rclone.conf and
+// repository.env) before anything is installed.
 //
 // config.yaml is validated through config.Cfg, which reads it as a
 // protected control file (root-owned, not writable by others) and applies
@@ -75,10 +78,15 @@ func PreflightBundle(sourceRoot string) error {
 	root := filepath.Join(sourceRoot, "configs")
 	passwordPath := filepath.Join(root, "restic-password")
 	rclonePath := filepath.Join(root, "rclone.conf")
+	envPath := filepath.Join(root, "repository.env")
 	configPath := filepath.Join(root, "config.yaml")
-	for _, path := range []string{passwordPath, rclonePath, configPath} {
+	for _, m := range configMembers {
+		path := filepath.Join(sourceRoot, filepath.FromSlash(m.archive))
 		var st unix.Stat_t
 		if err := unix.Lstat(path, &st); err != nil {
+			if m.optional && errors.Is(err, unix.ENOENT) {
+				continue
+			}
 			return errs.FromOS(&os.PathError{Op: "lstat", Path: path, Err: err})
 		}
 		if st.Mode&unix.S_IFMT != unix.S_IFREG {
@@ -103,8 +111,30 @@ func PreflightBundle(sourceRoot string) error {
 	if cfg["password_file"] != "/etc/homelab-backup/restic-password" {
 		return exit("restored config password_file must name the bundled restic password")
 	}
+	if path, set := cfg["repository_env_file"]; set {
+		if path != "/etc/homelab-backup/repository.env" {
+			return exit("restored config repository_env_file must name the bundled repository.env")
+		}
+		text, err := os.ReadFile(envPath)
+		if err != nil {
+			return exit("restored config names repository.env but the bundle has none")
+		}
+		if _, err := restic.ParseEnvFile("repository.env", string(text)); err != nil {
+			return exit("invalid repository.env: %v", err)
+		}
+	}
+	repository, _ := cfg["repository"].(string)
+	if _, set := cfg["rclone_config"]; !set {
+		if config.UsesRclone(repository) {
+			return exit("restored config uses an rclone repository but sets no rclone_config")
+		}
+		return nil
+	}
 	if cfg["rclone_config"] != "/etc/homelab-backup/rclone/rclone.conf" {
 		return exit("restored config rclone_config must name the bundled rclone config")
+	}
+	if !exists(rclonePath) {
+		return exit("restored config names rclone.conf but the bundle has none")
 	}
 
 	remotes, err := parseRcloneConfig(rclonePath)
@@ -119,8 +149,7 @@ func PreflightBundle(sourceRoot string) error {
 			return exit("rclone remote %s is missing a type", errs.Quote(name))
 		}
 	}
-	repository, _ := cfg["repository"].(string)
-	if strings.HasPrefix(repository, "rclone:") {
+	if config.UsesRclone(repository) {
 		parts := strings.SplitN(repository, ":", 3)
 		if _, ok := remotes[parts[1]]; len(parts) != 3 || parts[1] == "" || !ok {
 			return exit("configured repository references a missing rclone remote")

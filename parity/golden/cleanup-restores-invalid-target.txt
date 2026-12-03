@@ -1,6 +1,6 @@
 scenario: cleanup-restores-invalid-target
 description: a target that is not SERVICE/RESTORE_ID is refused
-command: backupctl cleanup-restores ../etc --yes
+command: backupctl restore clean ../etc --yes
 exit: 1
 
 == calls ==

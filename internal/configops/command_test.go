@@ -446,7 +446,7 @@ func TestRestoreCommandLine(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"--bogus"}, 2, "Usage: sudo backupctl config restore"},
+		{[]string{"--bogus"}, 2, "Usage: sudo backupctl config import"},
 		{[]string{"a", "b"}, 2, "Usage:"},
 		{[]string{"--yes", filepath.Join(s.root, "missing")}, 2, "encrypted archive is not a regular non-symlink file"},
 	} {
@@ -550,7 +550,7 @@ func TestConfigBackupIsRootOnly(t *testing.T) {
 	newSandbox(t)
 	patch(t, &isRoot, func() bool { return false })
 	err := Backup(nil)
-	if err == nil || err.Error() != "ERROR: backupctl config backup must be run as root; use sudo backupctl config backup." {
+	if err == nil || err.Error() != "ERROR: backupctl config export must be run as root; use sudo backupctl config export." {
 		t.Fatalf("backup = %v", err)
 	}
 }
@@ -1262,7 +1262,17 @@ func TestCommandDispatch(t *testing.T) {
 	if err := Command([]string{"bogus"}); exitCode(err) != 2 {
 		t.Errorf("bogus: %v", err)
 	}
-	if err := Command([]string{"--help"}); err != nil || !strings.Contains(out.String(), "config restore [--yes]") {
+	if err := Command([]string{"--help"}); err != nil || !strings.Contains(out.String(), "config import [--yes]") {
 		t.Errorf("help: %v %q", err, out.String())
+	}
+	// The names of 1.2 and earlier warn and run their replacement (here it
+	// fails: not root, or a usage error).
+	for old, replacement := range map[string]string{"backup": "export", "restore": "import"} {
+		errOut.Reset()
+		err := Command([]string{old, "--bogus"})
+		want := "WARNING: \"backupctl config " + old + "\" is deprecated and will be removed in 1.5; use \"backupctl config " + replacement + "\"\n"
+		if err == nil || !strings.HasPrefix(errOut.String(), want) || !strings.Contains(errOut.String()+err.Error(), "config "+replacement) {
+			t.Errorf("%s: %v %q", old, err, errOut.String())
+		}
 	}
 }

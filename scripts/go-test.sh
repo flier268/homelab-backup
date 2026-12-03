@@ -4,8 +4,8 @@
 #   scripts/go-test.sh                 gofmt check, go vet ./... and go test ./...
 #   scripts/go-test.sh ARGS...         go test ARGS...   (e.g. -run TestRun -v ./internal/runner)
 #   scripts/go-test.sh build [DIR]     static linux/amd64 and linux/arm64 binaries in dist/ (or DIR)
-#                                      embedding ./GUIDE.html when it exists (pnpm run build in docs/
-#                                      writes it); HOMELAB_REQUIRE_GUIDE=1 makes a missing guide an error
+#                                      embedding webui/ (webui/dist when pnpm run build in web/ wrote it,
+#                                      else the placeholder); HOMELAB_REQUIRE_WEBUI=1 requires webui/dist
 #   scripts/go-test.sh fmt             gofmt -w the Go sources in place
 #   scripts/go-test.sh deps            go get -u ./... && go mod tidy; updates go.mod and go.sum
 #
@@ -55,9 +55,15 @@ ensure_image() {
 send_tree() {
     # COPYFILE_DISABLE and --no-xattrs keep macOS metadata (._* files,
     # LIBARCHIVE.xattr headers) out of the archive; both tars accept them.
+    # The top-level build directories are excluded anchored: bsdtar matches
+    # an unanchored ./dist anywhere, which would drop webui/dist too.
+    local top=./
+    if tar --version 2>/dev/null | grep -q bsdtar; then
+        top='^./'
+    fi
     (cd "$repo_root" && COPYFILE_DISABLE=1 tar -c --no-xattrs \
         --exclude=.git --exclude=node_modules --exclude=.venv --exclude=.claude \
-        --exclude=__pycache__ --exclude=./dist --exclude=./.vm-test \
+        --exclude=__pycache__ --exclude="${top}dist" --exclude="${top}web/dist" --exclude="${top}.vm-test" \
         -f - .)
 }
 
@@ -95,21 +101,19 @@ test)
 build)
     # stdout carries the tar of the binaries; everything else goes to stderr.
     out="$(mktemp -d)"
-    # GUIDE.html is embedded only with -tags embedguide (assets.go).
-    tags=
-    if [ -f GUIDE.html ]; then
-        tags=embedguide
-        echo "embedding GUIDE.html ($(wc -c <GUIDE.html) bytes)" >&2
-    elif [ "${HOMELAB_REQUIRE_GUIDE:-}" = 1 ]; then
-        echo "ERROR: HOMELAB_REQUIRE_GUIDE=1 but GUIDE.html is missing; run pnpm run build in docs/ first" >&2
+    # webui/ is always embedded (assets.go): the built app when present.
+    if [ -f webui/dist/index.html ]; then
+        echo "embedding the web UI ($(du -sk webui/dist | cut -f1) KiB)" >&2
+    elif [ "${HOMELAB_REQUIRE_WEBUI:-}" = 1 ]; then
+        echo "ERROR: HOMELAB_REQUIRE_WEBUI=1 but webui/dist is missing; run pnpm run build in web/ first" >&2
         exit 1
     else
-        echo "NOTE: GUIDE.html not found; building without the guide (backupctl docs will be unavailable)" >&2
+        echo "NOTE: webui/dist not found; the web UI will show a placeholder page" >&2
     fi
     for arch in amd64 arm64; do
-        echo "+ GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -tags=$tags -o backupctl-linux-$arch ./cmd/backupctl" >&2
+        echo "+ GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -o backupctl-linux-$arch ./cmd/backupctl" >&2
         GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
-            go build -tags="$tags" -ldflags="-s -w" -o "$out/backupctl-linux-$arch" ./cmd/backupctl >&2
+            go build -ldflags="-s -w" -o "$out/backupctl-linux-$arch" ./cmd/backupctl >&2
     done
     tar -c -C "$out" -f - backupctl-linux-amd64 backupctl-linux-arm64
     ;;
@@ -143,7 +147,7 @@ esac
 
 run_container() {
     docker run --rm -i \
-        --env "HOMELAB_REQUIRE_GUIDE=${HOMELAB_REQUIRE_GUIDE:-}" \
+        --env "HOMELAB_REQUIRE_WEBUI=${HOMELAB_REQUIRE_WEBUI:-}" \
         --mount "type=volume,source=${CACHE_VOLUME},target=/cache" \
         "$image_tag" sh -c "$container_script" sh "$@"
 }

@@ -1,6 +1,6 @@
 scenario: unlock-ok
 description: unlock runs plain restic unlock with the repository environment
-command: backupctl unlock
+command: backupctl repo unlock
 exit: 0
 
 == calls ==

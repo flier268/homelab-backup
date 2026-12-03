@@ -72,7 +72,7 @@ fi
 copy_tree() {
   rm -rf -- "$1"
   install -d -m 0700 "$1"
-  tar -C "$ROOT_DIR" --exclude=./dist --exclude=./docs/node_modules --exclude=./.vm-test -cf - . |
+  tar -C "$ROOT_DIR" --exclude=./dist --exclude=./web/node_modules --exclude=./web/dist --exclude=./.vm-test -cf - . |
     tar -C "$1" -xf -
 }
 user_tree=/var/tmp/homelab-backup-gotest-tester

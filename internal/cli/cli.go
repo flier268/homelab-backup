@@ -11,7 +11,6 @@ import (
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/configops"
-	"github.com/flier268/homelab-backup/internal/docs"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/install"
 	"github.com/flier268/homelab-backup/internal/lock"
@@ -22,6 +21,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/treelist"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/upgrade"
+	"github.com/flier268/homelab-backup/internal/web"
 )
 
 // Seams that tests replace.
@@ -30,7 +30,6 @@ var (
 	cfg      = config.Cfg
 	lockFile = config.LockFile
 	acquire  = lock.Acquire
-	cmdDocs  = docs.CmdDocs
 	cmdUpg   = upgrade.CmdUpgrade
 	// cmdInstall and cmdUninstall run the install and uninstall commands.
 	cmdInstall   = install.Install
@@ -42,6 +41,7 @@ var (
 	cmdStatus        = maintenance.CmdStatus
 	configOpsMain    = configops.Main
 	configCommand    = configops.Command
+	webCommand       = web.Command
 )
 
 // commandFunc runs one locked subcommand with the config loaded under the
@@ -50,11 +50,12 @@ type commandFunc func(types.GlobalConfig, *args) error
 
 // commands maps the subcommands that run inside the lock loop.
 var commands = map[string]commandFunc{
-	"list": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdList(c) },
+	"services": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdList(c) },
 	"validate": func(c types.GlobalConfig, _ *args) error {
 		return backup.CmdValidate(c)
 	},
-	"init": func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
+	"repo init": func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
+	"repo test": func(c types.GlobalConfig, _ *args) error { return backup.CmdRepoTest(c) },
 	"backup": func(c types.GlobalConfig, a *args) error {
 		return backup.CmdBackup(c, backup.BackupArgs{Services: a.list("services"), AllowLowSpace: a.flag("allow-low-space")})
 	},
@@ -62,7 +63,7 @@ var commands = map[string]commandFunc{
 	"snapshots": func(c types.GlobalConfig, a *args) error {
 		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service")})
 	},
-	"delete-snapshot": func(c types.GlobalConfig, a *args) error {
+	"snapshots delete": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
 			Service: a.one("service"), Snapshot: a.one("snapshot"), Prune: a.flag("prune"), Yes: a.flag("yes"),
 		})
@@ -75,23 +76,23 @@ var commands = map[string]commandFunc{
 			AllowLowSpace: a.flag("allow-low-space"), Snapshot: a.value("snapshot", "latest"),
 		})
 	},
-	"cleanup-restores": func(c types.GlobalConfig, a *args) error {
+	"restore clean": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdCleanupRestores(c, restore.CleanupRestoresArgs{
 			Targets: a.list("targets"), All: a.flag("all"), Yes: a.flag("yes"),
 		})
 	},
-	"apply": func(c types.GlobalConfig, a *args) error {
+	"restore apply": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdApply(c, restore.ApplyArgs{
 			Service: a.one("service"), RestoreDir: a.one("restore_dir"), Start: a.flag("start"), Yes: a.flag("yes"),
 		})
 	},
-	"maintenance": func(c types.GlobalConfig, a *args) error {
+	"repo maintain": func(c types.GlobalConfig, a *args) error {
 		return maintenance.CmdMaintenance(c, maintenance.MaintenanceArgs{NoWait: a.flag("no-wait"), DryRun: a.flag("dry-run")})
 	},
-	"check": func(c types.GlobalConfig, a *args) error {
+	"repo check": func(c types.GlobalConfig, a *args) error {
 		return maintenance.CmdCheck(c, maintenance.CheckArgs{NoWait: a.flag("no-wait")})
 	},
-	"unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
+	"repo unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
 }
 
 // HandleInterrupt turns SIGINT into a UserInterrupt error: each signal
@@ -123,14 +124,14 @@ var interruptOnTermination = func() {
 	}()
 }
 
-// The install help says whether this build carries GUIDE.html, so a release
-// build can be checked (CI greps for "This build embeds GUIDE.html.").
+// The install help says whether this build carries the web app, so a
+// release build can be checked (CI greps for "This build embeds the web UI.").
 func init() {
 	c := findCommand("install")
-	if install.GuideEmbedded() {
-		c.description += " This build embeds GUIDE.html."
+	if _, built := web.WebApp(); built {
+		c.description += " This build embeds the web UI."
 	} else {
-		c.description += " This build does not embed GUIDE.html, so `backupctl docs` will be unavailable for the release it installs."
+		c.description += " This build does not embed the web UI; `backupctl web serve` will show a placeholder page."
 	}
 }
 
@@ -144,17 +145,26 @@ func ManagesReleases(argv []string) bool {
 // Main runs backupctl with argv (without the program name) and returns the
 // process exit status.
 func Main(argv []string) int {
+	argv, warning := Replacement(argv)
+	if warning != "" {
+		fmt.Fprintln(stdio.Err, warning)
+	}
 	if len(argv) > 0 && argv[0] == "config-ops" {
-		// Hidden: the steps of "config backup" that run as the output
+		// Hidden: the steps of "config export" that run as the output
 		// user (runuser ... backupctl config-ops ...). No root check, no
 		// global lock.
 		return exitStatus(undelivered(configOpsMain(argv[1:])), false)
 	}
 	if len(argv) > 0 && argv[0] == "config" {
-		// "config backup|restore" parse their own options, check root themselves and take the global
+		// "config export|import" parse their own options, check root themselves and take the global
 		// operation locks named by the configs they read and write.
 		interruptOnTermination()
 		return exitStatus(undelivered(configCommand(argv[1:])), true)
+	}
+	if len(argv) > 0 && argv[0] == "web" {
+		// "web serve|passwd|2fa|url" parse their own options and check root
+		// themselves; serve runs for days and must not hold the global lock.
+		return exitStatus(undelivered(webCommand(argv[1:])), false)
 	}
 	a, err := parse(argv)
 	if err != nil {
@@ -174,9 +184,6 @@ func undelivered(err error) error {
 }
 
 func dispatch(a *args) error {
-	if a.cmd == "docs" {
-		return cmdDocs()
-	}
 	if a.cmd == "inventory" {
 		// Reads only names and lstat metadata, so it works for whoever
 		// runs it in the service directory: no root, no config and no
@@ -269,9 +276,9 @@ func absPath(p string) string {
 // global lock.
 func nonblockingRequested(a *args) bool {
 	switch a.cmd {
-	case "run-due", "unlock":
+	case "run-due", "repo unlock":
 		return true
-	case "maintenance", "check":
+	case "repo maintain", "repo check":
 		return a.flag("no-wait")
 	}
 	return false
@@ -292,7 +299,7 @@ func reportUnavailableLock(cmd string) error {
 	switch cmd {
 	case "run-due":
 		fmt.Fprintln(stdio.Out, "SKIP: another backup or maintenance process is still running")
-	case "maintenance", "check":
+	case "repo maintain", "repo check":
 		fmt.Fprintln(stdio.Out, "SKIP: backup or maintenance is still running")
 	default:
 		fmt.Fprintln(stdio.Err, "ERROR: another backupctl process is running")
@@ -303,7 +310,7 @@ func reportUnavailableLock(cmd string) error {
 
 // exitStatus maps the error of a run to the process exit status and prints
 // it. full is false for parse errors and config-ops, which skip the
-// docs/upgrade ERROR lines, the command-failure report and the debug hint.
+// upgrade ERROR lines, the command-failure report and the debug hint.
 func exitStatus(err error, full bool) int {
 	if err == nil {
 		return 0
@@ -315,7 +322,7 @@ func exitStatus(err error, full bool) int {
 		}
 		return exit.Code
 	}
-	if full && (errs.Is(err, docs.DocsFailed) || errs.Is(err, upgrade.UpgradeFailed)) {
+	if full && (errs.Is(err, upgrade.UpgradeFailed)) {
 		fmt.Fprintf(stdio.Err, "ERROR: %s\n", err)
 		return 1
 	}

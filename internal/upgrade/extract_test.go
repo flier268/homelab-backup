@@ -188,7 +188,7 @@ func TestNotAGzipArchive(t *testing.T) {
 }
 
 // The layout scripts/build-release-archive.sh produces: the git archive
-// tree plus GUIDE.html and the prebuilt binaries in dist/, which install.sh
+// tree plus the prebuilt binaries in dist/, which install.sh
 // runs, so they must stay executable.
 func TestReleaseArchiveLayoutWithBinaries(t *testing.T) {
 	root := "homelab-backup-9.9.9"
@@ -197,7 +197,6 @@ func TestReleaseArchiveLayoutWithBinaries(t *testing.T) {
 	data := tarGz(t,
 		dir(root+"/"),
 		file(root+"/install.sh", "#!/bin/bash\n").withMode(0o755),
-		file(root+"/GUIDE.html", "<html>").withMode(0o644),
 		dir(root+"/dist/"),
 		file(root+"/dist/backupctl-linux-amd64", "ELF").withMode(0o755),
 		file(root+"/dist/backupctl-linux-arm64", "ELF").withMode(0o755),

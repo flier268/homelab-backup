@@ -1,6 +1,6 @@
 scenario: delete-snapshot-yes
 description: delete-snapshot --yes resolves the prefix and forgets the full ID
-command: backupctl delete-snapshot beta 33333333 --yes
+command: backupctl snapshots delete beta 33333333 --yes
 exit: 0
 
 == calls ==

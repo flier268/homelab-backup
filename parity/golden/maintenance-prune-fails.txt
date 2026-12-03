@@ -1,6 +1,6 @@
 scenario: maintenance-prune-fails
 description: a failing prune is a maintenance failure
-command: backupctl maintenance
+command: backupctl repo maintain
 exit: 1
 
 == calls ==

@@ -1,6 +1,6 @@
 package shelltest
 
-// The documentation app's repository contract. The two cases that validate the editor's
+// The web app's repository contract. The two cases that validate the editor's
 // fixtures and the documented examples with the runtime validators are in
 // internal/manifest (TestDocumentedServiceExamplesAreRuntimeValid) and
 // internal/config (TestDocumentedGlobalConfigIsAccepted).
@@ -15,11 +15,11 @@ import (
 	"testing"
 )
 
-func TestDocsAppUsesPnpmExclusively(t *testing.T) {
+func TestWebAppUsesPnpmExclusively(t *testing.T) {
 	var pkg struct {
 		PackageManager string `json:"packageManager"`
 	}
-	if err := json.Unmarshal([]byte(readRepo(t, "docs/package.json")), &pkg); err != nil {
+	if err := json.Unmarshal([]byte(readRepo(t, "web/package.json")), &pkg); err != nil {
 		t.Fatal(err)
 	}
 	workflow := readRepo(t, ".github/workflows/ci-release.yml")
@@ -28,12 +28,12 @@ func TestDocsAppUsesPnpmExclusively(t *testing.T) {
 		t.Errorf("packageManager = %q", pkg.PackageManager)
 	}
 	// CI installs the pnpm version packageManager declares.
-	assertContains(t, workflow, "package_json_file: docs/package.json")
-	if info, err := os.Stat(filepath.Join(repoRoot, "docs", "pnpm-lock.yaml")); err != nil || !info.Mode().IsRegular() {
-		t.Error("docs/pnpm-lock.yaml is missing")
+	assertContains(t, workflow, "package_json_file: web/package.json")
+	if info, err := os.Stat(filepath.Join(repoRoot, "web", "pnpm-lock.yaml")); err != nil || !info.Mode().IsRegular() {
+		t.Error("web/pnpm-lock.yaml is missing")
 	}
-	if exists(filepath.Join(repoRoot, "docs", "package-lock.json")) {
-		t.Error("docs/package-lock.json exists")
+	if exists(filepath.Join(repoRoot, "web", "package-lock.json")) {
+		t.Error("web/package-lock.json exists")
 	}
 	assertContains(t, workflow, "cache: pnpm")
 	assertContains(t, workflow, "pnpm install --frozen-lockfile")
@@ -41,7 +41,7 @@ func TestDocsAppUsesPnpmExclusively(t *testing.T) {
 }
 
 func TestEditorComponentsStayBelowMonolithThreshold(t *testing.T) {
-	root := filepath.Join(repoRoot, "docs", "src", "components")
+	root := filepath.Join(repoRoot, "web", "src", "components")
 	count := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".vue") {
@@ -67,14 +67,14 @@ func TestEditorComponentsStayBelowMonolithThreshold(t *testing.T) {
 }
 
 func TestAppShellDoesNotOwnDomainLogic(t *testing.T) {
-	app := readRepo(t, "docs/src/App.vue")
+	app := readRepo(t, "web/src/App.vue")
 	for _, forbidden := range []string{"parseInventory", "stringify(", "validateDocument", "INVENTORY_COMMAND"} {
 		assertNotContains(t, app, forbidden)
 	}
 }
 
 func TestGuideIsComposedFromVueComponents(t *testing.T) {
-	guideView := readRepo(t, "docs/src/components/guide/GuideView.vue")
+	guideView := readRepo(t, "web/src/components/guide/GuideView.vue")
 	for _, forbidden := range []string{"v-html", "?raw", "GUIDE.html"} {
 		assertNotContains(t, guideView, forbidden)
 	}
@@ -84,24 +84,32 @@ func TestGuideIsComposedFromVueComponents(t *testing.T) {
 		"GuideBackupSections.vue",
 		"GuideOperationsSections.vue",
 	} {
-		if !exists(filepath.Join(repoRoot, "docs", "src", "components", "guide", name)) {
+		if !exists(filepath.Join(repoRoot, "web", "src", "components", "guide", name)) {
 			t.Errorf("missing guide component %s", name)
 		}
 	}
 }
 
-func TestGuideIsAGeneratedUntrackedArtifact(t *testing.T) {
+// The built app is not tracked: webui/dist is a build product that CI
+// passes from the tested web app to the binaries. Only the placeholder is
+// committed, so Go builds and tests need no Node.
+func TestWebAppBuildIsAGeneratedUntrackedArtifact(t *testing.T) {
 	ignored := strings.Split(readRepo(t, ".gitignore"), "\n")
 	workflow := readRepo(t, ".github/workflows/ci-release.yml")
-	verifier := readRepo(t, "docs/scripts/verify-single-file.mjs")
-
+	copier := readRepo(t, "web/scripts/copy-to-webui.mjs")
 	found := false
 	for _, line := range ignored {
-		found = found || line == "GUIDE.html"
+		found = found || line == "webui/dist/"
 	}
 	if !found {
-		t.Error(".gitignore does not list GUIDE.html")
+		t.Error(".gitignore does not list webui/dist/")
 	}
-	assertContains(t, workflow, "docs/dist/GUIDE.html")
-	assertContains(t, verifier, "'../../GUIDE.html'")
+	assertContains(t, workflow, "path: webui/dist")
+	assertContains(t, copier, "webui/dist")
+	if !exists(filepath.Join(repoRoot, "webui", "placeholder", "index.html")) {
+		t.Error("webui/placeholder/index.html is missing")
+	}
+	if exists(filepath.Join(repoRoot, "GUIDE.html")) || exists(filepath.Join(repoRoot, "web", "scripts", "verify-single-file.mjs")) {
+		t.Error("the offline single-file guide is back")
+	}
 }
