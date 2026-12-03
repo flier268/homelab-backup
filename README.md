@@ -271,6 +271,32 @@ helper image）。
 安裝器只有在 binary、Docker helper、launcher 與 systemd units 全部準備完成後才
 原子切換 `current`；失敗時目前版本仍維持啟用。
 
+### 回到前一版
+
+`upgrade` 不會降版。要回到前一版，用保留的 `previous` release 重新安裝：
+
+```bash
+sudo /usr/local/lib/homelab-backup/previous/backupctl install
+```
+
+從含網頁介面與任意 repository 的版本回到 1.2.1 或更早的版本時，先確認：
+
+1. **config.yaml 要補回完整欄位。** 新版只要求 `host_id` 與 `repository`，其餘
+   路徑有預設值；舊版要求每個路徑欄位都寫明，且必須有 `rclone_config`、不認得
+   `repository_env_file`。回滾前依 `config.yaml.example` 把省略的欄位補回，否則
+   舊版的 `validate` 與備份會拒絕這份設定。非 rclone 的 repository（本機、sftp、
+   s3…）在舊版無法使用。
+2. **新版匯出的設定封存不一定能由舊版匯入。** 沒有 `rclone.conf` 或含
+   `repository.env` 的封存，舊版 `config import` 會在事前檢查就失敗，不會改動
+   任何檔案；請用新版匯入，或在回滾前以舊版重新匯出。
+3. **先停用網頁介面。** 舊版沒有 `web` 指令：
+
+   ```bash
+   sudo systemctl disable --now homelab-backup-web.service
+   ```
+
+   `/etc/homelab-backup-web/`（網頁設定與密碼）不受影響，再升級時沿用。
+
 指南與設定檔編輯器在網頁介面內（見「網頁介面」）；顯示網址：
 
 ```bash
@@ -285,9 +311,9 @@ sudo backupctl web url
 3. 執行 `sudo backupctl validate`。
 4. 執行 `sudo backupctl repo test` 確認 repository 可連線；顯示尚未初始化（exit 10）時，
    執行 `sudo backupctl repo init` 建立全新 repository。
-6. 手動備份並完成還原測試。
-7. 執行 `sudo backupctl config export`，貼入 SSH 公鑰並加密災難復原必要設定。
-8. 最後才啟用 systemd timers。
+5. 手動備份並完成還原測試。
+6. 執行 `sudo backupctl config export`，貼入 SSH 公鑰並加密災難復原必要設定。
+7. 最後才啟用 systemd timers。
 
 服務 ID、顯示名稱與部署目錄彼此獨立。例如：
 
