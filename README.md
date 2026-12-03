@@ -85,8 +85,10 @@ sudo backupctl validate
 - 首次設定精靈：`config.yaml` 尚未建立或仍是安裝時的範例時，引導設定主機名稱與備份
   目的地、密碼與憑證、測試並初始化 repository、建立第一個服務、第一次備份與啟用排程。
 - 稽核紀錄：登入、任務、設定與秘密檔寫入（記錄舊版本的備份檔名，不記內容）、timer 切換。
-- 帳號：在設定頁變更管理員密碼（其他已登入的瀏覽器會登出）。
-- 登入、閒置自動登出（到期前 60 秒提醒）。
+- 帳號：在設定頁變更管理員密碼（其他已登入的瀏覽器會登出），以及設定兩步驟驗證與
+  Passkey（見下方「兩步驟驗證與 Passkey」）。
+- 登入、閒置自動登出：由伺服器判斷，session cookie 在 `idle_timeout` 內沒有操作就失效
+  （背景輪詢不算操作），網頁只依伺服器時間顯示倒數並在到期前提醒。
 
 網頁寫入設定檔時：檔案在載入後被 CLI 或其他人修改過會拒絕（不會覆蓋）；內容驗證失敗
 不會寫入；備份、檢查或維護正持有全域鎖時會拒絕，瀏覽器保留草稿並可在鎖釋放後自動重試。
@@ -104,7 +106,7 @@ sudo backupctl validate
 ```bash
 sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
 sudo systemctl enable --now homelab-backup-web.service
-sudo backupctl web url               # 顯示網址
+sudo backupctl web url               # 顯示網址（http://localhost:8765/）
 ssh -L 8765:127.0.0.1:8765 root@伺服器   # 從其他電腦連線時建議用 SSH tunnel
 ```
 
@@ -143,6 +145,30 @@ trusted_proxies: [127.0.0.1]
 
 管理員密碼等同 root 權限（服務的 hooks 以 root 執行），請勿把網頁直接暴露在網路上。
 連續輸錯 5 次會暫時鎖定該來源；重設密碼（`web passwd`）會讓所有已登入的瀏覽器登出。
+
+### 兩步驟驗證與 Passkey
+
+在設定頁可以加上：
+
+- **驗證器 App（TOTP）**：用 Google Authenticator、1Password、Bitwarden 等掃描 QR code，
+  輸入一次 App 顯示的 6 位數確認後啟用。之後登入要先輸入密碼，再輸入當下的驗證碼；每組
+  驗證碼只能用一次，容許前後 30 秒的時間誤差，所以主機與手機的時間要正確（NTP）。
+- **Passkey**：用裝置的指紋、臉部辨識或 PIN（或安全金鑰）直接登入，不需要密碼，也不再
+  詢問驗證碼。Passkey 綁定建立時的主機名稱：用 `http://localhost:8765`（SSH tunnel，
+  `backupctl web url` 顯示的網址）或反向代理的 HTTPS 網域都可以，但**不能用 IP 位址**
+  （例如 `http://127.0.0.1:8765`）開啟，也不能用沒有 HTTPS 的區網名稱；不同主機名稱要
+  各自建立。
+
+新增或移除都要再次輸入管理員密碼，完成後其他已登入的瀏覽器會登出。破壞性操作（套用還原、
+刪除快照等）仍以管理員密碼確認。驗證碼與 Passkey 登入失敗和密碼錯誤共用同一個鎖定計數。
+
+設定存在 `/etc/homelab-backup-web/factors.json`（root、0600）。手機或 Passkey 遺失時，在
+主機上查看或全部移除，之後只用密碼即可登入，再到設定頁重新設定：
+
+```bash
+sudo backupctl web 2fa status
+sudo backupctl web 2fa reset
+```
 
 ## 指令名稱
 

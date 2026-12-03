@@ -9,6 +9,8 @@
 //   - server.go, middleware.go: the handler, security headers, Host and
 //     Origin checks, body limits, sessions and CSRF.
 //   - api_session.go: sign-in, sign-out and the session endpoints.
+//   - api_mfa.go: the authenticator app (TOTP) second step and passkey
+//     sign-in, and their setup in Settings.
 //   - static.go: the embedded web app (webui/dist, or the placeholder).
 //   - status.go: GET /api/dashboard, built in process from the pure
 //     functions "status" uses (manifests, state, due, staleness, lock
