@@ -244,9 +244,11 @@ web_smoke() {
   expect "config.yaml has the web UI's change" grep -qx '# written by the web UI e2e' "$CFG"
   expect "config.yaml stays root:root 0600" test "$(stat -c '%U:%G %a' "$CFG")" = "root:root 600"
   expect "the previous config.yaml was kept as a .bak" bash -c "compgen -G '$CFG.bak.*' >/dev/null"
+  local saved
+  saved="$(json_field "$base.put" etag)"
   expect "a save with a stale If-Match is refused (412)" test "$(web_put /api/config "$etag" "$base.config-body")" = 412
   doc_body "$original" >"$base.config-body"
-  expect "the web UI restores the original config.yaml" test "$(web_put /api/config "$(json_field "$base.put" etag)" "$base.config-body")" = 200
+  expect "the web UI restores the original config.yaml" test "$(web_put /api/config "$saved" "$base.config-body")" = 200
   expect "config.yaml is the original again" cmp -s "$original" "$CFG"
 
   local manifest="$STACKS/stopsvc/backup.yaml" manifest_original="$base.manifest-original"
