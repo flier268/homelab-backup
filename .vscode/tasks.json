@@ -1,0 +1,159 @@
+{
+  // Go has no local toolchain on the dev Mac: every Go task runs in Docker
+  // through scripts/go-test.sh (works the same on Linux). The web tasks use
+  // the local Node and pnpm in web/.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "go: test all (gofmt, vet, test)",
+      "type": "shell",
+      "command": "scripts/go-test.sh",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "go: test current package",
+      "type": "shell",
+      "command": "scripts/go-test.sh ./${relativeFileDirname}/",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "go: run selected test",
+      "detail": "Select a test function name in the editor first",
+      "type": "shell",
+      "command": "scripts/go-test.sh -run '^${selectedText}$' -v ./${relativeFileDirname}/",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "go: gofmt -w",
+      "type": "shell",
+      "command": "scripts/go-test.sh fmt",
+      "problemMatcher": []
+    },
+    {
+      "label": "go: build (dist/)",
+      "detail": "linux/amd64 and arm64; embeds webui/dist if built, else the placeholder",
+      "type": "shell",
+      "command": "scripts/go-test.sh build",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "release: build with web UI",
+      "type": "shell",
+      "command": "HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build",
+      "dependsOn": ["web: build"],
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "web: install",
+      "type": "shell",
+      "command": "pnpm install",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "problemMatcher": []
+    },
+    {
+      "label": "web: dev server",
+      "detail": "Vite on http://localhost:5173, /api proxied to HB_API (default http://127.0.0.1:8765)",
+      "type": "shell",
+      "command": "pnpm run dev",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activesBegin": "VITE v",
+          "beginsPattern": "VITE v",
+          "endsPattern": "ready in"
+        }
+      }
+    },
+    {
+      "label": "web: check (typecheck, test, build)",
+      "type": "shell",
+      "command": "pnpm run check",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "web: test",
+      "type": "shell",
+      "command": "pnpm run test",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "web: typecheck",
+      "type": "shell",
+      "command": "pnpm run typecheck",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "web: build (webui/dist)",
+      "type": "shell",
+      "command": "pnpm run build",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: backend in Docker",
+      "detail": "Throwaway Linux container on 127.0.0.1:8765 of the Docker host (remote host: ssh -N -L 8765:127.0.0.1:8765 first); password: dev password 123",
+      "type": "shell",
+      "command": "scripts/dev-backend.sh",
+      "dependsOn": ["go: build (dist/)"],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "backupctl",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activesBegin": "setting up the container",
+          "beginsPattern": "setting up the container",
+          "endsPattern": "listening on"
+        }
+      }
+    },
+    {
+      "label": "dev: backend + web dev server",
+      "dependsOn": ["dev: backend in Docker", "web: dev server"],
+      "problemMatcher": []
+    },
+    {
+      "label": "parity: verify",
+      "type": "shell",
+      "command": "parity/run.sh verify --binary dist/backupctl-linux-amd64",
+      "dependsOn": ["go: build (dist/)"],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "rclone: compatibility check",
+      "type": "shell",
+      "command": "scripts/rclone-compat.sh dist/backupctl-linux-amd64 ${input:rcloneImage}",
+      "dependsOn": ["go: build (dist/)"],
+      "problemMatcher": []
+    },
+    {
+      "label": "vm: e2e-clean",
+      "detail": "Needs qemu and KVM (a Linux host)",
+      "type": "shell",
+      "command": "./vm-test.sh e2e-clean",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "rcloneImage",
+      "type": "pickString",
+      "description": "rclone image",
+      "options": ["rclone/rclone:latest", "rclone/rclone:1.60.1", "rclone/rclone:1.56.0"],
+      "default": "rclone/rclone:latest"
+    }
+  ]
+}

@@ -24,3 +24,12 @@ trusted_hosts: [localhost:5173]
 
 The backend only runs on Linux; on another OS run it in a Linux container
 or VM and forward its port, e.g. `ssh -L 8765:127.0.0.1:8765 host`.
+
+`scripts/dev-backend.sh` does this in a throwaway Docker container: it
+copies `dist/backupctl-linux-amd64` in (build it with
+`scripts/go-test.sh build`), sets up restic, a local repository, a demo
+service and the password `dev password 123`, and runs the server with
+`--task-backend=child` on `127.0.0.1:8765` of the Docker host. Ctrl-C
+removes the container. In VS Code, the task "dev: backend + web dev
+server" starts both, and the launch configuration "web: debug in Chrome"
+opens the app with the debugger attached.
