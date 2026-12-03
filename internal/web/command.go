@@ -78,6 +78,10 @@ func Command(argv []string) error {
 		if err := noArgs(argv); err != nil {
 			return err
 		}
+		// web.yaml lives in a root-only directory.
+		if err := requireRoot(); err != nil {
+			return err
+		}
 		settings, err := LoadSettings(SettingsPath())
 		if err != nil {
 			return err
@@ -241,31 +245,55 @@ func readSecret(prompt string) (string, error) {
 	return readLine(stdin)
 }
 
-// readLine reads one line (without the newline and a trailing CR). End of
-// input without anything read fails.
-func readLine(r io.Reader) (string, error) {
-	var line []byte
-	buf := make([]byte, 1)
-	for {
-		n, err := r.Read(buf)
-		if n == 1 {
-			if buf[0] == '\n' {
-				break
-			}
-			line = append(line, buf[0])
-			if len(line) > 4096 {
-				fmt.Fprintln(stdio.Err, "ERROR: web passwd: the password is too long")
-				return "", errs.Exit(1)
-			}
-			continue
-		}
-		if err == io.EOF && len(line) > 0 {
-			break
-		}
-		if err != nil {
-			fmt.Fprintln(stdio.Err, "ERROR: web passwd: no password given")
-			return "", errs.Exit(1)
-		}
-	}
-	return strings.TrimSuffix(string(line), "\r"), nil
+type lineRead struct {
+	line string
+	err  error
 }
+
+// readLine reads one line (without the newline and a trailing CR). The
+// wait can be interrupted (Ctrl-C at the prompt). End of input without
+// anything read fails.
+func readLine(r io.Reader) (string, error) {
+	ch := make(chan lineRead, 1)
+	go func() {
+		var line []byte
+		buf := make([]byte, 1)
+		for {
+			n, err := r.Read(buf)
+			if n == 1 {
+				if buf[0] == '\n' {
+					ch <- lineRead{string(line), nil}
+					return
+				}
+				if len(line) >= 4096 {
+					ch <- lineRead{err: errTooLong}
+					return
+				}
+				line = append(line, buf[0])
+				continue
+			}
+			if err != nil {
+				if err == io.EOF && len(line) > 0 {
+					err = nil
+				}
+				ch <- lineRead{string(line), err}
+				return
+			}
+		}
+	}()
+	read, err := errs.Await(ch)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case read.err == errTooLong:
+		fmt.Fprintln(stdio.Err, "ERROR: web passwd: the password is too long")
+		return "", errs.Exit(1)
+	case read.err != nil:
+		fmt.Fprintln(stdio.Err, "ERROR: web passwd: no password given")
+		return "", errs.Exit(1)
+	}
+	return strings.TrimSuffix(read.line, "\r"), nil
+}
+
+var errTooLong = errors.New("line too long")

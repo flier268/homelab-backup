@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -161,6 +160,9 @@ func (s Settings) validate(name string) error {
 			return errs.Invalidf("%s: TLS files must be absolute paths", name)
 		}
 	}
+	if isWildcard(host) && len(s.TrustedHosts) == 0 {
+		return errs.Invalidf("%s: listen %s accepts any address; list the names or IP addresses browsers use in trusted_hosts (other Host headers are refused)", name, s.Listen)
+	}
 	if !isLoopback(host) {
 		switch {
 		case s.AllowRemote == "true" && !s.TLS():
@@ -187,12 +189,21 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// URL is the address to open in a browser.
+// isWildcard reports whether a listen host accepts every local address.
+func isWildcard(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "" || (ip != nil && ip.IsUnspecified())
+}
+
+// URL is the address to open in a browser. For a wildcard listen address
+// it uses the first trusted host.
 func (s Settings) URL() string {
 	host, port, _ := net.SplitHostPort(s.Listen)
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		if name, err := os.Hostname(); err == nil {
-			host = name
+	if isWildcard(host) && len(s.TrustedHosts) > 0 {
+		if h, p, err := net.SplitHostPort(s.TrustedHosts[0]); err == nil {
+			host, port = h, p
+		} else {
+			host = s.TrustedHosts[0]
 		}
 	}
 	scheme := "http"

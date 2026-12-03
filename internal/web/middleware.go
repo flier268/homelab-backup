@@ -12,6 +12,8 @@ import (
 const (
 	// maxBody bounds every request body; config files are far smaller.
 	maxBody = 1 << 20
+	// maxLoginBody bounds the sign-in request.
+	maxLoginBody = 16 << 10
 	// pollHeader marks background requests that must not count as user
 	// activity for the idle timeout.
 	pollHeader = "X-HB-Poll"
@@ -55,7 +57,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 				return
 			}
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		limit := int64(maxBody)
+		if r.URL.Path == "/api/login" {
+			limit = maxLoginBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

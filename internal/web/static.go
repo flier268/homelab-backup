@@ -38,6 +38,12 @@ func (s *Server) staticHandler() http.Handler {
 			return
 		}
 		if info, err := fs.Stat(s.static, name); err != nil || info.IsDir() {
+			// A missing asset is a stale page after an upgrade, not an
+			// app route.
+			if strings.HasPrefix(name, "assets/") {
+				http.NotFound(w, r)
+				return
+			}
 			s.serveIndex(w, r)
 			return
 		}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/web/auth"
@@ -21,6 +22,10 @@ type Server struct {
 	throttle *auth.Throttle
 	static   fs.FS
 	log      *log.Logger
+	// verify serialises password checks: concurrent guesses cannot each
+	// pass the throttle before the first failure is recorded, and the
+	// PBKDF2 work stays one core at a time.
+	verify sync.Mutex
 }
 
 // NewServer returns a server for settings, the password file at

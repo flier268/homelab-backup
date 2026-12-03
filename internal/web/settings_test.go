@@ -20,15 +20,18 @@ func TestParseSettings(t *testing.T) {
 	for _, ok := range []string{
 		"listen: '[::1]:8765'\n",
 		"listen: localhost:8765\n",
-		"listen: 0.0.0.0:8765\nallow_remote: insecure\n",
-		"listen: 0.0.0.0:8765\nallow_remote: true\ntls_cert_file: /c\ntls_key_file: /k\n",
+		"listen: 0.0.0.0:8765\nallow_remote: insecure\ntrusted_hosts: [nas]\n",
+		"listen: 192.168.1.5:8765\nallow_remote: insecure\n",
+		"listen: 0.0.0.0:8765\nallow_remote: true\ntls_cert_file: /c\ntls_key_file: /k\ntrusted_hosts: [nas]\n",
 	} {
 		if _, err := ParseSettings(ok, "web.yaml"); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
 	for text, want := range map[string]string{
-		"listen: 0.0.0.0:8765\n":                           "SSH tunnel",
+		"listen: 0.0.0.0:8765\nallow_remote: insecure\n":   "trusted_hosts",
+		"listen: '[::]:8765'\nallow_remote: insecure\n":    "trusted_hosts",
+		"listen: 0.0.0.0:8765\ntrusted_hosts: [nas]\n":     "SSH tunnel",
 		"listen: 192.168.1.5:8765\nallow_remote: true\n":   "requires tls_cert_file",
 		"listen: 0.0.0.0:8765\nallow_remote: yes-please\n": "allow_remote must be",
 		"listen: localhost\n":                              "HOST:PORT",
@@ -62,6 +65,14 @@ func TestURL(t *testing.T) {
 	}
 	s.Listen, s.TLSCert = "[::1]:443", "/c"
 	if s.URL() != "https://[::1]:443/" {
+		t.Error(s.URL())
+	}
+	s.Listen, s.TLSCert, s.TrustedHosts = "0.0.0.0:8765", "", []string{"nas.lan"}
+	if s.URL() != "http://nas.lan:8765/" {
+		t.Error(s.URL())
+	}
+	s.TrustedHosts = []string{"backup.example:443"}
+	if s.URL() != "http://backup.example:443/" {
 		t.Error(s.URL())
 	}
 }

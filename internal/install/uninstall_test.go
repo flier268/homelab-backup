@@ -159,7 +159,7 @@ func TestUninstallRefusesWhenATimerStaysActive(t *testing.T) {
 		return previous(argv, opts)
 	}
 	err := Uninstall(false)
-	if err == nil || err.Error() != "ERROR: could not disable and stop systemd timer: homelab-backup-check.timer" {
+	if err == nil || err.Error() != "ERROR: could not disable and stop systemd unit: homelab-backup-check.timer" {
 		t.Fatalf("uninstall = %v", err)
 	}
 	if !exists(h.path(launcherPath)) {

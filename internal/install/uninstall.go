@@ -50,7 +50,7 @@ func Uninstall(purge bool) error {
 			return err
 		}
 		if active || enabled {
-			return fail("could not disable and stop systemd timer: %s", unit)
+			return fail("could not disable and stop systemd unit: %s", unit)
 		}
 	}
 	for _, unit := range ServiceNames {

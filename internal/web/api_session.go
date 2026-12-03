@@ -36,6 +36,8 @@ type loginRequest struct {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	client := clientAddress(r)
+	s.verify.Lock()
+	defer s.verify.Unlock()
 	if ok, wait := s.throttle.Allowed(client); !ok {
 		seconds := int(math.Ceil(wait.Seconds()))
 		w.Header().Set("Retry-After", fmt.Sprint(seconds))

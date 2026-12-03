@@ -63,7 +63,7 @@ sudo backupctl validate
 ```bash
 sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
 sudo systemctl enable --now homelab-backup-web.service
-backupctl web url                    # 顯示網址
+sudo backupctl web url               # 顯示網址
 ssh -L 8765:127.0.0.1:8765 root@伺服器   # 從其他電腦連線時建議用 SSH tunnel
 ```
 
@@ -77,7 +77,7 @@ session_max_age: 12h     # 登入後最長有效時間
 allow_remote: false      # 非 loopback 位址需 true 並設定 TLS，或明確寫 insecure
 tls_cert_file: ""
 tls_key_file: ""
-trusted_hosts: []        # 反向代理轉送的主機名稱；其他 Host 一律回 421
+trusted_hosts: []        # 瀏覽器使用的其他主機名稱或 IP（反向代理、0.0.0.0 時必填）；其他 Host 一律回 421
 ```
 
 管理員密碼等同 root 權限（服務的 hooks 以 root 執行），請勿把網頁直接暴露在網路上。

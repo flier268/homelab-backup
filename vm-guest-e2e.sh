@@ -1904,7 +1904,7 @@ phase_uninstall() {
   expect "backupctl uninstall used no python" test ! -s "$TRIPWIRE/log"
   expect "launcher removed" test ! -e /usr/local/sbin/backupctl -a ! -L /usr/local/sbin/backupctl
   expect "$LIB_ROOT removed" test ! -e "$LIB_ROOT"
-  for unit in homelab-backup.service homelab-backup.timer homelab-backup-notify@.service; do
+  for unit in homelab-backup.service homelab-backup.timer homelab-backup-notify@.service homelab-backup-web.service; do
     expect "$unit removed" test ! -e "/etc/systemd/system/$unit"
   done
   expect "the release helper image $tag was removed" bash -c "! docker image inspect '$tag' >/dev/null 2>&1"

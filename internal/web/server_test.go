@@ -315,6 +315,24 @@ func TestHostHeaderAllowList(t *testing.T) {
 	}
 }
 
+// With a wildcard listen address, browsers must use a trusted host.
+func TestWildcardListenAcceptsTrustedHostsOnly(t *testing.T) {
+	s := DefaultSettings()
+	s.Listen, s.AllowRemote, s.TrustedHosts = "0.0.0.0:8765", "insecure", []string{"nas.lan", "192.168.1.5"}
+	h := newHarness(t, s)
+	for host, want := range map[string]int{
+		"nas.lan:8765":     200,
+		"192.168.1.5:8765": 200,
+		"127.0.0.1:8765":   200,
+		"0.0.0.0:8765":     200,
+		"10.0.0.9:8765":    421,
+	} {
+		if w := h.do(req{method: "GET", path: "/api/healthz", host: host}); w.Code != want {
+			t.Errorf("Host %q: %d, want %d", host, w.Code, want)
+		}
+	}
+}
+
 func TestCrossOriginWritesAreRefused(t *testing.T) {
 	h := defaultHarness(t)
 	body := `{"password":"` + testPassword + `"}`
@@ -361,7 +379,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 func TestBodyLimit(t *testing.T) {
 	h := defaultHarness(t)
-	big := `{"password":"` + strings.Repeat("a", maxBody) + `"}`
+	big := `{"password":"` + strings.Repeat("a", maxLoginBody) + `"}`
 	if w := h.do(req{method: "POST", path: "/api/login", body: big}); w.Code != 400 {
 		t.Fatalf("%d", w.Code)
 	}
@@ -386,6 +404,9 @@ func TestStaticFilesAndSPAFallback(t *testing.T) {
 	}
 	if cc := h.do(req{method: "GET", path: "/"}).Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("index Cache-Control %q", cc)
+	}
+	if w := h.do(req{method: "GET", path: "/assets/app-0.js"}); w.Code != 404 {
+		t.Errorf("missing asset: %d", w.Code)
 	}
 	if w := h.do(req{method: "POST", path: "/", body: "{}"}); w.Code != 405 {
 		t.Errorf("POST /: %d", w.Code)
