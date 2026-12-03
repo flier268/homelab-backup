@@ -90,6 +90,12 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 			return
 		}
 	}
+	if !tasks.ReadOnly(spec.Kind) {
+		if busy := s.lockBusy(); busy != "" {
+			writeError(w, http.StatusConflict, busy)
+			return
+		}
+	}
 	if active >= maxActiveTasks {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%d tasks are already running", active))
 		return
@@ -203,4 +209,52 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ string, _
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}
+
+// lockBusy describes the holder of the global lock, or returns "". A
+// writer task would otherwise wait for it (backup waits for hours behind
+// a running backup) while blocking every other writer task.
+func (s *Server) lockBusy() string {
+	c, err := s.loadConfig()
+	if err != nil {
+		return "" // the task itself reports the broken config
+	}
+	holder, err := s.lockHolder(str(c["lock_file"]))
+	if err != nil || holder == nil {
+		return ""
+	}
+	return fmt.Sprintf("a backup, check or maintenance is running (PID %d since %s); try again when it has finished", holder.PID, holder.Started)
+}
+
+// cancelChildTasks ends the tasks of the child executor when the server
+// stops: they are its children, so without this they would be orphaned
+// (run by hand) or killed without cleanup (under the systemd unit). Waits
+// up to timeout for them to finish.
+func (s *Server) cancelChildTasks(timeout time.Duration) {
+	if s.executor == nil || s.executor.SurvivesRestart() {
+		return
+	}
+	list, err := s.tasks.List()
+	if err != nil {
+		return
+	}
+	var active []tasks.Info
+	for _, t := range list {
+		if t.Active() && t.PID > 0 {
+			_ = s.tasks.RequestCancel(t.ID)
+			if err := s.executor.Cancel(t.ID, t.PID); err == nil {
+				s.audit.Record("server", "task.cancel", t.ID+" (server shutdown)")
+				active = append(active, t)
+			}
+		}
+	}
+	deadline := time.Now().Add(timeout)
+	for _, t := range active {
+		for time.Now().Before(deadline) {
+			if info, err := s.tasks.Load(t.ID); err != nil || !info.Active() {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
 }

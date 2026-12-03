@@ -195,6 +195,7 @@ func Serve(backend string) error {
 	case <-ctx.Done():
 	}
 	server.log.Printf("shutting down")
+	server.cancelChildTasks(20 * time.Second)
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdown); err != nil {

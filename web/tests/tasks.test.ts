@@ -202,6 +202,10 @@ describe('Dashboard actions', () => {
     await flushPromises()
     await wrapper.findAll('button').find((b) => b.text() === '立即備份')!.trigger('click')
     await flushPromises()
+    expect(requests.some((r) => r.method === 'POST')).toBe(false) // asks first
+    const start = [...document.querySelectorAll('.el-message-box button')].find((b) => b.textContent?.includes('開始備份')) as HTMLButtonElement
+    start.click()
+    await flushPromises()
     expect(requests.find((r) => r.method === 'POST')!.body).toEqual({ kind: 'backup', services: ['nextcloud'] })
     expect(window.location.hash).toBe(`#/tasks/${ID}`)
     wrapper.unmount()

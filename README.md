@@ -76,7 +76,8 @@ sudo backupctl validate
 儲存庫除外），檢查與清理一律帶 `--no-wait`，不會排在執行中的備份後面。紀錄放在
 `/var/lib/homelab-backup/web/`（`tasks/` 保留最近 200 筆或 30 天，`audit.log`
 滿 1 MiB 輪替一次）。沒有 systemd 的環境（例如容器）可用
-`backupctl web serve --task-backend=child`，此時任務是網頁程序的子程序，重新啟動會中斷。
+`backupctl web serve --task-backend=child`，此時任務是網頁程序的子程序，停止網頁服務時會先取消它們（等同 Ctrl-C，最多等 20 秒）。
+另一個備份、檢查或維護正持有全域鎖時，會寫入的任務直接拒絕，不會在背景排隊。
 
 還原後的套用（`restore apply`）、刪除 snapshot 與直接存檔設定會在後續版本加入，屆時需
 再次輸入密碼確認。

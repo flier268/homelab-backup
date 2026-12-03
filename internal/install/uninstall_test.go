@@ -133,7 +133,7 @@ func TestUninstallerRefusesToRemoveAnActiveRelease(t *testing.T) {
 	// A web UI task holds the lease: the refusal names its unit.
 	h.taskUnits = "homelab-backup-task-20261203T040417-accd7749.service loaded active running homelab-backup web task\n"
 	err = Uninstall(true)
-	if err == nil || !strings.Contains(err.Error(), "web UI tasks are still running (homelab-backup-task-20261203T040417-accd7749.service)") {
+	if err == nil || !strings.Contains(err.Error(), "web UI tasks are still running; wait for them or cancel them with: systemctl stop homelab-backup-task-20261203T040417-accd7749.service") {
 		t.Fatalf("uninstall with a task = %v", err)
 	}
 	h.taskUnits = ""

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/web/tasks"
@@ -244,5 +245,24 @@ func TestAuditRotates(t *testing.T) {
 	entries, err := a.Recent(5)
 	if err != nil || len(entries) != 5 {
 		t.Fatalf("%d %v", len(entries), err)
+	}
+}
+
+// A writer task is refused while another process holds the global lock;
+// read-only tasks still start.
+func TestWriterTasksWaitForNoOne(t *testing.T) {
+	h, cookie, csrf, exec := taskHarness(t)
+	h.server.loadConfig = func() (types.GlobalConfig, error) { return testConfig(), nil }
+	h.server.lockHolder = func(string) (*lock.HolderInfo, error) {
+		return &lock.HolderInfo{PID: 77, Started: "2026-12-03T03:00:00+00:00"}, nil
+	}
+	if code, body := h.post("/api/tasks", `{"kind":"backup"}`, cookie, csrf); code != 409 || !strings.Contains(body["error"].(string), "PID 77") {
+		t.Fatalf("%d %v", code, body)
+	}
+	if code, _ := h.post("/api/tasks", `{"kind":"validate"}`, cookie, csrf); code != 201 {
+		t.Fatalf("validate: %d", code)
+	}
+	if len(exec.launched) != 1 {
+		t.Fatal(exec.launched)
 	}
 }

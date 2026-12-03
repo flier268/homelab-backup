@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ServiceStatus, UnitStatus } from '../../api/types'
@@ -86,6 +86,18 @@ async function setTimer(u: UnitStatus, enabled: boolean): Promise<void> {
 }
 
 async function backupNow(service?: string): Promise<void> {
+  // A backup can stop services (consistency mode "stop"), so ask first.
+  try {
+    await ElMessageBox.confirm(
+      service
+        ? `現在備份 ${service}？依服務設定，備份期間可能會暫停該服務。`
+        : '現在備份全部已啟用的服務？依服務設定，備份期間可能會暫停部分服務。',
+      '立即備份',
+      { confirmButtonText: '開始備份', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
   starting.value = service ?? '*'
   try {
     await startTask({ kind: 'backup', services: service ? [service] : [] })

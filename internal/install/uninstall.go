@@ -89,8 +89,10 @@ func Uninstall(purge bool) error {
 			}
 			if lease == nil {
 				if tasks := runningWebTasks(); len(tasks) > 0 {
-					return fail("web UI tasks are still running (%s); wait for them or cancel them in the web UI, then retry",
-						strings.Join(tasks, ", "))
+					// The web UI is already stopped here; systemctl stop
+					// cancels a task cleanly (its KillSignal is SIGINT).
+					return fail("web UI tasks are still running; wait for them or cancel them with: systemctl stop %s",
+						strings.Join(tasks, " "))
 				}
 				return fail("an active process still uses release: %s", release)
 			}
