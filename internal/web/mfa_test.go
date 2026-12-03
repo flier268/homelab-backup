@@ -332,3 +332,44 @@ func TestTwoFactorCommand(t *testing.T) {
 		t.Error("the factors file is still there")
 	}
 }
+
+func TestReauthWindow(t *testing.T) {
+	h := defaultHarness(t)
+	cookie, csrf := h.login()
+	w := h.send("/api/mfa/totp/setup", `{}`, cookie, csrf)
+	if w.Code != 403 || decode(t, w)["reauth_required"] != true {
+		t.Fatalf("without confirming: %d %s", w.Code, w.Body)
+	}
+	if w := h.send("/api/reauth", `{"password":"wrong password!"}`, cookie, csrf); w.Code != 403 {
+		t.Fatalf("wrong password: %d %s", w.Code, w.Body)
+	}
+	w = h.send("/api/reauth", `{"password":"`+testPassword+`"}`, cookie, csrf)
+	if w.Code != 200 || decode(t, w)["reauth_expires_at"] == nil {
+		t.Fatalf("reauth: %d %s", w.Code, w.Body)
+	}
+	for _, path := range []string{"/api/mfa/totp/setup", "/api/mfa/passkeys/options"} {
+		if w := h.send(path, `{}`, cookie, csrf, "localhost:8765"); w.Code != 200 {
+			t.Errorf("%s inside the window: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if w := h.send("/api/password", `{"new":"`+testPassword+`"}`, cookie, csrf); w.Code != 422 {
+		t.Errorf("same password: %d %s", w.Code, w.Body)
+	}
+	other, otherCSRF := h.login()
+	if w := h.send("/api/mfa/totp/setup", `{}`, other, otherCSRF); w.Code != 403 || decode(t, w)["reauth_required"] != true {
+		t.Errorf("another session shares the window: %d %s", w.Code, w.Body)
+	}
+
+	h.clock.add(reauthWindow + time.Second)
+	if w := h.send("/api/mfa/totp/disable", `{}`, cookie, csrf); w.Code != 403 || decode(t, w)["reauth_required"] != true {
+		t.Errorf("after the window: %d %s", w.Code, w.Body)
+	}
+	h.send("/api/reauth", `{"password":"`+testPassword+`"}`, cookie, csrf)
+	w = h.send("/api/password", `{"new":"a brand new password"}`, cookie, csrf)
+	if w.Code != 200 || !hasSessionCookie(w) {
+		t.Fatalf("change after confirming: %d %s", w.Code, w.Body)
+	}
+	if w := h.send("/api/login", `{"password":"a brand new password"}`, "", ""); w.Code != 200 {
+		t.Errorf("new password: %d", w.Code)
+	}
+}

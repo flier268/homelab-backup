@@ -120,17 +120,26 @@ type passwordChange struct {
 
 // handlePasswordChange is POST /api/password. Every session ends (the
 // password file's identity changes); this browser gets a new one.
-func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
+func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ string, session auth.Session) {
 	var req passwordChange
-	if _, ok := s.checkPassword(w, r, func() (string, error) {
-		err := decodeJSON(r, &req)
-		return req.Current, err
-	}, "password.change"); !ok {
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request body")
 		return
 	}
-	if req.New == req.Current {
+	if !s.accountAuth(w, r, session, req.Current, "password.change") {
+		return
+	}
+	if req.Current != "" && req.New == req.Current {
 		writeError(w, http.StatusUnprocessableEntity, "the new password is the current one")
 		return
+	}
+	if req.Current == "" {
+		if hash, _, err := s.password.Read(); err == nil {
+			if same, _ := auth.VerifyPassword(hash, req.New); same {
+				writeError(w, http.StatusUnprocessableEntity, "the new password is the current one")
+				return
+			}
+		}
 	}
 	if err := s.password.Write(req.New); err != nil {
 		if errs.Is(err, errs.Invalid) {

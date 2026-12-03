@@ -435,20 +435,60 @@ type passwordOnly struct {
 	Password string `json:"password"`
 }
 
-func (s *Server) reauth(w http.ResponseWriter, r *http.Request, action string) bool {
+// reauthWindow is how long POST /api/reauth lets this session change the
+// password and the sign-in factors without the password again.
+const reauthWindow = 5 * time.Minute
+
+// accountAuth allows an account change (password, sign-in factors): the
+// session confirmed the password recently (POST /api/reauth), or given is
+// the right password. Otherwise it answers 403 with reauth_required.
+func (s *Server) accountAuth(w http.ResponseWriter, r *http.Request, session auth.Session, given, action string) bool {
+	if s.now().Before(session.ReauthUntil) {
+		return true
+	}
+	if given == "" {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "confirm your password first", "reauth_required": true})
+		return false
+	}
+	_, ok := s.checkPassword(w, r, func() (string, error) { return given, nil }, action)
+	return ok
+}
+
+// reauth reads an optional {password} body and applies accountAuth.
+func (s *Server) reauth(w http.ResponseWriter, r *http.Request, session auth.Session, action string) bool {
 	var req passwordOnly
-	_, ok := s.checkPassword(w, r, func() (string, error) {
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "malformed request body")
+			return false
+		}
+	}
+	return s.accountAuth(w, r, session, req.Password, action)
+}
+
+// handleReauth is POST /api/reauth {password}: confirms the password for
+// the account changes of the next five minutes in this session.
+func (s *Server) handleReauth(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
+	var req passwordOnly
+	if _, ok := s.checkPassword(w, r, func() (string, error) {
 		err := decodeJSON(r, &req)
 		return req.Password, err
-	}, action)
-	return ok
+	}, "reauth"); !ok {
+		return
+	}
+	until := s.now().Add(reauthWindow)
+	if !s.sessions.MarkReauth(id, until) {
+		writeError(w, http.StatusUnauthorized, "the session has ended; sign in again")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reauth_expires_at": until})
 }
 
 // handleTOTPSetup is POST /api/mfa/totp/setup {password}: a new secret
 // and its otpauth:// link (for the QR code). Nothing changes until
 // POST /api/mfa/totp/enable proves the app has it.
-func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
-	if !s.reauth(w, r, "mfa.totp.setup") {
+func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, id string, session auth.Session) {
+	if !s.reauth(w, r, session, "mfa.totp.setup") {
 		return
 	}
 	secret, err := auth.NewTOTPSecret()
@@ -514,8 +554,8 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request, id str
 }
 
 // handleTOTPDisable is POST /api/mfa/totp/disable {password}.
-func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
-	if !s.reauth(w, r, "mfa.totp.disable") {
+func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, id string, session auth.Session) {
+	if !s.reauth(w, r, session, "mfa.totp.disable") {
 		return
 	}
 	s.factorsMu.Lock()
@@ -535,13 +575,13 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, id st
 
 // handlePasskeyOptions is POST /api/mfa/passkeys/options {password}: the
 // options for navigator.credentials.create.
-func (s *Server) handlePasskeyOptions(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
+func (s *Server) handlePasskeyOptions(w http.ResponseWriter, r *http.Request, id string, session auth.Session) {
 	rpID, _, problem := s.passkeySite(r)
 	if problem != "" {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "passkeys cannot be used at this address", "passkey_problem": problem})
 		return
 	}
-	if !s.reauth(w, r, "mfa.passkey.add") {
+	if !s.reauth(w, r, session, "mfa.passkey.add") {
 		return
 	}
 	factors, ok := s.loadFactors(w)
@@ -668,8 +708,8 @@ func (s *Server) handlePasskeyAdd(w http.ResponseWriter, r *http.Request, id str
 }
 
 // handlePasskeyRemove is POST /api/mfa/passkeys/{id}/remove {password}.
-func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
-	if !s.reauth(w, r, "mfa.passkey.remove") {
+func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, id string, session auth.Session) {
+	if !s.reauth(w, r, session, "mfa.passkey.remove") {
 		return
 	}
 	target := r.PathValue("id")

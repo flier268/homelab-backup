@@ -16,6 +16,9 @@ type Session struct {
 	CSRF       string
 	Created    time.Time
 	LastActive time.Time
+	// ReauthUntil ends the window in which account changes (password,
+	// sign-in factors) are allowed without the password again.
+	ReauthUntil time.Time
 	// password is the identity of the password file at sign-in; a session
 	// from before a password change is invalid.
 	password Identity
@@ -96,6 +99,18 @@ func (s *Sessions) Delete(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sessions, key(id))
+}
+
+// MarkReauth opens the re-authentication window of session id until
+// until. It reports whether the session exists.
+func (s *Sessions) MarkReauth(id string, until time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[key(id)]
+	if ok {
+		session.ReauthUntil = until
+	}
+	return ok
 }
 
 // EndOthers ends every session except keep (the browser that changed

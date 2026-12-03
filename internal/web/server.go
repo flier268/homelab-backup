@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/login/methods", s.handleLoginMethods)
 	mux.HandleFunc("POST /api/login/passkey/options", s.handlePasskeyLoginOptions)
 	mux.HandleFunc("POST /api/login/passkey", s.handlePasskeyLogin)
+	mux.Handle("POST /api/reauth", s.authed(s.handleReauth))
 	mux.Handle("GET /api/mfa", s.authed(s.handleMFA))
 	mux.Handle("POST /api/mfa/totp/setup", s.authed(s.handleTOTPSetup))
 	mux.Handle("POST /api/mfa/totp/enable", s.authed(s.handleTOTPEnable))
