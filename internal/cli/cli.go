@@ -54,7 +54,8 @@ var commands = map[string]commandFunc{
 	"validate": func(c types.GlobalConfig, _ *args) error {
 		return backup.CmdValidate(c)
 	},
-	"init": func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
+	"init":      func(c types.GlobalConfig, _ *args) error { return backup.CmdInit(c) },
+	"repo-test": func(c types.GlobalConfig, _ *args) error { return backup.CmdRepoTest(c) },
 	"backup": func(c types.GlobalConfig, a *args) error {
 		return backup.CmdBackup(c, backup.BackupArgs{Services: a.list("services"), AllowLowSpace: a.flag("allow-low-space")})
 	},

@@ -83,7 +83,7 @@ func TestVolumeHelperDependenciesArePinned(t *testing.T) {
 
 func TestGitStagesOnlyTheEncryptedArchive(t *testing.T) {
 	ignored := readRepo(t, ".gitignore")
-	for _, path := range []string{"configs/restic-password", "configs/rclone.conf", "configs/config.yaml"} {
+	for _, path := range []string{"configs/restic-password", "configs/rclone.conf", "configs/config.yaml", "configs/repository.env"} {
 		assertContains(t, ignored, path)
 	}
 }

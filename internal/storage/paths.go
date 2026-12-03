@@ -39,7 +39,7 @@ func ValidatePathSourcePolicy(c types.GlobalConfig, m types.ServiceManifest, sou
 	type forbidden struct{ name, value string }
 	var checks []forbidden
 	for _, key := range []string{"staging_root", "restore_root", "cache_root", "state_root",
-		"password_file", "rclone_config", "lock_file"} {
+		"password_file", "rclone_config", "repository_env_file", "lock_file"} {
 		if truthy(c[key]) {
 			checks = append(checks, forbidden{key, str(c[key])})
 		}

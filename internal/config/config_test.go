@@ -431,3 +431,60 @@ func TestDestructiveRootsMustNotOverlapControlPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestOptionalPathsAndLocalRepository(t *testing.T) {
+	for name, over := range map[string]map[string]any{
+		"relative rclone_config":       {"rclone_config": "rclone.conf"},
+		"empty repository_env_file":    {"repository_env_file": ""},
+		"numeric repository_env_file":  {"repository_env_file": 1},
+		"env file inside restore_root": {"repository_env_file": "RESTORE/repository.env"},
+		"repository inside staging":    {"repository": "STAGING/restic"},
+		"local: repository in restore": {"repository": "local:RESTORE/restic"},
+		"restore_root inside repo":     {"repository": "ROOT"},
+	} {
+		capture(t)
+		path := useConfig(t)
+		root := filepath.Dir(path)
+		data := baseData(root)
+		for k, v := range over {
+			if s, ok := v.(string); ok {
+				s = strings.ReplaceAll(s, "RESTORE", data["restore_root"].(string))
+				s = strings.ReplaceAll(s, "STAGING", data["staging_root"].(string))
+				v = strings.ReplaceAll(s, "ROOT", root)
+			}
+			data[k] = v
+		}
+		mockLoad(data)
+		if _, err := Cfg(); !errs.Is(err, errs.ExitRequest) {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	for _, repository := range []string{"/mnt/backup/restic", "sftp:user@host:/srv/restic", "s3:s3.amazonaws.com/bucket"} {
+		capture(t)
+		path := useConfig(t)
+		data := with(baseData(filepath.Dir(path)), map[string]any{"repository": repository, "rclone_config": nil,
+			"repository_env_file": "/etc/homelab-backup/repository.env"})
+		mockLoad(data)
+		if _, err := Cfg(); err != nil {
+			t.Errorf("%s: %v", repository, err)
+		}
+	}
+}
+
+func TestMinimalConfigGetsDefaults(t *testing.T) {
+	capture(t)
+	useConfig(t)
+	mockLoad(map[string]any{"version": 1, "host_id": "h", "repository": "/mnt/backup/restic"})
+	c, err := Cfg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range Defaults {
+		if c[d.Key] != d.Value {
+			t.Errorf("%s = %v, want %s", d.Key, c[d.Key], d.Value)
+		}
+	}
+	if _, ok := c["rclone_config"]; ok {
+		t.Error("rclone_config defaulted")
+	}
+}

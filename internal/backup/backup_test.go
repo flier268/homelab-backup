@@ -685,3 +685,59 @@ func TestAllowLowSpaceIsPassedToEveryService(t *testing.T) {
 		t.Fatal(f.allowed)
 	}
 }
+
+func TestCmdRepoTestReportsReachableUninitialisedAndFailure(t *testing.T) {
+	patch(t, &resticEnv, func(types.GlobalConfig) (map[string]string, error) {
+		return map[string]string{"RESTIC_REPOSITORY": "r"}, nil
+	})
+	c := types.GlobalConfig{"repository": "rest:https://user:secret@nas:8000/host"}
+	for _, tc := range []struct {
+		name   string
+		result runner.Result
+		code   int
+		text   string
+	}{
+		{"ok", runner.Result{}, 0, "OK: repository rest:https://user:***@nas:8000/host is reachable"},
+		{"status 10", runner.Result{ReturnCode: 10}, RepoTestUninitialised, "is not initialised"},
+		{"old restic", runner.Result{ReturnCode: 1, Stderr: "Fatal: unable to open config file: Stat: stat /x/config: no such file or directory\nIs there a repository at the following location?\n"}, RepoTestUninitialised, "is not initialised"},
+		{"wrong password", runner.Result{ReturnCode: 12, Stderr: "Fatal: wrong password or no key found\n"}, 1, "wrong password or no key found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := runnertest.Install(t, &run)
+			fake.Push(tc.result, nil)
+			stdout, stderr := captureOutput(t)
+			err := CmdRepoTest(c)
+			code := 0
+			if err != nil {
+				var e *errs.ExitError
+				if !errors.As(err, &e) {
+					t.Fatalf("err %v", err)
+				}
+				code = e.Code
+			}
+			out := stdout.String() + stderr.String()
+			if code != tc.code || !strings.Contains(out, tc.text) || strings.Contains(out, "secret") {
+				t.Fatalf("code %d, output %q", code, out)
+			}
+			call := fake.Calls[0]
+			if !reflect.DeepEqual(call.Argv, []string{"restic", "cat", "config", "--no-lock"}) || !call.Opts.Capture || !call.Opts.NoCheck {
+				t.Fatalf("call %+v", call)
+			}
+		})
+	}
+}
+
+func TestRedactRepository(t *testing.T) {
+	for in, want := range map[string]string{
+		"/mnt/backup":                         "/mnt/backup",
+		"sftp:user@host:/srv/restic":          "sftp:user@host:/srv/restic",
+		"rest:https://u:p@h:8000/":            "rest:https://u:***@h:8000/",
+		"rest:https://u@h":                    "rest:https://u@h",
+		"s3:https://k:s@minio.local/bucket/x": "s3:https://k:***@minio.local/bucket/x",
+		"rclone:remote:path":                  "rclone:remote:path",
+	} {
+		if got := RedactRepository(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}

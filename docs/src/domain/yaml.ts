@@ -10,8 +10,16 @@ const GLOBAL_KEYS = new Set([
   'version', 'host_id', 'services_root', 'repository', 'password_file',
   'rclone_config', 'staging_root', 'restore_root', 'cache_root',
   'volume_helper_image', 'state_root', 'lock_file', 'trusted_data_roots',
-  'rclone', 'check',
+  'repository_env_file', 'rclone', 'check',
 ])
+
+// Optional global fields an empty editor input removes instead of writing
+// an empty string, which backupctl rejects.
+const OPTIONAL_GLOBAL_STRINGS = [
+  'services_root', 'password_file', 'staging_root', 'restore_root',
+  'state_root', 'cache_root', 'lock_file', 'volume_helper_image',
+  'rclone_config', 'repository_env_file',
+] as const
 
 const SERVICE_KEYS = new Set([
   'version', 'service', 'name', 'enabled', 'create_snapshot_if_unchanged',
@@ -178,7 +186,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
     for (const key of [
       'host_id', 'services_root', 'repository', 'password_file',
       'rclone_config', 'staging_root', 'restore_root', 'cache_root',
-      'volume_helper_image', 'state_root', 'lock_file',
+      'volume_helper_image', 'state_root', 'lock_file', 'repository_env_file',
     ]) {
       assertOptionalType(value, key, 'string', 'global')
     }
@@ -394,8 +402,30 @@ export function hasLegacyActionSyntax(source: string): boolean {
   }
 }
 
+// pruneGlobal drops empty optional strings and sections so the YAML holds
+// only what was set.
+function pruneGlobal(config: GlobalConfig): GlobalConfig {
+  const pruned: Record<string, unknown> = { ...config }
+  for (const key of OPTIONAL_GLOBAL_STRINGS) {
+    if (pruned[key] === '' || pruned[key] === undefined) delete pruned[key]
+  }
+  for (const name of ['rclone', 'check'] as const) {
+    const section = config[name] as Record<string, unknown> | undefined
+    if (section === undefined) continue
+    const kept = Object.fromEntries(
+      Object.entries(section).filter(([, v]) => v !== '' && v !== undefined),
+    )
+    if (Object.keys(kept).length) pruned[name] = kept
+    else delete pruned[name]
+  }
+  return pruned as unknown as GlobalConfig
+}
+
 export function serializeEditorDocument(document: EditorDocument): string {
-  return stringify(document.value, {
+  const value = document.kind === 'global'
+    ? pruneGlobal(document.value)
+    : document.value
+  return stringify(value, {
     lineWidth: 0,
     defaultStringType: 'PLAIN',
     defaultKeyType: 'PLAIN',

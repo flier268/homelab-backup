@@ -86,6 +86,7 @@ var parserCommands = []command{
 	}},
 	{name: "validate"},
 	{name: "init"},
+	{name: "repo-test"},
 	{name: "backup",
 		positionals: []positional{{name: "services", nargs: "*"}},
 		options: []option{

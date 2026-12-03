@@ -8,7 +8,7 @@ sudo backupctl validate</code></pre>
       <li>全域 YAML、所有 manifest 與全域唯一 service ID。</li>
       <li>控制目錄 ownership、權限、symlink 與 filesystem 邊界。</li>
       <li>Compose 設定、required paths 與 Docker volumes。</li>
-      <li>Cron、retention、consistency、helper image、Restic、rclone 與 rsync。</li>
+      <li>Cron、retention、consistency、helper image、Restic、rsync，以及 rclone repository 需要的 rclone。</li>
     </ul>
     <h3>第一次建立 repository</h3>
     <pre v-pre><code>sudo backupctl init</code></pre>
@@ -147,9 +147,9 @@ sudo backupctl check</code></pre>
       <thead><tr><th>材料</th><th>用途</th></tr></thead>
       <tbody>
         <tr><td>本專案程式碼</td><td>重新 clone 安裝。</td></tr>
-        <tr><td><code>homelab-backup-configs.zip.age</code></td><td>加密保存 Restic 密碼、rclone 與全域設定。</td></tr>
+        <tr><td><code>homelab-backup-configs.zip.age</code></td><td>加密保存 Restic 密碼、全域設定，以及有使用時的 rclone 設定與 backend 憑證。</td></tr>
         <tr><td>對應 SSH 私鑰</td><td>解密設定 archive；保存在 Bitwarden 或離線媒體。</td></tr>
-        <tr><td>OneDrive Restic repository</td><td>保存服務資料、快照、Compose、manifest 與目錄 metadata。</td></tr>
+        <tr><td>Restic repository（備份目的地）</td><td>保存服務資料、快照、Compose、manifest 與目錄 metadata。</td></tr>
       </tbody>
     </table>
     <div class="box ok">不必另外備份整個 <code>/srv/stacks</code>；private Git 只是額外版本管理。</div>
@@ -165,9 +165,8 @@ sudo backupctl check</code></pre>
     <p>準備加密設定 archive（例如 clone 保存它的 private repository）與 Bitwarden 中的 SSH 私鑰，在該目錄執行：</p>
     <pre v-pre><code>cd ~/Apps/homelab-backup-private
 sudo backupctl config restore</code></pre>
-    <h3>3. 測試 OneDrive 與 repository</h3>
-    <pre v-pre><code>sudo rclone lsd onedrive: \
-  --config /etc/homelab-backup/rclone/rclone.conf
+    <h3>3. 測試 repository</h3>
+    <pre v-pre><code>sudo backupctl repo-test
 sudo backupctl snapshots</code></pre>
     <div class="box warn">這是連回既有 repository，<strong>不要執行 <code>backupctl init</code></strong>。</div>
     <h3>4. 下載、審核並安裝各服務 manifest</h3>

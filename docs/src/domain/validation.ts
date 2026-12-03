@@ -7,6 +7,7 @@ import type {
   ServiceManifest,
   ValidationIssue,
 } from './types'
+import { GLOBAL_PATH_DEFAULTS } from './defaults'
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const DISPLAY_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?: [A-Za-z0-9][A-Za-z0-9_.-]*)*$/
@@ -78,19 +79,43 @@ function isValidCron(value: string): boolean {
   }
 }
 
+// localRepositoryPath mirrors backupctl: "/path" and "local:/path" are local
+// repositories; every other backend returns "".
+function localRepositoryPath(repository: string): string {
+  if (repository.startsWith('/')) return repository
+  if (repository.startsWith('local:/')) return repository.slice('local:'.length)
+  return ''
+}
+
 function validateGlobal(config: GlobalConfig): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   if (config.version !== 1) issues.push(issue('version', '目前只支援 version: 1'))
-  const strings: (keyof GlobalConfig)[] = [
-    'host_id', 'services_root', 'repository', 'password_file',
-    'rclone_config', 'staging_root', 'restore_root', 'state_root',
-    'cache_root', 'lock_file', 'volume_helper_image',
-  ]
-  strings.forEach((key) => requiredString(issues, config[key], String(key)))
+  requiredString(issues, config.host_id, 'host_id')
+  requiredString(issues, config.repository, 'repository')
+  for (const key of Object.keys(GLOBAL_PATH_DEFAULTS) as (keyof typeof GLOBAL_PATH_DEFAULTS)[]) {
+    if (config[key] !== undefined && typeof config[key] !== 'string') {
+      issues.push(issue(key, '必須是字串；留空表示使用預設值'))
+    }
+  }
+  for (const key of ['rclone_config', 'repository_env_file'] as const) {
+    const value = config[key]
+    if (value === undefined || value === '') continue
+    if (typeof value !== 'string' || !value.startsWith('/')) {
+      issues.push(issue(key, '必須是絕對路徑'))
+    }
+  }
+  const repository = typeof config.repository === 'string' ? config.repository : ''
+  if (repository.startsWith('rclone:') && !config.rclone_config) {
+    issues.push(issue('rclone_config', 'rclone: repository 必須設定 rclone 設定檔'))
+  }
+  // Effective values: what backupctl uses after filling in the defaults.
+  const effective = (key: keyof typeof GLOBAL_PATH_DEFAULTS): string => (
+    typeof config[key] === 'string' && config[key] ? config[key] as string : GLOBAL_PATH_DEFAULTS[key]
+  )
   const separated = collectNamedPaths([
-    ['services_root', config.services_root],
-    ['staging_root', config.staging_root],
-    ['restore_root', config.restore_root],
+    ['services_root', effective('services_root')],
+    ['staging_root', effective('staging_root')],
+    ['restore_root', effective('restore_root')],
   ])
   for (let left = 0; left < separated.length; left += 1) {
     for (let right = left + 1; right < separated.length; right += 1) {
@@ -103,15 +128,17 @@ function validateGlobal(config: GlobalConfig): ValidationIssue[] {
     }
   }
   const protectedPaths = collectNamedPaths([
-    ['password_file', config.password_file],
+    ['password_file', effective('password_file')],
     ['rclone_config', config.rclone_config],
-    ['cache_root', config.cache_root],
-    ['state_root', config.state_root],
-    ['lock_file', config.lock_file],
+    ['repository_env_file', config.repository_env_file],
+    ['cache_root', effective('cache_root')],
+    ['state_root', effective('state_root')],
+    ['lock_file', effective('lock_file')],
+    ['repository', localRepositoryPath(repository)],
   ])
   const workspaceRoots = collectNamedPaths([
-    ['staging_root', config.staging_root],
-    ['restore_root', config.restore_root],
+    ['staging_root', effective('staging_root')],
+    ['restore_root', effective('restore_root')],
   ])
   workspaceRoots.forEach(([rootName, root]) => {
     protectedPaths.forEach(([pathName, path]) => {

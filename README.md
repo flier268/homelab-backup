@@ -1,6 +1,7 @@
 # Homelab Docker 備份
 
-Docker Compose 服務的 Restic + OneDrive 備份工具。
+Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 restic repository：
+本機磁碟或 NAS 掛載、sftp、rest-server、S3 相容儲存、B2，或任何 rclone remote（例如 OneDrive）。
 
 - 每個 `/srv/stacks/**/backup.yaml` 自行宣告 Cron、retention、來源與一致性策略；
   可用安全的巢狀目錄分類服務，目錄位置不等於服務 ID。
@@ -168,11 +169,12 @@ backupctl docs
 
 接著：
 
-1. 設定 OneDrive rclone remote。
-2. 編輯 `/etc/homelab-backup/config.yaml`。
-3. 建立各服務的 `backup.yaml`。
-4. 執行 `sudo backupctl validate`。
-5. 執行 `sudo backupctl init` 建立全新 repository。
+1. 編輯 `/etc/homelab-backup/config.yaml`：通常只需要 `host_id` 與 `repository`，
+   其餘路徑都有預設值（見下方「備份目的地」）。
+2. 建立各服務的 `backup.yaml`。
+3. 執行 `sudo backupctl validate`。
+4. 執行 `sudo backupctl repo-test` 確認 repository 可連線；顯示尚未初始化（exit 10）時，
+   執行 `sudo backupctl init` 建立全新 repository。
 6. 手動備份並完成還原測試。
 7. 執行 `sudo backupctl config backup`，貼入 SSH 公鑰並加密災難復原必要設定。
 8. 最後才啟用 systemd timers。
@@ -218,7 +220,38 @@ sudo backupctl uninstall --purge
 也不會刪除 `/srv/stacks` 或 `/srv/data`。執行中的手動 `backupctl` 程序仍在使用
 release 時，解除安裝會拒絕刪除程式檔。
 
+## 備份目的地
+
+`repository` 直接交給 restic，任何 restic backend 都可以使用：
+
+| 目的地 | `repository` 範例 | 額外設定 |
+|---|---|---|
+| 本機磁碟、NAS 掛載 | `/mnt/backup/restic/server-a` | 無 |
+| sftp | `sftp:backup@nas.lan:/srv/restic/server-a` | root 的 `~/.ssh` 金鑰與 `known_hosts` |
+| rest-server | `rest:https://nas.lan:8000/server-a` | 無（帳密可寫在 URL，輸出時會遮蔽） |
+| S3 相容、B2、Azure、GCS、Swift | `s3:https://s3.example.com/bucket/server-a` | `repository_env_file` |
+| rclone remote（OneDrive 等） | `rclone:onedrive:Backups/restic/server-a` | `rclone_config` |
+
+- `repository_env_file`（選填）：backend 憑證，例如 `AWS_ACCESS_KEY_ID`、`B2_ACCOUNT_KEY`。
+  每行一個 `KEY=VALUE`，不處理引號或變數展開；檔案必須是 root-owned `0600`。
+  `RESTIC_*` 密碼與 repository、`RCLONE_CONFIG`、`PATH`、`LD_*` 等不可在此設定。
+  建議放在 `/etc/homelab-backup/repository.env`，`config backup` 才會一併封存。
+- `rclone_config`（選填）：只有 `rclone:` repository 需要。以
+  `sudo rclone config --config /etc/homelab-backup/rclone/rclone.conf` 建立 remote，
+  名稱需與 `repository` 中的 remote 相同；有設定時才需要 `rclone` 指令。
+- 本機 repository 不可與 `staging_root`、`restore_root` 重疊，也不可被 path source 涵蓋。
+- `sudo backupctl repo-test` 以 `restic cat config` 測試連線：exit 0 表示可用，
+  10 表示位置可連線但尚未 `init`，1 表示無法連線或密碼錯誤。
+
+`services_root`、`password_file`、`staging_root`、`restore_root`、`state_root`、
+`cache_root`、`lock_file` 與 `volume_helper_image` 省略時使用 `config.yaml.example`
+註解中的預設值。注意：省略這些欄位的設定檔無法被 1.2.x 以前的版本讀取，
+回滾到舊版前請先補回。
+
 ## 災難復原必要設定
+
+封存內容為 `restic-password`、`config.yaml`，以及存在時的 `rclone/rclone.conf` 與
+`repository.env`。還原會整個替換 `/etc/homelab-backup`。
 
 在要保存 archive 的目錄執行（Git 模式需為 private Git repository 的工作目錄，例如
 本專案的 private fork）：
@@ -274,7 +307,7 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
   等非 Btrfs filesystem 可作一般 file-level、best-effort path source；斷線或
   automount 尚未就緒時不保證可用，metadata 與 POSIX 語意取決於 filesystem
   及 mount options，且不提供 snapshot consistency。
-- 所有 Compose YAML、`compose.env_file`、Restic 密碼與 rclone 設定必須是
+- 所有 Compose YAML、`compose.env_file`、Restic 密碼、rclone 設定與 `repository_env_file` 必須是
   root-owned、不可 group/world write 的普通檔案，且不可為 symlink。Compose
   不載入隱含 `.env` 或外部 `COMPOSE_*` 設定；需要插值時必須在 manifest 明確設定：
 

@@ -5,30 +5,20 @@
     <h3>第一台主機</h3>
     <pre v-pre><code>version: 1
 host_id: server-a
-services_root: /srv/stacks
-
-repository: rclone:onedrive:Backups/restic/server-a
-password_file: /etc/homelab-backup/restic-password
-rclone_config: /etc/homelab-backup/rclone/rclone.conf
-
-staging_root: /var/lib/homelab-backup/staging
-restore_root: /var/lib/homelab-backup/restores
-state_root: /var/lib/homelab-backup/state
-cache_root: /var/cache/homelab-backup/restic
-
-lock_file: /run/homelab-backup/backupctl.lock
-volume_helper_image: homelab/volume-rsync:1
-
-rclone:
-  bwlimit: ""
+repository: /mnt/backup/restic/server-a
 
 check:
   read_data_subset: 5%</code></pre>
-    <p>全域設定只接受文件列出的欄位；錯誤型別會在載入時停止，不會延後到正式備份。</p>
+    <p>只有 <code>host_id</code> 與 <code>repository</code> 必填；<code>services_root</code>、<code>staging_root</code>、<code>restore_root</code>、<code>state_root</code>、<code>cache_root</code>、<code>lock_file</code>、<code>password_file</code> 與 <code>volume_helper_image</code> 省略時使用 <code>config.yaml.example</code> 註解中的預設值。使用 rclone remote 時再加上：</p>
+    <pre v-pre><code>repository: rclone:onedrive:Backups/restic/server-a
+rclone_config: /etc/homelab-backup/rclone/rclone.conf
+rclone:
+  bwlimit: ""</code></pre>
+    <p>全域設定只接受文件列出的欄位；錯誤型別會在載入時停止，不會延後到正式備份。設定完成後以 <code>sudo backupctl repo-test</code> 測試連線（exit 10 表示尚未 <code>init</code>）。</p>
     <h3>第二台主機</h3>
     <pre v-pre><code>host_id: server-b
-repository: rclone:onedrive:Backups/restic/server-b</code></pre>
-    <div class="box">主機可共用 OneDrive 帳號，但應使用不同 Restic repository，隔離 lock、prune、check 與故障範圍。</div>
+repository: /mnt/backup/restic/server-b</code></pre>
+    <div class="box">主機可共用同一個儲存空間或帳號，但應使用不同 Restic repository，隔離 lock、prune、check 與故障範圍。</div>
   </section>
 
   <section id="config-backup">
@@ -47,7 +37,7 @@ sudo backupctl config backup</code></pre>
     <div class="box warn">私鑰必須另外保存在 Bitwarden 或離線安全媒體；沒有對應私鑰就無法還原。</div>
     <h3>解密並放回設定</h3>
     <pre v-pre><code>sudo backupctl config restore</code></pre>
-    <p>預設讀取目前目錄的 <code>configs/homelab-backup-configs.zip.age</code>，也可指定 archive 路徑；非互動執行需加 <code>--yes</code>。還原前會驗證 archive 恰好包含 Restic 密碼、rclone 設定與全域設定，三者會整組安裝或整組回滾。</p>
+    <p>預設讀取目前目錄的 <code>configs/homelab-backup-configs.zip.age</code>，也可指定 archive 路徑；非互動執行需加 <code>--yes</code>。還原前會驗證 archive 包含 Restic 密碼與全域設定，以及設定中用到的 rclone 設定或 backend 憑證檔，全部整組安裝或整組回滾。</p>
     <h3>更換 SSH KEY</h3>
     <pre v-pre><code>sudo backupctl config backup --rotate configs/homelab-backup-configs.zip.age</code></pre>
     <p>只有完整解密、內容驗證與重新加密成功後才會原子替換舊檔。</p>

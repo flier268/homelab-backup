@@ -28,13 +28,25 @@ var (
 		"version", "host_id", "services_root", "repository", "password_file",
 		"rclone_config", "staging_root", "restore_root", "cache_root",
 		"volume_helper_image", "state_root", "lock_file", "trusted_data_roots",
-		"rclone", "check", "alert",
+		"repository_env_file", "rclone", "check", "alert",
 	}
-	requiredStrings = []string{
-		"host_id", "services_root", "repository", "password_file",
-		"rclone_config", "staging_root", "restore_root", "cache_root",
-		"volume_helper_image", "state_root", "lock_file",
+	requiredStrings = []string{"host_id", "repository"}
+	// Defaults fills in the paths a typical installation never changes; a
+	// field that is present must still be a non-empty string.
+	Defaults = []struct{ Key, Value string }{
+		{"services_root", "/srv/stacks"},
+		{"password_file", "/etc/homelab-backup/restic-password"},
+		{"staging_root", "/var/lib/homelab-backup/staging"},
+		{"restore_root", "/var/lib/homelab-backup/restores"},
+		{"cache_root", "/var/cache/homelab-backup/restic"},
+		{"volume_helper_image", "homelab/volume-rsync:1"},
+		{"state_root", "/var/lib/homelab-backup/state"},
+		{"lock_file", "/run/homelab-backup/backupctl.lock"},
 	}
+	// optionalPaths must be absolute paths when present: rclone_config is
+	// needed only for rclone: repositories, repository_env_file only for
+	// backends that take credentials from the environment.
+	optionalPaths = []string{"rclone_config", "repository_env_file"}
 	// optionalSections maps each optional section to its allowed fields.
 	optionalSections = []struct {
 		name   string
@@ -127,6 +139,23 @@ func validateHeader(c map[string]any) error {
 			return die("%s: %s must be a non-empty string", CFG, key)
 		}
 	}
+	for _, d := range Defaults {
+		v, present := c[d.Key]
+		if !present {
+			c[d.Key] = d.Value
+			continue
+		}
+		if s, ok := v.(string); !ok || s == "" {
+			return die("%s: %s must be a non-empty string", CFG, d.Key)
+		}
+	}
+	for _, key := range optionalPaths {
+		if v, present := c[key]; present {
+			if s, ok := v.(string); !ok || !strings.HasPrefix(s, "/") {
+				return die("%s: %s must be an absolute path", CFG, key)
+			}
+		}
+	}
 	if version, ok := c["version"].(int); !ok || version != 1 {
 		return die("%s: version must be 1", CFG)
 	}
@@ -194,7 +223,7 @@ func validateOptionalSections(c types.GlobalConfig) error {
 }
 
 func validateRootSeparation(c types.GlobalConfig) error {
-	str := func(key string) string { return c[key].(string) }
+	str := func(key string) string { s, _ := c[key].(string); return s }
 	roots := []string{"services_root", "staging_root", "restore_root"}
 	for i, left := range roots {
 		for _, right := range roots[i+1:] {
@@ -207,9 +236,12 @@ func validateRootSeparation(c types.GlobalConfig) error {
 			}
 		}
 	}
-	protected := []string{"password_file", "rclone_config", "cache_root", "state_root", "lock_file"}
+	protected := []string{"password_file", "rclone_config", "repository_env_file", "cache_root", "state_root", "lock_file"}
 	for _, root := range []string{"staging_root", "restore_root"} {
 		for _, name := range protected {
+			if str(name) == "" {
+				continue
+			}
 			overlap, err := security.PathsOverlap(str(root), str(name))
 			if err != nil {
 				return err
@@ -218,6 +250,30 @@ func validateRootSeparation(c types.GlobalConfig) error {
 				return die("%s must not overlap %s", root, name)
 			}
 		}
+		if repository := LocalRepositoryPath(str("repository")); repository != "" {
+			overlap, err := security.PathsOverlap(str(root), repository)
+			if err != nil {
+				return err
+			}
+			if overlap {
+				return die("%s must not overlap repository", root)
+			}
+		}
 	}
 	return nil
 }
+
+// LocalRepositoryPath returns the directory of a local restic repository
+// ("/path" or "local:/path"), or "" for any other backend.
+func LocalRepositoryPath(repository string) string {
+	switch {
+	case strings.HasPrefix(repository, "/"):
+		return repository
+	case strings.HasPrefix(repository, "local:/"):
+		return strings.TrimPrefix(repository, "local:")
+	}
+	return ""
+}
+
+// UsesRclone reports whether repository is an rclone: backend.
+func UsesRclone(repository string) bool { return strings.HasPrefix(repository, "rclone:") }

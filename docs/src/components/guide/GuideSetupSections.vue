@@ -13,7 +13,7 @@
 ↓
 Restic 加密、去重、快照
 ↓
-rclone → OneDrive repository</div>
+Restic repository（本機、sftp、S3、rclone remote…）</div>
     <table>
       <thead><tr><th>元件</th><th>用途</th></tr></thead>
       <tbody>
@@ -21,7 +21,7 @@ rclone → OneDrive repository</div>
         <tr><td><code>backup.yaml</code></td><td>每個服務自己的排程、保留策略與來源清單。</td></tr>
         <tr><td><code>backupctl</code></td><td>掃描 manifest、建立 staging、控制 Compose、執行 Restic。</td></tr>
         <tr><td>Restic</td><td>加密、去重、snapshot、forget、prune、check、restore。</td></tr>
-        <tr><td>rclone</td><td>讓 Restic 使用 OneDrive 作為 repository backend。</td></tr>
+        <tr><td>rclone（選用）</td><td>讓 Restic 使用 OneDrive 等 rclone remote 作為 repository backend。</td></tr>
         <tr><td>systemd timer</td><td>每 5 分鐘檢查到期工作，並週期性維護 repository。</td></tr>
       </tbody>
     </table>
@@ -60,7 +60,7 @@ pnpm run check</code></pre>
       <li>Debian、Ubuntu 或 Linux Mint 類型系統。</li>
       <li>目前登入帳號具備 <code>sudo</code> 權限。</li>
       <li>兩台主機需要各自執行本手冊。</li>
-      <li>Microsoft OneDrive 帳號可正常登入。</li>
+      <li>一個備份目的地：本機磁碟、NAS、sftp 主機、S3 相容儲存，或 rclone 支援的雲端空間。</li>
       <li>服務可以短暫停止，或能透過 hook 產生一致性快照。</li>
     </ul>
     <pre v-pre><code>cat /etc/os-release
@@ -157,18 +157,35 @@ sudo backupctl uninstall --purge</code></pre>
     <div class="box">解除安裝不會刪除遠端 Restic repository、<code>/srv/stacks</code> 或 <code>/srv/data</code>。</div>
   </section>
 
-  <section id="onedrive">
-    <h2>7. 設定 OneDrive</h2>
+  <section id="storage">
+    <h2>7. 選擇備份目的地</h2>
+    <p><code>repository</code> 直接交給 Restic，任何 Restic backend 都可以使用：</p>
+    <table>
+      <thead><tr><th>目的地</th><th><code>repository</code> 範例</th><th>額外設定</th></tr></thead>
+      <tbody>
+        <tr><td>本機磁碟、NAS 掛載</td><td><code>/mnt/backup/restic/server-a</code></td><td>無</td></tr>
+        <tr><td>sftp</td><td><code>sftp:backup@nas.lan:/srv/restic/server-a</code></td><td>root 的 <code>~/.ssh</code> 金鑰與 <code>known_hosts</code></td></tr>
+        <tr><td>rest-server</td><td><code>rest:https://nas.lan:8000/server-a</code></td><td>無</td></tr>
+        <tr><td>S3 相容、B2 等</td><td><code>s3:https://s3.example.com/bucket/server-a</code></td><td><code>repository_env_file</code></td></tr>
+        <tr><td>rclone remote（OneDrive 等）</td><td><code>rclone:onedrive:Backups/restic/server-a</code></td><td><code>rclone_config</code></td></tr>
+      </tbody>
+    </table>
+    <h3>需要憑證的 backend（S3、B2…）</h3>
+    <pre v-pre><code>sudo install -m 600 /dev/null /etc/homelab-backup/repository.env
+sudo editor /etc/homelab-backup/repository.env</code></pre>
+    <pre v-pre><code>AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre>
+    <p>每行一個 <code>KEY=VALUE</code>，不處理引號或變數展開；在 <code>config.yaml</code> 設定 <code>repository_env_file: /etc/homelab-backup/repository.env</code>。</p>
+    <h3>rclone remote（例如 OneDrive）</h3>
     <pre v-pre><code>sudo rclone config \
   --config /etc/homelab-backup/rclone/rclone.conf</code></pre>
-    <ol>
-      <li>選擇 <code>n</code> 建立 remote，名稱固定為 <code>onedrive</code>。</li>
-      <li>Storage 選 Microsoft OneDrive，依提示完成 OAuth。</li>
-      <li>選擇正確的 OneDrive drive。</li>
-    </ol>
+    <ul>
+      <li>選擇 <code>n</code> 建立 remote，名稱需與 <code>repository</code> 中的 remote 相同（例如 <code>onedrive</code>）。</li>
+      <li>依提示選擇 storage 並完成授權。</li>
+    </ul>
     <pre v-pre><code>sudo chmod 600 /etc/homelab-backup/rclone/rclone.conf
 sudo rclone lsd onedrive: \
   --config /etc/homelab-backup/rclone/rclone.conf</code></pre>
-    <p>本方案不使用 mount；Restic 直接使用 <code>rclone:onedrive:Backups/restic/server-a</code>。</p>
+    <p>並在 <code>config.yaml</code> 設定 <code>rclone_config: /etc/homelab-backup/rclone/rclone.conf</code>。本方案不使用 mount；Restic 直接透過 rclone 存取 remote。</p>
   </section>
 </template>

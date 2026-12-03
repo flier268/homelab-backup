@@ -129,9 +129,9 @@ func RemoveArchive(archive string) error {
 	return fsyncErr(dirFD)
 }
 
-// openConfigArchive opens a config archive for backup and restore: exactly
-// the three config members, none larger than 16 MiB, and
-// every member readable with a matching CRC.
+// openConfigArchive opens a config archive for backup and restore: every
+// required config member, optional members at most once, nothing else, none
+// larger than 16 MiB, and every member readable with a matching CRC.
 func openConfigArchive(path string) (*zip.ReadCloser, error) {
 	archive, err := zip.OpenReader(path)
 	if err != nil {
@@ -141,11 +141,16 @@ func openConfigArchive(path string) (*zip.ReadCloser, error) {
 	for _, f := range archive.File {
 		names[f.Name] = true
 	}
-	expected := true
+	expected := len(names) == len(archive.File)
+	known := 0
 	for _, m := range configMembers {
-		expected = expected && names[m[0]]
+		if names[m.archive] {
+			known++
+		} else if !m.optional {
+			expected = false
+		}
 	}
-	if len(archive.File) != len(configMembers) || len(names) != len(configMembers) || !expected {
+	if !expected || known != len(names) {
 		archive.Close()
 		return nil, exit("archive contains unexpected or missing files")
 	}
@@ -200,7 +205,10 @@ func ExtractArchive(path, destination string) error {
 		members[f.Name] = f
 	}
 	for _, m := range configMembers {
-		target := filepath.Join(destination, filepath.FromSlash(m[0]))
+		if members[m.archive] == nil {
+			continue
+		}
+		target := filepath.Join(destination, filepath.FromSlash(m.archive))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return errs.FromOS(err)
 		}
@@ -209,20 +217,21 @@ func ExtractArchive(path, destination string) error {
 			return osErr("open", target, err)
 		}
 		out := os.NewFile(uintptr(fd), target)
-		err = readMember(members[m[0]], out)
+		err = readMember(members[m.archive], out)
 		if closeErr := out.Close(); err == nil {
 			err = closeErr
 		}
 		if err != nil {
-			return exit("cannot extract %s: %v", m[0], err)
+			return exit("cannot extract %s: %v", m.archive, err)
 		}
 	}
 	return nil
 }
 
-// CreateArchive writes a deflated ZIP of sourceRoot/configs/{restic-password,rclone.conf,
-// config.yaml} under the member names configs/NAME. The caller validates
-// the result afterwards.
+// CreateArchive writes a deflated ZIP of the config members found in
+// sourceRoot/configs (restic-password and config.yaml are required,
+// rclone.conf and repository.env are included when present) under the
+// member names configs/NAME. The caller validates the result afterwards.
 func CreateArchive(sourceRoot, path string) (err error) {
 	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
@@ -235,8 +244,12 @@ func CreateArchive(sourceRoot, path string) (err error) {
 		}
 	}()
 	w := zip.NewWriter(out)
-	for _, name := range []string{"restic-password", "rclone.conf", "config.yaml"} {
-		if err := addMember(w, filepath.Join(sourceRoot, "configs", name), "configs/"+name); err != nil {
+	for _, m := range configMembers {
+		source := filepath.Join(sourceRoot, filepath.FromSlash(m.archive))
+		if m.optional && !exists(source) {
+			continue
+		}
+		if err := addMember(w, source, m.archive); err != nil {
 			return err
 		}
 	}

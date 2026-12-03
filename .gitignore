@@ -7,6 +7,7 @@ homelab-backup-configs-*.zip.age
 configs/restic-password
 configs/rclone.conf
 configs/config.yaml
+configs/repository.env
 
 GUIDE.html
 docs/node_modules/

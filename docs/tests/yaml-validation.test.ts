@@ -238,6 +238,9 @@ host_id: incomplete
 `)
     expect(() => validateDocument(global)).not.toThrow()
     expect(validateDocument(global)).toContainEqual(expect.objectContaining({
+      path: 'repository',
+    }))
+    expect(validateDocument(global)).not.toContainEqual(expect.objectContaining({
       path: 'services_root',
     }))
 
@@ -399,7 +402,7 @@ describe('schema validation', () => {
       rclone: { bwlimit: unknown }
       check: { read_data_subset: unknown }
     }
-    value.rclone.bwlimit = 10
+    value.rclone = { bwlimit: 10 }
     value.check.read_data_subset = 5
 
     const issues = validateDocument({
@@ -454,5 +457,52 @@ trusted_data_roots:
       .toContainEqual(expect.objectContaining({
         path: 'sources.volumes[1].name',
       }))
+  })
+})
+
+describe('storage destinations', () => {
+  it('accepts a minimal config for any restic backend', () => {
+    for (const repository of [
+      '/mnt/backup/restic', 'sftp:backup@nas:/restic', 's3:https://s3.example.com/b',
+    ]) {
+      expect(validateDocument(parseEditorDocument(`
+version: 1
+host_id: server-a
+repository: ${repository}
+`))).toEqual([])
+    }
+  })
+
+  it('requires rclone_config for rclone repositories', () => {
+    const value = createGlobalConfig()
+    value.repository = 'rclone:onedrive:restic'
+    expect(validateDocument({ kind: 'global', value })).toContainEqual(
+      expect.objectContaining({ path: 'rclone_config' }),
+    )
+    value.rclone_config = '/etc/homelab-backup/rclone/rclone.conf'
+    expect(validateDocument({ kind: 'global', value })).toEqual([])
+  })
+
+  it('rejects relative credential paths and a local repository in a workspace', () => {
+    const value = createGlobalConfig()
+    value.repository_env_file = 'repository.env'
+    expect(validateDocument({ kind: 'global', value })).toContainEqual(
+      expect.objectContaining({ path: 'repository_env_file' }),
+    )
+    value.repository_env_file = '/etc/homelab-backup/repository.env'
+    value.repository = 'local:/var/lib/homelab-backup/restores/repo'
+    expect(validateDocument({ kind: 'global', value })).toContainEqual(
+      expect.objectContaining({ path: 'repository' }),
+    )
+  })
+
+  it('omits empty optional fields and sections when serializing', () => {
+    const value = createGlobalConfig()
+    value.rclone_config = ''
+    value.staging_root = ''
+    const yaml = serializeEditorDocument({ kind: 'global', value })
+    expect(yaml).not.toContain('rclone')
+    expect(yaml).not.toContain('staging_root')
+    expect(yaml).toContain('read_data_subset: 5%')
   })
 })

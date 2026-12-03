@@ -1,17 +1,35 @@
 version: 1
 host_id: server-a
-services_root: /srv/stacks
-repository: rclone:onedrive:Backups/restic/server-a
+
+# Any restic repository works. Pick one:
+#   repository: /mnt/backup/restic                       # local disk or NAS mount
+#   repository: sftp:backup@nas.lan:/srv/restic/server-a # needs root's ~/.ssh key and known_hosts
+#   repository: rest:https://nas.lan:8000/server-a        # restic rest-server
+#   repository: s3:https://s3.example.com/bucket/server-a # credentials in repository_env_file
+#   repository: b2:bucket:server-a                        # credentials in repository_env_file
+#   repository: rclone:onedrive:Backups/restic/server-a   # any rclone remote; needs rclone_config
+repository: /mnt/backup/restic/server-a
 password_file: /etc/homelab-backup/restic-password
-rclone_config: /etc/homelab-backup/rclone/rclone.conf
-staging_root: /var/lib/homelab-backup/staging
-restore_root: /var/lib/homelab-backup/restores
-state_root: /var/lib/homelab-backup/state
-cache_root: /var/cache/homelab-backup/restic
-lock_file: /run/homelab-backup/backupctl.lock
-volume_helper_image: homelab/volume-rsync:1
-rclone:
-  bwlimit: ""
+
+# Only for rclone: repositories. Create it with
+#   sudo rclone config --config /etc/homelab-backup/rclone/rclone.conf
+#rclone_config: /etc/homelab-backup/rclone/rclone.conf
+#rclone:
+#  bwlimit: ""
+
+# Only for backends that read credentials from the environment (s3, b2,
+# azure, gs, swift, ...). One KEY=VALUE per line, no quoting; root-owned 0600.
+#repository_env_file: /etc/homelab-backup/repository.env
+
+# These paths have defaults; uncomment only to change them.
+#services_root: /srv/stacks
+#staging_root: /var/lib/homelab-backup/staging
+#restore_root: /var/lib/homelab-backup/restores
+#state_root: /var/lib/homelab-backup/state
+#cache_root: /var/cache/homelab-backup/restic
+#lock_file: /run/homelab-backup/backupctl.lock
+#volume_helper_image: homelab/volume-rsync:1
+
 check:
   read_data_subset: 5%
 # Optional alerting (stop-the-bleeding). `backupctl status` exits 2 when a

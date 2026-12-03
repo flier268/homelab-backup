@@ -468,14 +468,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: services_root must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "services_root": "/srv/stacks"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: services_root must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -534,14 +543,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: password_file must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "password_file": "/etc/homelab-backup/restic-password"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: password_file must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -567,14 +585,22 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: rclone_config must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: rclone_config must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -600,14 +626,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: staging_root must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "staging_root": "/var/lib/homelab-backup/staging"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: staging_root must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -633,14 +668,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: restore_root must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "restore_root": "/var/lib/homelab-backup/restores"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: restore_root must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -666,14 +710,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: cache_root must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "cache_root": "/var/cache/homelab-backup/restic"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: cache_root must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -699,14 +752,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: volume_helper_image must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: volume_helper_image must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -732,14 +794,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: state_root must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "lock_file": "/run/homelab-backup/backupctl.lock",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "state_root": "/var/lib/homelab-backup/state"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: state_root must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {
@@ -765,14 +836,23 @@
     }
    },
    "expected": {
-    "ok": false,
-    "error_type": "SystemExit",
-    "error": "/etc/homelab-backup/config.yaml: lock_file must be a non-empty string",
+    "ok": true,
+    "result": {
+     "version": 1,
+     "host_id": "host-a",
+     "services_root": "/srv/stacks",
+     "repository": "rclone:remote:repo",
+     "password_file": "/etc/homelab-backup/restic-password",
+     "rclone_config": "/etc/homelab-backup/rclone/rclone.conf",
+     "staging_root": "/var/lib/homelab-backup/staging",
+     "restore_root": "/var/lib/homelab-backup/restores",
+     "state_root": "/var/lib/homelab-backup/state",
+     "cache_root": "/var/cache/homelab-backup/restic",
+     "volume_helper_image": "homelab/volume-rsync:1",
+     "lock_file": "/run/homelab-backup/backupctl.lock"
+    },
     "match": "exact",
-    "exit_code": 1,
-    "stderr": [
-     "ERROR: /etc/homelab-backup/config.yaml: lock_file must be a non-empty string"
-    ]
+    "stderr": []
    }
   },
   {

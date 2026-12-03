@@ -1,6 +1,7 @@
 // Package configops implements "backupctl config backup" and "backupctl
 // config restore": the age-encrypted disaster-recovery archive of
-// restic-password, rclone.conf and config.yaml.
+// restic-password and config.yaml, plus rclone.conf and repository.env when
+// they exist.
 //
 //   - command.go, backup.go, restore.go: the two commands, with their
 //     prompts, checks and exit codes (2 for usage, 75 for an
@@ -19,5 +20,5 @@
 //     run as the output user in a separate process (runuser), so root
 //     never opens a pathname the user chose.
 //
-// Allowed internal imports: config, errs, runner, stdio.
+// Allowed internal imports: config, errs, restic, runner, stdio.
 package configops

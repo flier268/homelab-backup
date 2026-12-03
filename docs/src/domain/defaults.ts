@@ -1,20 +1,26 @@
 import type { GlobalConfig, ServiceManifest } from './types'
 
+// The values backupctl uses for path fields a config.yaml omits
+// (internal/config Defaults).
+export const GLOBAL_PATH_DEFAULTS = {
+  services_root: '/srv/stacks',
+  password_file: '/etc/homelab-backup/restic-password',
+  staging_root: '/var/lib/homelab-backup/staging',
+  restore_root: '/var/lib/homelab-backup/restores',
+  state_root: '/var/lib/homelab-backup/state',
+  cache_root: '/var/cache/homelab-backup/restic',
+  lock_file: '/run/homelab-backup/backupctl.lock',
+  volume_helper_image: 'homelab/volume-rsync:1',
+} as const
+
+export const RCLONE_CONFIG_PATH = '/etc/homelab-backup/rclone/rclone.conf'
+export const REPOSITORY_ENV_PATH = '/etc/homelab-backup/repository.env'
+
 export function createGlobalConfig(): GlobalConfig {
   return {
     version: 1,
     host_id: 'server-a',
-    services_root: '/srv/stacks',
-    repository: 'rclone:remote:Backups/restic/server-a',
-    password_file: '/etc/homelab-backup/restic-password',
-    rclone_config: '/etc/homelab-backup/rclone/rclone.conf',
-    staging_root: '/var/lib/homelab-backup/staging',
-    restore_root: '/var/lib/homelab-backup/restores',
-    state_root: '/var/lib/homelab-backup/state',
-    cache_root: '/var/cache/homelab-backup/restic',
-    lock_file: '/run/homelab-backup/backupctl.lock',
-    volume_helper_image: 'homelab/volume-rsync:1',
-    rclone: { bwlimit: '' },
+    repository: '/mnt/backup/restic/server-a',
     check: { read_data_subset: '5%' },
   }
 }

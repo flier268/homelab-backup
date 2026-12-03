@@ -110,3 +110,60 @@ func TestUnlockFailureIsOnlyAWarning(t *testing.T) {
 		t.Fatal(errOut.String())
 	}
 }
+
+func TestResticEnvironmentWithoutRcloneConfig(t *testing.T) {
+	c, _, _ := credentials(t)
+	delete(c, "rclone_config")
+	c["repository"] = "/mnt/backup/restic"
+	c["rclone"] = map[string]any{"bwlimit": "10M"}
+	t.Setenv("RCLONE_CONFIG", "")
+	env, err := Env(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["RESTIC_REPOSITORY"] != "/mnt/backup/restic" {
+		t.Fatalf("repository: %v", env["RESTIC_REPOSITORY"])
+	}
+	if env["RCLONE_CONFIG"] != "" || env["RCLONE_BWLIMIT"] != "" {
+		t.Fatalf("rclone variables set without rclone_config: %v", env)
+	}
+}
+
+func TestResticEnvironmentReadsRepositoryEnvFile(t *testing.T) {
+	c, _, _ := credentials(t)
+	path := filepath.Join(filepath.Dir(c["password_file"].(string)), "repository.env")
+	text := "# S3 credentials\n\nAWS_ACCESS_KEY_ID=key\nAWS_SECRET_ACCESS_KEY=a=b c\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c["repository_env_file"] = path
+	env, err := Env(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["AWS_ACCESS_KEY_ID"] != "key" || env["AWS_SECRET_ACCESS_KEY"] != "a=b c" {
+		t.Fatalf("env file values: %v", env)
+	}
+
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Env(c); err == nil {
+		t.Fatal("a group-readable env file must be refused")
+	}
+}
+
+func TestParseEnvFileRejectsReservedAndMalformedKeys(t *testing.T) {
+	for _, text := range []string{
+		"RESTIC_PASSWORD=x", "RESTIC_REPOSITORY=/tmp", "PATH=/tmp", "LD_PRELOAD=/x.so",
+		"RCLONE_CONFIG=/x", "lower=x", "NOEQUALS", "A=1\nA=2", "export A=1",
+	} {
+		if _, err := ParseEnvFile("f", text); !errs.Is(err, errs.Invalid) {
+			t.Errorf("%q: want Invalid, got %v", text, err)
+		}
+	}
+	got, err := ParseEnvFile("f", "B2_ACCOUNT_ID=id\n  # comment\nB2_ACCOUNT_KEY=\n")
+	if err != nil || !reflect.DeepEqual(got, map[string]string{"B2_ACCOUNT_ID": "id", "B2_ACCOUNT_KEY": ""}) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}

@@ -8,16 +8,20 @@ export type SelectionState = 'unassigned' | 'include' | 'exclude'
 export interface GlobalConfig {
   version: 1
   host_id: string
-  services_root: string
   repository: string
-  password_file: string
-  rclone_config: string
-  staging_root: string
-  restore_root: string
-  state_root: string
-  cache_root: string
-  lock_file: string
-  volume_helper_image: string
+  // Optional paths; backupctl uses GLOBAL_PATH_DEFAULTS when omitted.
+  services_root?: string
+  password_file?: string
+  staging_root?: string
+  restore_root?: string
+  state_root?: string
+  cache_root?: string
+  lock_file?: string
+  volume_helper_image?: string
+  // Only for rclone: repositories.
+  rclone_config?: string
+  // Backend credentials (KEY=VALUE lines) for s3, b2, azure, gs, swift.
+  repository_env_file?: string
   rclone?: { bwlimit?: string }
   check?: { read_data_subset?: string }
 }

@@ -3,6 +3,7 @@ package configops
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,11 +19,26 @@ import (
 // fsync is the test seam for os.fsync.
 var fsync = unix.Fsync
 
-// configMembers is CONFIG_MEMBERS: archive member and installed path.
-var configMembers = [][2]string{
-	{"configs/restic-password", "restic-password"},
-	{"configs/rclone.conf", "rclone/rclone.conf"},
-	{"configs/config.yaml", "config.yaml"},
+// configMember is one file of the configuration bundle: its archive member
+// name and its path below /etc/homelab-backup. An optional member is
+// bundled only when the live file exists (rclone.conf is needed only for
+// rclone: repositories, repository.env only for credential-taking backends).
+type configMember struct {
+	archive, installed string
+	optional           bool
+}
+
+var configMembers = []configMember{
+	{"configs/restic-password", "restic-password", false},
+	{"configs/rclone.conf", "rclone/rclone.conf", true},
+	{"configs/config.yaml", "config.yaml", false},
+	{"configs/repository.env", "repository.env", true},
+}
+
+// exists reports whether path exists without following a leaf symlink.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func osErr(op, path string, err error) error {
@@ -263,12 +279,16 @@ func PublishBundle(sourceRoot, targetRoot string, o BundleOptions) (err error) {
 		}
 	}()
 
+	if err := os.MkdirAll(filepath.Join(generation, "rclone"), 0o700); err != nil {
+		return errs.FromOS(err)
+	}
 	for _, member := range configMembers {
-		staged := filepath.Join(generation, member[1])
-		if err := os.MkdirAll(filepath.Dir(staged), 0o777); err != nil {
-			return errs.FromOS(err)
+		source := filepath.Join(sourceRoot, member.archive)
+		if member.optional && !exists(source) {
+			continue
 		}
-		if err := copyFile(filepath.Join(sourceRoot, member[0]), staged); err != nil {
+		staged := filepath.Join(generation, member.installed)
+		if err := copyFile(source, staged); err != nil {
 			return err
 		}
 		if err := os.Chown(staged, o.OwnerUID, o.OwnerGID); err != nil {
@@ -304,9 +324,12 @@ func PublishBundle(sourceRoot, targetRoot string, o BundleOptions) (err error) {
 			return err
 		}
 		for _, member := range configMembers {
-			target := filepath.Join(targetRoot, member[1])
+			target := filepath.Join(targetRoot, member.installed)
 			var st unix.Stat_t
 			if err := unix.Lstat(target, &st); err != nil {
+				if member.optional && errors.Is(err, unix.ENOENT) {
+					continue
+				}
 				return osErr("lstat", target, err)
 			}
 			if st.Mode&unix.S_IFMT != unix.S_IFREG {

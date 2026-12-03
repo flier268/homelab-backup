@@ -376,3 +376,75 @@ func TestBundlePublicationRejectsSymlinkTargetRoot(t *testing.T) {
 		t.Errorf("referent modified: %v", entries)
 	}
 }
+
+// writeNonRcloneBundle writes a bundle for an sftp repository: no
+// rclone_config and no rclone.conf member, optionally a repository.env.
+func writeNonRcloneBundle(t *testing.T, root, repository, extra string, env *string) {
+	t.Helper()
+	writeConfigBundle(t, root, bundleOpts{})
+	configs := filepath.Join(root, "configs")
+	if err := os.Remove(filepath.Join(configs, "rclone.conf")); err != nil {
+		t.Fatal(err)
+	}
+	if env != nil {
+		writeFile(t, filepath.Join(configs, "repository.env"), *env)
+	}
+	writeFile(t, filepath.Join(configs, "config.yaml"), "version: 1\nhost_id: server-a\nrepository: "+repository+"\n"+extra)
+}
+
+func TestPreflightAcceptsBundlesWithoutRclone(t *testing.T) {
+	root := t.TempDir()
+	plain := filepath.Join(root, "sftp")
+	writeNonRcloneBundle(t, plain, "sftp:backup@nas:/restic", "", nil)
+	if err := PreflightBundle(plain); err != nil {
+		t.Fatal(err)
+	}
+
+	env := "AWS_ACCESS_KEY_ID=key\nAWS_SECRET_ACCESS_KEY=secret\n"
+	s3 := filepath.Join(root, "s3")
+	writeNonRcloneBundle(t, s3, "s3:s3.example.com/bucket", "repository_env_file: /etc/homelab-backup/repository.env\n", &env)
+	if err := PreflightBundle(s3); err != nil {
+		t.Fatal(err)
+	}
+
+	missingEnv := filepath.Join(root, "missing-env")
+	writeNonRcloneBundle(t, missingEnv, "s3:s3.example.com/bucket", "repository_env_file: /etc/homelab-backup/repository.env\n", nil)
+	wantExit(t, PreflightBundle(missingEnv), 1, "bundle has none")
+
+	badEnv := "RESTIC_PASSWORD=x\n"
+	reserved := filepath.Join(root, "reserved-env")
+	writeNonRcloneBundle(t, reserved, "s3:s3.example.com/bucket", "repository_env_file: /etc/homelab-backup/repository.env\n", &badEnv)
+	wantExit(t, PreflightBundle(reserved), 1, "invalid repository.env")
+
+	otherPath := filepath.Join(root, "other-env-path")
+	writeNonRcloneBundle(t, otherPath, "s3:s3.example.com/bucket", "repository_env_file: /etc/homelab-backup/s3.env\n", &env)
+	wantExit(t, PreflightBundle(otherPath), 1, "must name the bundled repository.env")
+
+	rcloneRepo := filepath.Join(root, "rclone-without-config")
+	writeNonRcloneBundle(t, rcloneRepo, "rclone:onedrive:restic", "", nil)
+	wantExit(t, PreflightBundle(rcloneRepo), 1, "sets no rclone_config")
+
+	missingConf := filepath.Join(root, "missing-rclone-conf")
+	writeNonRcloneBundle(t, missingConf, "rclone:onedrive:restic", "rclone_config: /etc/homelab-backup/rclone/rclone.conf\n", nil)
+	wantExit(t, PreflightBundle(missingConf), 1, "bundle has none")
+}
+
+func TestBundlePublicationWithoutOptionalMembers(t *testing.T) {
+	root := t.TempDir()
+	source, target := filepath.Join(root, "source"), filepath.Join(root, "target")
+	env := "B2_ACCOUNT_ID=id\n"
+	writeNonRcloneBundle(t, source, "b2:bucket:restic", "repository_env_file: /etc/homelab-backup/repository.env\n", &env)
+	writeLiveBundle(t, target, oldValues)
+	if err := PublishBundle(source, target, ownerOpts()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readText(t, filepath.Join(target, "repository.env")); got != env {
+		t.Errorf("repository.env %q", got)
+	}
+	if _, err := os.Lstat(filepath.Join(target, "rclone", "rclone.conf")); !os.IsNotExist(err) {
+		t.Errorf("rclone.conf from the old generation kept: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(target, "rclone")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("rclone dir: %v %v", info, err)
+	}
+}
