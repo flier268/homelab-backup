@@ -210,3 +210,47 @@ export interface SecretWritten {
   version: string
   modified_at: string | null
 }
+
+/** GET /api/rclone/providers: one backend rclone can configure. */
+export interface RcloneProvider {
+  name: string
+  description: string
+}
+
+export interface RcloneWizardExample {
+  value: string
+  help: string
+}
+
+/** A question of rclone's config state machine. */
+export interface RcloneWizardQuestion {
+  name: string
+  help: string
+  /** Never set for a password. */
+  default: string
+  examples: RcloneWizardExample[]
+  /** The answer must be one of examples. */
+  exclusive: boolean
+  required: boolean
+  password: boolean
+  sensitive: boolean
+  advanced: boolean
+  type: string
+}
+
+/** /api/rclone/wizard: where the rclone remote wizard is. */
+export interface RcloneWizardStep {
+  name: string
+  backend: string
+  state: string
+  question: RcloneWizardQuestion | null
+  /** rclone's complaint about the previous answer. */
+  error: string
+  /** Set while rclone waits for an OAuth login. */
+  login_url: string | null
+  /** Where that login returns to (its redirect_uri). */
+  callback_url: string | null
+  done: boolean
+  /** Keys of the finished remote (values are never sent). */
+  keys: string[]
+}

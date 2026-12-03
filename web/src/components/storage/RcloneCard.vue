@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import type { RcloneRemote, SecretFile } from '../../api/types'
 import { formatTime } from '../../domain/format'
 import { rcloneSectionNames, writeRclone } from '../../domain/storage'
+import RcloneWizardDialog from './RcloneWizardDialog.vue'
 import { secretErrorText } from './secretError'
 
 const props = defineProps<{
@@ -17,6 +18,7 @@ const emit = defineEmits<{ changed: [] }>()
 const pasted = ref('')
 const saving = ref(false)
 const error = ref('')
+const wizardOpen = ref(false)
 const pastedNames = computed(() => rcloneSectionNames(pasted.value))
 const replacing = computed(() => pastedNames.value.filter((n) => props.remotes.some((r) => r.name === n)))
 
@@ -88,14 +90,19 @@ async function remove(name: string): Promise<void> {
           </template>
         </el-table-column>
       </el-table>
-      <details class="top-gap">
-        <summary>OneDrive、Google Drive 等需要瀏覽器登入的 remote 怎麼建立？</summary>
+      <div class="top-gap">
+        <el-button type="primary" :disabled="!version" @click="wizardOpen = true">精靈新增 remote</el-button>
+        <span class="muted small"> 由 rclone 逐題詢問，OneDrive、Google Drive 等也能直接在瀏覽器登入。</span>
+      </div>
+      <RcloneWizardDialog v-model="wizardOpen" :version="file.version" :remotes="remotes" @changed="emit('changed')" />
+      <p class="muted small top-gap">或者貼上 <code>rclone config show</code> 的輸出：</p>
+      <details>
+        <summary>在別台電腦用 rclone 建立 remote 再貼上</summary>
         <ol class="small">
           <li>在一台有瀏覽器、裝了 rclone 的電腦執行 <code>rclone authorize "onedrive"</code>（Google Drive 用 <code>"drive"</code>），在瀏覽器完成登入。</li>
           <li>在同一台電腦執行 <code>rclone config</code> 建立 remote；問到 token 時貼上上一步的輸出。</li>
           <li>執行 <code>rclone config show 名稱</code>，把輸出（包含 <code>[名稱]</code> 那一行）貼到下面。</li>
         </ol>
-        <p class="muted small">也可以透過 SSH tunnel 轉送 53682 port，直接在主機上執行 rclone config。</p>
       </details>
       <el-input
         v-model="pasted"

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,8 +84,12 @@ type fakeAuth struct {
 func (a *fakeAuth) LoginURL() string { return "https://login.example/authorize?state=S1" }
 func (a *fakeAuth) State() string    { return "S1" }
 func (a *fakeAuth) Stop()            { a.stopped = true }
-func (a *fakeAuth) Deliver(q string) (string, error) {
-	a.query = q
+func (a *fakeAuth) Callback() *url.URL {
+	u, _ := url.Parse("http://localhost:53682/")
+	return u
+}
+func (a *fakeAuth) Deliver(u *url.URL) (string, error) {
+	a.query = u.RawQuery
 	return `{"access_token":"secret-value"}`, nil
 }
 
@@ -143,13 +148,15 @@ func TestRcloneWizardOAuthFlow(t *testing.T) {
 	}
 	// config_is_local is answered by the server: no browser here.
 	_, st, _ = do("POST", "/api/rclone/wizard/answer", wizardAnswer{State: st.State, Result: "pw123"})
-	if st.Question == nil || st.Question.Name != "config_token" || st.LoginURL == nil || fake.answers["config_is_local"] != "false" {
+	if st.Question == nil || st.Question.Name != "config_token" || st.LoginURL == nil || st.CallbackURL == nil ||
+		*st.CallbackURL != "http://localhost:53682/" || fake.answers["config_is_local"] != "false" {
 		t.Fatalf("token: %+v %v", st, fake.answers)
 	}
 	if strings.Join(fake.auth.args, " ") != "onedrive eyJibG9iIjoxfQ" {
 		t.Errorf("authorize args %v", fake.auth.args)
 	}
 	for _, bad := range []string{"https://localhost:53682/?state=S1&code=c", "http://evil:53682/?state=S1&code=c",
+		"http://localhost:53683/?state=S1&code=c", "http://localhost:53682/x?state=S1&code=c",
 		"http://localhost:53682/?state=S2&code=c", "http://localhost:53682/?state=S1&error=access_denied", "not a url"} {
 		if code, _, _ := do("POST", "/api/rclone/wizard/callback", wizardCallback{URL: bad}); code != 422 {
 			t.Errorf("%s: %d", bad, code)
@@ -222,6 +229,56 @@ func TestRcloneFatal(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	if got := rcloneFatal("a\nb\nc\nd\n"); got != "b / c / d" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestCallbackFromTheLoginURL(t *testing.T) {
+	login, _ := url.Parse("https://login.example/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A53682%2F&state=S")
+	cb, err := callbackOf(login)
+	if err != nil || cb.String() != "http://localhost:53682/" {
+		t.Fatalf("%v %v", cb, err)
+	}
+	for pasted, want := range map[string]bool{
+		"http://localhost:53682/?code=a":  true,
+		"http://127.0.0.1:53682?code=a":   true,
+		"http://[::1]:53682/?code=a":      true,
+		"http://localhost:53683/?code=a":  false,
+		"https://localhost:53682/?code=a": false,
+		"http://example.com:53682/?c=a":   false,
+		"http://localhost:53682/cb?c=a":   false,
+	} {
+		u, _ := url.Parse(pasted)
+		if matchesCallback(u, cb) != want {
+			t.Errorf("%s: %v", pasted, !want)
+		}
+	}
+	// A changed redirect (another port and path) is followed.
+	login, _ = url.Parse("https://login.example/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A41000%2Foauth&state=S")
+	cb, _ = callbackOf(login)
+	u, _ := url.Parse("http://localhost:41000/oauth?code=a")
+	if !matchesCallback(u, cb) {
+		t.Error("changed redirect not matched")
+	}
+	for _, bad := range []string{"https://l/a?state=S", "https://l/a?redirect_uri=https%3A%2F%2Fevil%2F", "https://l/a?redirect_uri=http%3A%2F%2Fevil%3A1%2F"} {
+		login, _ := url.Parse(bad)
+		if _, err := callbackOf(login); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestExtractToken(t *testing.T) {
+	for out, want := range map[string]string{
+		"Paste the following into your remote machine --->\n{\"a\":1}\n<---End paste\n": `{"a":1}`,
+		"eyJ0b2tlbiI6MX0\n": "eyJ0b2tlbiI6MX0",
+		"":                  "",
+	} {
+		if got := extractToken(out); got != want {
+			t.Errorf("%q: %q", out, got)
+		}
+	}
+	if got := localAuthURL.FindString(`NOTICE: Please go to the following link: http://127.0.0.1:53682/auth?state=Ab_-1`); got != "http://127.0.0.1:53682/auth?state=Ab_-1" {
 		t.Errorf("%q", got)
 	}
 }

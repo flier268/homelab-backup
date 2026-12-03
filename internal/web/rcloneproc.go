@@ -104,26 +104,77 @@ func startRcd(dir string) (rcCall, func(), error) {
 	return call, stop, nil
 }
 
-var authorizeURL = regexp.MustCompile(`http://127\.0\.0\.1:53682/auth\?state=[A-Za-z0-9_-]+`)
+// localAuthURL finds the address "rclone authorize" listens on in its
+// log ("Please go to the following link: http://127.0.0.1:53682/auth?...").
+var localAuthURL = regexp.MustCompile(`http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]+/[^\s"']*`)
+
 var pasteBlock = regexp.MustCompile(`(?s)--->\s*(.*?)\s*<---End paste`)
 
-type authorizeRun struct {
-	cmd   *exec.Cmd
-	done  chan struct{}
-	mu    sync.Mutex
-	out   bytes.Buffer
-	login string
-	state string
-	once  sync.Once
+// callbackOf is the redirect_uri of the provider's login URL: where the
+// login sends the browser back to (a loopback address rclone listens on).
+// Taking it from the login URL instead of assuming
+// http://localhost:53682/ keeps the wizard working if rclone changes it.
+func callbackOf(login *url.URL) (*url.URL, error) {
+	cb, err := url.Parse(login.Query().Get("redirect_uri"))
+	if err != nil || cb.Scheme != "http" || !loopback(cb.Hostname()) || cb.Port() == "" {
+		return nil, errs.Failedf("the login address has no loopback redirect_uri")
+	}
+	return cb, nil
 }
 
-func (a *authorizeRun) LoginURL() string { return a.login }
-func (a *authorizeRun) State() string    { return a.state }
-func (a *authorizeRun) Stop()            { a.once.Do(func() { stopGroup(a.cmd, a.done) }) }
+func loopback(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
 
-func (a *authorizeRun) Deliver(query string) (string, error) {
+func cleanPath(p string) string {
+	if p == "" {
+		return "/"
+	}
+	return p
+}
+
+// matchesCallback reports whether the pasted address is the expected
+// redirect (localhost and 127.0.0.1 are the same).
+func matchesCallback(pasted, expected *url.URL) bool {
+	return pasted.Scheme == "http" && loopback(pasted.Hostname()) && pasted.Port() == expected.Port() &&
+		cleanPath(pasted.Path) == cleanPath(expected.Path)
+}
+
+// extractToken is what "rclone authorize" printed for config_token: the
+// block between "--->" and "<---End paste", or else its last line.
+func extractToken(stdout string) string {
+	if m := pasteBlock.FindStringSubmatch(stdout); m != nil {
+		return m[1]
+	}
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+type authorizeRun struct {
+	cmd      *exec.Cmd
+	done     chan struct{}
+	exitErr  error
+	mu       sync.Mutex
+	stdout   bytes.Buffer
+	log      bytes.Buffer
+	local    *url.URL // where rclone listens
+	login    string
+	state    string
+	callback *url.URL
+	once     sync.Once
+}
+
+func (a *authorizeRun) LoginURL() string   { return a.login }
+func (a *authorizeRun) State() string      { return a.state }
+func (a *authorizeRun) Callback() *url.URL { return a.callback }
+func (a *authorizeRun) Stop()              { a.once.Do(func() { stopGroup(a.cmd, a.done) }) }
+
+// Deliver sends the pasted redirect to rclone (on the address it listens
+// on) and returns the token it prints.
+func (a *authorizeRun) Deliver(pasted *url.URL) (string, error) {
+	target := url.URL{Scheme: "http", Host: a.local.Host, Path: cleanPath(pasted.Path), RawQuery: pasted.RawQuery}
 	client := &http.Client{Timeout: 90 * time.Second}
-	res, err := client.Get("http://127.0.0.1:53682/?" + query)
+	res, err := client.Get(target.String())
 	if err != nil {
 		return "", err
 	}
@@ -136,11 +187,11 @@ func (a *authorizeRun) Deliver(query string) (string, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	m := pasteBlock.FindStringSubmatch(a.out.String())
-	if m == nil || m[1] == "" {
-		return "", errs.Failedf("rclone authorize failed: %s", rcloneFatal(a.out.String()))
+	token := extractToken(a.stdout.String())
+	if a.exitErr != nil || token == "" {
+		return "", errs.Failedf("rclone authorize failed: %s", rcloneFatal(a.log.String()))
 	}
-	return m[1], nil
+	return token, nil
 }
 
 type lockedWriter struct {
@@ -155,13 +206,13 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 }
 
 // startAuthorize runs "rclone authorize ARGS --auth-no-open-browser",
-// which waits for the OAuth redirect on 127.0.0.1:53682, and reads the
-// provider's login URL from rclone's local /auth address.
+// which waits for the OAuth redirect on a loopback address, and reads the
+// provider's login URL from the local address rclone prints.
 func startAuthorize(dir string, args []string) (rcloneAuth, error) {
 	cmd := exec.Command("rclone", append(append([]string{"authorize"}, args...), "--auth-no-open-browser")...)
 	cmd.Env = rcloneEnv(dir, "authorize.conf")
 	a := &authorizeRun{cmd: cmd, done: make(chan struct{})}
-	cmd.Stdout = lockedWriter{&a.mu, &a.out}
+	cmd.Stdout = lockedWriter{&a.mu, &a.stdout}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
@@ -175,24 +226,28 @@ func startAuthorize(dir string, args []string) (rcloneAuth, error) {
 		sent := false
 		for scanner.Scan() {
 			line := scanner.Text()
-			lockedWriter{&a.mu, &a.out}.Write([]byte(line + "\n"))
-			if m := authorizeURL.FindString(line); m != "" && !sent {
+			lockedWriter{&a.mu, &a.log}.Write([]byte(line + "\n"))
+			if m := localAuthURL.FindString(line); m != "" && !sent {
 				found <- m
 				sent = true
 			}
 		}
-		_ = cmd.Wait()
+		err := cmd.Wait()
+		a.mu.Lock()
+		a.exitErr = err
+		a.mu.Unlock()
 		close(a.done)
 	}()
 	var local string
 	select {
 	case local = <-found:
 	case <-a.done:
-		return nil, errs.Failedf("%s", rcloneFatal(a.out.String()))
+		return nil, errs.Failedf("%s", rcloneFatal(a.log.String()))
 	case <-time.After(15 * time.Second):
 		a.Stop()
 		return nil, errs.Failedf("rclone authorize printed no login link")
 	}
+	a.local, _ = url.Parse(local)
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Get(local)
 	if err != nil {
@@ -200,13 +255,16 @@ func startAuthorize(dir string, args []string) (rcloneAuth, error) {
 		return nil, err
 	}
 	res.Body.Close()
-	login := res.Header.Get("Location")
-	u, err := url.Parse(login)
-	if err != nil || u.Scheme != "https" || u.Query().Get("state") == "" {
+	login, err := url.Parse(res.Header.Get("Location"))
+	if err != nil || login.Scheme != "https" || login.Query().Get("state") == "" {
 		a.Stop()
 		return nil, errs.Failedf("rclone authorize gave no login address (HTTP %d)", res.StatusCode)
 	}
-	a.login, a.state = login, u.Query().Get("state")
+	if a.callback, err = callbackOf(login); err != nil {
+		a.Stop()
+		return nil, err
+	}
+	a.login, a.state = login.String(), login.Query().Get("state")
 	return a, nil
 }
 

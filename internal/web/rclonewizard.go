@@ -35,12 +35,14 @@ type rcCall func(path string, in, out any) error
 
 // rcloneAuth is one running "rclone authorize".
 type rcloneAuth interface {
-	// LoginURL is the provider's login page; State is its OAuth state.
+	// LoginURL is the provider's login page; State is its OAuth state and
+	// Callback its redirect_uri.
 	LoginURL() string
 	State() string
-	// Deliver passes the redirect's query to rclone and returns what
+	Callback() *url.URL
+	// Deliver passes the pasted redirect to rclone and returns what
 	// "rclone authorize" prints for config_token.
-	Deliver(query string) (string, error)
+	Deliver(pasted *url.URL) (string, error)
 	Stop()
 }
 
@@ -96,7 +98,10 @@ type WizardStep struct {
 	Error    string          `json:"error"`
 	// LoginURL is set while rclone waits for an OAuth login.
 	LoginURL *string `json:"login_url"`
-	Done     bool    `json:"done"`
+	// CallbackURL is where that login returns to (its redirect_uri); the
+	// user pastes the address that starts with it.
+	CallbackURL *string `json:"callback_url"`
+	Done        bool    `json:"done"`
 	// Keys of the finished remote (values are never sent).
 	Keys []string `json:"keys"`
 }
@@ -128,6 +133,7 @@ func (z *rcloneWizard) step() WizardStep {
 	st := WizardStep{Name: z.name, Backend: z.backend, State: z.last.State, Error: z.last.Error, Keys: []string{}}
 	if z.auth != nil {
 		st.LoginURL = ptr(z.auth.LoginURL())
+		st.CallbackURL = ptr(z.auth.Callback().String())
 	}
 	if o := z.last.Option; o != nil {
 		q := &WizardQuestion{Name: o.Name, Help: o.Help, Default: o.DefaultStr, Exclusive: o.Exclusive, Required: o.Required,
@@ -390,8 +396,8 @@ func (s *Server) handleWizardCallback(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	u, err := url.Parse(strings.TrimSpace(req.URL))
-	if err != nil || u.Scheme != "http" || (u.Host != "localhost:53682" && u.Host != "127.0.0.1:53682") || (u.Path != "" && u.Path != "/") {
-		writeError(w, http.StatusUnprocessableEntity, "paste the whole address the login ended on: http://localhost:53682/?code=…")
+	if err != nil || !matchesCallback(u, z.auth.Callback()) {
+		writeError(w, http.StatusUnprocessableEntity, "paste the whole address the login ended on: "+z.auth.Callback().String()+"?code=…")
 		return
 	}
 	q := u.Query()
@@ -407,7 +413,7 @@ func (s *Server) handleWizardCallback(w http.ResponseWriter, r *http.Request, _ 
 		writeError(w, http.StatusUnprocessableEntity, "the login did not succeed: "+msg)
 		return
 	}
-	token, err := z.auth.Deliver(u.RawQuery)
+	token, err := z.auth.Deliver(u)
 	z.auth.Stop()
 	z.auth = nil
 	if err != nil {
@@ -421,6 +427,8 @@ func (s *Server) handleWizardCallback(w http.ResponseWriter, r *http.Request, _ 
 		err = s.advance(z, out)
 	}
 	if err != nil {
+		// Still at the token question: offer a new login link.
+		_ = s.advance(z, z.last)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
