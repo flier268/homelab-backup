@@ -6,6 +6,9 @@ import GuideView from './components/guide/GuideView.vue'
 import LoginView from './components/login/LoginView.vue'
 import SessionWarningDialog from './components/session/SessionWarningDialog.vue'
 import SnapshotsView from './components/snapshots/SnapshotsView.vue'
+import AuditView from './components/audit/AuditView.vue'
+import TaskDetailView from './components/tasks/TaskDetailView.vue'
+import TasksView from './components/tasks/TasksView.vue'
 import {
   useHashNavigation,
   type AppView,
@@ -34,6 +37,7 @@ function logout(): void {
 const navItems: { view: AppView; label: string; section?: string }[] = [
   { view: 'dashboard', label: '儀表板' },
   { view: 'snapshots', label: '快照' },
+  { view: 'tasks', label: '任務' },
   { view: 'editor', label: '設定編輯器', section: 'overview' },
   { view: 'guide', label: '指南', section: 'goal' },
 ]
@@ -95,6 +99,9 @@ onMounted(() => {
     <template v-else>
       <DashboardView v-if="route.view === 'dashboard' || route.view === 'login'" />
       <SnapshotsView v-if="route.view === 'snapshots'" />
+      <TaskDetailView v-if="route.view === 'tasks' && route.section" :id="route.section" />
+      <TasksView v-else-if="route.view === 'tasks'" />
+      <AuditView v-if="route.view === 'audit'" />
       <GuideView
         v-show="route.view === 'guide'"
         :section="route.section"

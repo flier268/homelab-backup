@@ -67,21 +67,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		s.throttle.Failure(client)
-		s.log.Printf("sign-in failed from %s", client)
+		s.audit.Record(client, "login.failed", "")
 		writeError(w, http.StatusUnauthorized, "wrong password")
 		return
 	}
 	s.throttle.Success(client)
 	id, session := s.sessions.Create(identity)
 	s.setCookie(w, id)
-	s.log.Printf("signed in from %s", client)
+	s.audit.Record(client, "login", "")
 	writeJSON(w, http.StatusOK, s.info(session))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
 	s.sessions.Delete(id)
 	s.clearCookie(w)
-	s.log.Printf("signed out from %s", clientAddress(r))
+	s.audit.Record(clientAddress(r), "logout", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -17,9 +18,11 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/stdio"
 	"github.com/flier268/homelab-backup/internal/version"
 	"github.com/flier268/homelab-backup/internal/web/auth"
+	"github.com/flier268/homelab-backup/internal/web/tasks"
 )
 
 // Seams replaced by tests.
@@ -29,11 +32,13 @@ var (
 )
 
 // Usage is the help text of "backupctl web".
-const Usage = `usage: backupctl web serve
+const Usage = `usage: backupctl web serve [--task-backend=auto|systemd|child]
        backupctl web passwd [--stdin]
        backupctl web url
 
-  serve    run the web UI (normally the homelab-backup-web service)
+  serve    run the web UI (normally the homelab-backup-web service);
+           tasks run as transient systemd units (auto: when systemd runs)
+           or, with child, as child processes that end with the server
   passwd   set the administrator password (asked twice; --stdin reads one line)
   url      print the address to open in a browser
 
@@ -55,13 +60,34 @@ func Command(argv []string) error {
 	}
 	switch argv[0] {
 	case "serve":
-		if err := noArgs(argv); err != nil {
-			return err
+		backend := "auto"
+		for _, a := range argv[1:] {
+			value, ok := strings.CutPrefix(a, "--task-backend=")
+			if !ok || (value != "auto" && value != "systemd" && value != "child") {
+				return usageError(fmt.Sprintf("web serve: unknown option %s", a))
+			}
+			backend = value
 		}
 		if err := requireRoot(); err != nil {
 			return err
 		}
-		return Serve()
+		return Serve(backend)
+	case "task-exec":
+		// Hidden: started by the task executors (systemd-run or a child).
+		if len(argv) != 2 {
+			return usageError("web task-exec takes one task ID")
+		}
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return errs.FromOS(err)
+		}
+		if code := tasks.Exec(tasks.NewStore(filepath.Join(StateDir, "tasks")), argv[1], exe, stdio.Out); code != 0 {
+			return errs.Exit(code)
+		}
+		return nil
 	case "passwd":
 		fromStdin := false
 		for _, a := range argv[1:] {
@@ -114,8 +140,8 @@ func requireRoot() error {
 }
 
 // Serve runs the server until SIGINT or SIGTERM, then lets requests in
-// flight finish (up to 10 seconds).
-func Serve() error {
+// flight finish (up to 10 seconds). backend picks the task executor.
+func Serve(backend string) error {
 	settings, err := LoadSettings(SettingsPath())
 	if err != nil {
 		return err
@@ -124,6 +150,9 @@ func Serve() error {
 	server := NewServer(settings, PasswordPath(), static, stdio.Out)
 	if !built {
 		server.log.Printf("this build has no web app; serving a placeholder page")
+	}
+	if err := server.chooseExecutor(backend); err != nil {
+		return err
 	}
 	if !server.password.Exists() {
 		server.log.Printf("no administrator password is set; run: sudo backupctl web passwd")
@@ -297,3 +326,29 @@ func readLine(r io.Reader) (string, error) {
 }
 
 var errTooLong = errors.New("line too long")
+
+// chooseExecutor sets the task executor for backend (auto, systemd or
+// child). Tasks re-run this very binary ("web task-exec").
+func (s *Server) chooseExecutor(backend string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		s.executorProblem = "cannot find the backupctl executable: " + err.Error()
+		return nil
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return errs.FromOS(err)
+	}
+	switch {
+	case backend == "child":
+		s.SetExecutor(tasks.Child{Exe: exe})
+		s.log.Printf("tasks run as child processes; restarting the server ends them")
+	case tasks.SystemdAvailable():
+		s.SetExecutor(tasks.Systemd{Exe: exe, Run: runner.Run})
+	case backend == "systemd":
+		return errs.Die("web serve: --task-backend=systemd but systemd is not running or systemd-run is missing")
+	default:
+		s.executorProblem = "tasks need systemd (or start the server with --task-backend=child)"
+		s.log.Printf("systemd is not running: %s", s.executorProblem)
+	}
+	return nil
+}

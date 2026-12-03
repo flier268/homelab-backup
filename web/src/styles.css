@@ -907,3 +907,63 @@ footer {
 .snapshot-tag {
   margin: 0 0.25rem 0.25rem 0;
 }
+
+/* Tasks */
+.clickable-rows .el-table__row {
+  cursor: pointer;
+}
+
+.task-preview {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  word-break: break-all;
+}
+
+.task-spinner {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: task-spin 0.8s linear infinite;
+  vertical-align: -1px;
+}
+
+@keyframes task-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.task-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.task-facts dt {
+  color: var(--el-text-color-secondary);
+}
+
+.task-facts dd {
+  margin: 0;
+}
+
+.task-log {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background: #1e1e1e;
+  color: #e6e6e6;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

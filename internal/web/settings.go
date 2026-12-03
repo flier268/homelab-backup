@@ -24,6 +24,10 @@ func SettingsPath() string { return filepath.Join(Dir, "web.yaml") }
 // PasswordPath is the administrator password hash.
 func PasswordPath() string { return filepath.Join(Dir, "admin-password") }
 
+// StateDir holds the task records and the audit log. It is a variable
+// for tests.
+var StateDir = "/var/lib/homelab-backup/web"
+
 // DefaultListen is the address used when web.yaml does not set one.
 const DefaultListen = "127.0.0.1:8765"
 

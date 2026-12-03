@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ServiceStatus, UnitStatus } from '../../api/types'
 import { formatAgo, formatSpan, formatTime } from '../../domain/format'
+import { startTask } from '../../domain/tasks'
 
 const props = withDefaults(defineProps<{ pollMs?: number }>(), { pollMs: 30_000 })
 
@@ -61,6 +63,43 @@ function resultTag(s: ServiceStatus): { type: 'success' | 'danger' | 'warning' |
   }
 }
 
+// Units whose enable/disable request is in flight.
+const toggling = reactive<Record<string, boolean>>({})
+const starting = ref('')
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+async function setTimer(u: UnitStatus, enabled: boolean): Promise<void> {
+  toggling[u.unit] = true
+  try {
+    await apiRequest(`/api/timers/${encodeURIComponent(u.unit)}`, { method: 'POST', body: { enabled } })
+    ElMessage.success(`${unitLabels[u.unit] ?? u.unit}已${enabled ? '啟用' : '停用'}`)
+    await load(false)
+  } catch (e) {
+    // The switch follows unit_file_state, which did not change: it reverts.
+    if (!(e instanceof ApiError && e.status === 401)) ElMessage.error(errorText(e))
+  } finally {
+    toggling[u.unit] = false
+  }
+}
+
+async function backupNow(service?: string): Promise<void> {
+  starting.value = service ?? '*'
+  try {
+    await startTask({ kind: 'backup', services: service ? [service] : [] })
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 401)) ElMessage.error(errorText(e))
+  } finally {
+    starting.value = ''
+  }
+}
+
+function isTimer(u: UnitStatus): boolean {
+  return u.unit.endsWith('.timer')
+}
+
 function unitActive(u: UnitStatus): boolean {
   return u.active_state === 'active'
 }
@@ -73,7 +112,12 @@ function unitActive(u: UnitStatus): boolean {
         <p class="eyebrow">Dashboard</p>
         <h2>儀表板</h2>
       </div>
-      <el-button :loading="loading" @click="load(false)">重新整理</el-button>
+      <div class="inline-row">
+        <el-button :loading="loading" @click="load(false)">重新整理</el-button>
+        <el-button type="primary" :loading="starting === '*'" :disabled="!!starting" @click="backupNow()">
+          立即備份全部
+        </el-button>
+      </div>
     </div>
 
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
@@ -90,7 +134,7 @@ function unitActive(u: UnitStatus): boolean {
       <el-alert
         v-if="backupTimerOff"
         title="備份排程未啟用"
-        description="homelab-backup.timer 未啟用，服務不會自動備份。確認首次備份成功後執行：sudo systemctl enable --now homelab-backup.timer"
+        description="homelab-backup.timer 未啟用，服務不會自動備份。確認首次備份成功後，在下方「排程與服務單元」啟用它。"
         type="warning"
         show-icon
         :closable="false"
@@ -180,6 +224,18 @@ function unitActive(u: UnitStatus): boolean {
               <div v-if="row.last_retention_error" class="error-text small">保留策略：{{ row.last_retention_error }}</div>
             </template>
           </el-table-column>
+          <el-table-column label="" width="110">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                :disabled="!row.enabled || !!starting"
+                :loading="starting === row.service"
+                @click="backupNow(row.service)"
+              >
+                立即備份
+              </el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </section>
 
@@ -193,9 +249,16 @@ function unitActive(u: UnitStatus): boolean {
               <div class="muted small"><code>{{ row.unit }}</code></div>
             </template>
           </el-table-column>
-          <el-table-column label="啟用" width="110">
+          <el-table-column label="啟用" width="130">
             <template #default="{ row }">
-              <el-tag :type="row.unit_file_state === 'enabled' ? 'success' : 'info'">
+              <el-switch
+                v-if="isTimer(row)"
+                :model-value="row.unit_file_state === 'enabled'"
+                :loading="toggling[row.unit]"
+                :aria-label="`啟用 ${row.unit}`"
+                @change="(value: string | number | boolean) => setTimer(row, Boolean(value))"
+              />
+              <el-tag v-else :type="row.unit_file_state === 'enabled' ? 'success' : 'info'">
                 {{ row.unit_file_state === 'enabled' ? '已啟用' : row.unit_file_state || '—' }}
               </el-tag>
             </template>

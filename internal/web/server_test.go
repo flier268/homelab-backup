@@ -39,6 +39,9 @@ func newHarness(t *testing.T, settings Settings) *harness {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	saved := StateDir
+	StateDir = filepath.Join(dir, "state")
+	t.Cleanup(func() { StateDir = saved })
 	pw := auth.PasswordFile{Path: filepath.Join(dir, "admin-password")}
 	if err := pw.Write(testPassword); err != nil {
 		t.Fatal(err)
@@ -134,7 +137,7 @@ func TestLoginSetsAStrictHttpOnlyCookie(t *testing.T) {
 		!info.AbsoluteExpiresAt.Equal(h.clock.now.Add(12*time.Hour)) {
 		t.Errorf("%+v", info)
 	}
-	if !strings.Contains(h.log.String(), "signed in from 192.0.2.1") {
+	if !strings.Contains(h.log.String(), "audit: 192.0.2.1 login") {
 		t.Errorf("log %q", h.log)
 	}
 }
@@ -164,7 +167,7 @@ func TestWrongPasswordAndMalformedLogin(t *testing.T) {
 	if w := h.do(req{method: "POST", path: "/api/login", body: `password=x`, headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}}); w.Code != 415 {
 		t.Fatalf("form body: %d", w.Code)
 	}
-	if !strings.Contains(h.log.String(), "sign-in failed from 192.0.2.1") {
+	if !strings.Contains(h.log.String(), "audit: 192.0.2.1 login.failed") {
 		t.Errorf("log %q", h.log)
 	}
 }

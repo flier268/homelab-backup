@@ -79,3 +79,65 @@ export interface Snapshot {
 export interface SnapshotList {
   snapshots: Snapshot[]
 }
+
+export type TaskKind =
+  | 'backup'
+  | 'validate'
+  | 'repo-test'
+  | 'repo-check'
+  | 'repo-maintain'
+  | 'repo-unlock'
+  | 'repo-init'
+  | 'restore'
+
+export type TaskStatus = 'starting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost'
+
+export interface TaskRequest {
+  kind: TaskKind
+  services?: string[]
+  snapshot?: string
+  dry_run?: boolean
+}
+
+export interface TaskInfo {
+  id: string
+  kind: TaskKind
+  services?: string[]
+  snapshot?: string
+  dry_run?: boolean
+  created_at: string
+  client?: string
+  argv: string[]
+  status: TaskStatus
+  started_at: string | null
+  finished_at: string | null
+  exit_code: number | null
+  cancel_requested: boolean
+}
+
+export interface TaskOverview {
+  backend: string
+  survives_restart: boolean
+  unavailable: string | null
+  kinds: TaskKind[]
+  tasks: TaskInfo[]
+}
+
+export interface TaskLogChunk {
+  data: string
+  offset: number
+  size: number
+  status: TaskStatus
+  done: boolean
+}
+
+export interface AuditEntry {
+  time: string
+  client: string
+  action: string
+  detail?: string
+}
+
+export interface AuditList {
+  entries: AuditEntry[]
+}

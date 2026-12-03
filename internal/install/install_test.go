@@ -62,11 +62,13 @@ func mode(t *testing.T, path string) os.FileMode {
 
 // host is one sandboxed installation target.
 type host struct {
-	t    *testing.T
-	root string
-	fake *runnertest.Fake
-	out  *bytes.Buffer
-	err  *bytes.Buffer
+	// taskUnits is what "systemctl list-units homelab-backup-task-*" prints.
+	taskUnits string
+	t         *testing.T
+	root      string
+	fake      *runnertest.Fake
+	out       *bytes.Buffer
+	err       *bytes.Buffer
 	// fail, when set, decides the result of a call: a non-nil error makes
 	// it fail. Calls it does not fail get the default answers below.
 	fail func(argv []string) error
@@ -139,6 +141,8 @@ func (h *host) handle(argv []string, opts runner.Options) (runner.Result, error)
 	case strings.HasPrefix(cmd, "systemctl disable --now "):
 		delete(h.active, argv[3])
 		delete(h.enabled, argv[3])
+	case strings.HasPrefix(cmd, "systemctl list-units --plain --no-legend --state=active homelab-backup-task-*"):
+		return runner.Result{Stdout: h.taskUnits}, nil
 	case strings.HasPrefix(cmd, "systemctl stop "):
 		delete(h.active, argv[2])
 	}

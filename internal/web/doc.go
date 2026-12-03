@@ -1,7 +1,8 @@
 // Package web is "backupctl web": the HTTP server of the web UI and its
 // administrator password.
 //
-//   - command.go: "web serve", "web passwd" and "web url".
+//   - command.go: "web serve", "web passwd", "web url" and the hidden
+//     "web task-exec ID" the task executors start.
 //   - settings.go: /etc/homelab-backup-web/web.yaml (listen address,
 //     session timeouts, remote access and TLS). The directory is separate
 //     from /etc/homelab-backup because "config import" replaces that one.
@@ -12,6 +13,9 @@
 //   - status.go: GET /api/dashboard, built in process from the pure
 //     functions "status" uses (manifests, state, due, staleness, lock
 //     holder) plus one "systemctl show" for the units.
+//   - api_tasks.go, api_timers.go, audit.go: tasks (package tasks runs
+//     them), enabling and disabling the timers, and the audit log in
+//     /var/lib/homelab-backup/web/audit.log.
 //   - snapshots.go: GET /api/snapshots, "restic snapshots --no-lock" (no
 //     global lock, so it works during a backup; one run at a time, 60s).
 //
@@ -25,5 +29,5 @@
 // remote access, throttled sign-in and a password re-check for destructive
 // actions.
 //
-// Allowed internal imports: backup, backupstate, config, errs, lock, manifest, restic, runner, schedule, security, stdio, types, units, version, web/auth.
+// Allowed internal imports: backup, backupstate, config, errs, lock, manifest, restic, runner, schedule, security, stdio, types, units, version, web/auth, web/tasks.
 package web

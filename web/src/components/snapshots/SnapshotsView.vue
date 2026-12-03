@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, Snapshot, SnapshotList } from '../../api/types'
 import { formatTime } from '../../domain/format'
+import { startTask } from '../../domain/tasks'
 
 const services = ref<string[]>([])
 const service = ref('')
@@ -37,6 +39,24 @@ async function load(): Promise<void> {
     }
   } finally {
     loading.value = false
+  }
+}
+
+async function restore(row: Snapshot): Promise<void> {
+  if (!row.service) return
+  try {
+    await ElMessageBox.confirm(
+      `將 ${row.service} 的快照 ${row.short_id}（${formatTime(row.time)}）下載到 restore_root。只下載，不會覆寫服務資料。`,
+      '下載還原',
+      { confirmButtonText: '下載', cancelButtonText: '取消', type: 'info' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await startTask({ kind: 'restore', services: [row.service], snapshot: row.short_id || row.id })
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 401)) ElMessage.error(e instanceof Error ? e.message : String(e))
   }
 }
 
@@ -84,6 +104,11 @@ onMounted(() => {
         <el-table-column label="標籤" min-width="200">
           <template #default="{ row }">
             <el-tag v-for="t in row.tags" :key="t" size="small" type="info" class="snapshot-tag">{{ t }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="" width="120">
+          <template #default="{ row }">
+            <el-button v-if="row.service" size="small" @click="restore(row)">下載還原</el-button>
           </template>
         </el-table-column>
       </el-table>

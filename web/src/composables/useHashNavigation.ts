@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 
-export type AppView = 'login' | 'dashboard' | 'snapshots' | 'editor' | 'guide'
+export type AppView = 'login' | 'dashboard' | 'snapshots' | 'tasks' | 'audit' | 'editor' | 'guide'
 export type EditorSection = 'overview' | 'sources' | 'actions' | 'global'
 
 export interface AppRoute {
@@ -8,7 +8,7 @@ export interface AppRoute {
   section: string
 }
 
-const views: readonly AppView[] = ['login', 'dashboard', 'snapshots', 'editor', 'guide']
+const views: readonly AppView[] = ['login', 'dashboard', 'snapshots', 'tasks', 'audit', 'editor', 'guide']
 
 export function parseHash(hash: string): AppRoute {
   const match = /^#\/([a-z]+)(?:\/([^/?#]+))?/.exec(hash)

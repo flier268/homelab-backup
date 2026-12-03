@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/web/auth"
+	"github.com/flier268/homelab-backup/internal/web/tasks"
 )
 
 // Server is the web UI's HTTP handler and its state.
@@ -43,13 +45,21 @@ type Server struct {
 	loadState  backupstate.StateLoader
 	lockHolder func(string) (*lock.HolderInfo, error)
 	resticEnv  func(types.GlobalConfig) (map[string]string, error)
+
+	tasks    *tasks.Store
+	executor tasks.Executor // nil: tasks are unavailable, see executorProblem
+	// executorProblem says why tasks are unavailable.
+	executorProblem string
+	// taskMu serialises task creation (the one-writer-task rule).
+	taskMu sync.Mutex
+	audit  *Audit
 }
 
 // NewServer returns a server for settings, the password file at
 // passwordPath and the web app in static. Log lines (sign-ins and
 // failures) go to logOut.
 func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.Writer) *Server {
-	return &Server{
+	s := &Server{
 		settings:   settings,
 		password:   auth.PasswordFile{Path: passwordPath},
 		sessions:   auth.NewSessions(settings.Idle, settings.MaxAge),
@@ -63,7 +73,12 @@ func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.W
 		loadState:  backupstate.LoadState,
 		lockHolder: lock.Holder,
 		resticEnv:  restic.Env,
+		tasks:      tasks.NewStore(filepath.Join(StateDir, "tasks")),
+
+		executorProblem: "this server was started without a task executor",
 	}
+	s.audit = &Audit{Path: filepath.Join(StateDir, "audit.log"), Log: s.log, Now: func() time.Time { return s.now() }}
+	return s
 }
 
 // SetClock replaces time.Now in the sessions and throttle (tests).
@@ -71,7 +86,11 @@ func (s *Server) SetClock(now func() time.Time) {
 	s.sessions.Now = now
 	s.throttle.Now = now
 	s.now = now
+	s.tasks.Now = now
 }
+
+// SetExecutor enables tasks with e.
+func (s *Server) SetExecutor(e tasks.Executor) { s.executor = e }
 
 // Handler returns the complete handler: security middleware around the
 // API and the web app.
@@ -88,6 +107,13 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, s.dashboard(s.now()))
 	}))
 	mux.Handle("GET /api/snapshots", s.authed(s.handleSnapshots))
+	mux.Handle("GET /api/tasks", s.authed(s.handleTaskList))
+	mux.Handle("POST /api/tasks", s.authed(s.handleTaskCreate))
+	mux.Handle("GET /api/tasks/{id}", s.authed(s.handleTaskGet))
+	mux.Handle("GET /api/tasks/{id}/log", s.authed(s.handleTaskLog))
+	mux.Handle("POST /api/tasks/{id}/cancel", s.authed(s.handleTaskCancel))
+	mux.Handle("POST /api/timers/{unit}", s.authed(s.handleTimer))
+	mux.Handle("GET /api/audit", s.authed(s.handleAudit))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})

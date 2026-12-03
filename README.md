@@ -62,10 +62,24 @@ sudo backupctl validate
   下次執行與「逾期未成功」警示；備份 timer 未啟用時醒目提示。
 - 快照：列出本主機的 restic snapshots，可依服務篩選。查詢使用 `--no-lock`、不取得
   全域鎖，因此備份進行中也能瀏覽；同時只會執行一個查詢，60 秒逾時。
+- 任務：立即備份（全部或指定服務）、檢查設定、測試／初始化／檢查儲存庫、套用保留規則並
+  清理、解除過期鎖，以及「下載還原」（只下載到 `restore_root`，不覆寫服務資料）。可即時
+  查看輸出、取消執行中的任務。
+- 排程：在儀表板啟用或停用四個 timers。備份 timer 要等至少一個服務成功備份過才能啟用。
+- 稽核紀錄：登入、任務啟動與取消、timer 切換。
 - 設定編輯器與完整指南。
 - 登入、閒置自動登出（到期前 60 秒提醒）。
 
-手動執行任務、排程切換與直接存檔會在後續版本加入。
+任務以 `systemd-run` 啟動為獨立的 transient unit（`homelab-backup-task-<ID>.service`），
+重新啟動或升級網頁服務不會中斷它們；取消等同在終端機按 Ctrl-C，CLI 照常清理。網頁
+只能啟動上列固定的指令，不接受任意參數；同時只執行一個會寫入的任務（檢查設定與測試
+儲存庫除外），檢查與清理一律帶 `--no-wait`，不會排在執行中的備份後面。紀錄放在
+`/var/lib/homelab-backup/web/`（`tasks/` 保留最近 200 筆或 30 天，`audit.log`
+滿 1 MiB 輪替一次）。沒有 systemd 的環境（例如容器）可用
+`backupctl web serve --task-backend=child`，此時任務是網頁程序的子程序，重新啟動會中斷。
+
+還原後的套用（`restore apply`）、刪除 snapshot 與直接存檔設定會在後續版本加入，屆時需
+再次輸入密碼確認。
 
 ```bash
 sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
@@ -276,7 +290,7 @@ sudo backupctl uninstall --purge
 
 兩種模式都不會移除安裝器透過 APT 安裝的共用系統套件、遠端 Restic repository，
 也不會刪除 `/srv/stacks` 或 `/srv/data`。執行中的手動 `backupctl` 程序仍在使用
-release 時，解除安裝會拒絕刪除程式檔。
+release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在執行時，會列出它們的 unit 名稱。
 
 ## 備份目的地
 
