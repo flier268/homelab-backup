@@ -9,6 +9,11 @@ import SnapshotsView from './components/snapshots/SnapshotsView.vue'
 import AuditView from './components/audit/AuditView.vue'
 import TaskDetailView from './components/tasks/TaskDetailView.vue'
 import TasksView from './components/tasks/TasksView.vue'
+import SchedulesView from './components/schedules/SchedulesView.vue'
+import SettingsView from './components/settings/SettingsView.vue'
+import SetupWizard from './components/setup/SetupWizard.vue'
+import StorageView from './components/storage/StorageView.vue'
+import { needsSetup } from './composables/useFirstRun'
 import {
   useHashNavigation,
   type AppView,
@@ -38,7 +43,10 @@ const navItems: { view: AppView; label: string; section?: string }[] = [
   { view: 'dashboard', label: '儀表板' },
   { view: 'snapshots', label: '快照' },
   { view: 'tasks', label: '任務' },
+  { view: 'schedules', label: '排程' },
+  { view: 'storage', label: '儲存' },
   { view: 'editor', label: '設定編輯器', section: 'overview' },
+  { view: 'settings', label: '設定' },
   { view: 'guide', label: '指南', section: 'goal' },
 ]
 
@@ -55,8 +63,15 @@ watch(
   (status) => {
     if (status === 'signed-out' && route.value.view !== 'login') navigate('login')
     if (status === 'signed-in' && route.value.view === 'login') navigate('dashboard')
+    if (status === 'signed-in') void openSetupIfNeeded()
   },
 )
+
+// A host without config.yaml starts in the first-run wizard.
+async function openSetupIfNeeded(): Promise<void> {
+  if (route.value.view !== 'dashboard') return
+  if (await needsSetup()) navigate('setup')
+}
 
 onMounted(() => {
   void session.restore()
@@ -102,6 +117,10 @@ onMounted(() => {
       <TaskDetailView v-if="route.view === 'tasks' && route.section" :id="route.section" />
       <TasksView v-else-if="route.view === 'tasks'" />
       <AuditView v-if="route.view === 'audit'" />
+      <SchedulesView v-if="route.view === 'schedules'" />
+      <StorageView v-if="route.view === 'storage'" />
+      <SettingsView v-if="route.view === 'settings'" />
+      <SetupWizard v-if="route.view === 'setup'" />
       <GuideView
         v-show="route.view === 'guide'"
         :section="route.section"

@@ -153,6 +153,19 @@ export function createSession(deps: SessionDeps) {
     }
   }
 
+  /**
+   * Changes the administrator password. The server ends every session and
+   * returns a new one for this browser (the cookie is replaced).
+   */
+  async function changePassword(current: string, next: string): Promise<void> {
+    const info = await deps.request<SessionInfo>('/api/password', {
+      method: 'POST',
+      body: { current, new: next },
+    })
+    signedIn(info)
+    startWatching()
+  }
+
   /** Called by the API client when any request gets 401. */
   function unauthorized(): void {
     if (state.status === 'signed-in') signOut(EXPIRED_NOTICE)
@@ -164,6 +177,7 @@ export function createSession(deps: SessionDeps) {
     logout,
     restore,
     refresh,
+    changePassword,
     unauthorized,
     tick,
     dispose: stopWatching,

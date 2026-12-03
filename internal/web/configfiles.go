@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	homelabbackup "github.com/flier268/homelab-backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/lock"
@@ -41,6 +42,9 @@ type fileDoc struct {
 	Exists  bool   `json:"exists"`
 	Content string `json:"content"`
 	ETag    string `json:"etag"`
+	// IsExample: config.yaml is still the example "install" wrote (the
+	// first-run wizard replaces it).
+	IsExample bool `json:"is_example"`
 }
 
 type fileWrite struct {
@@ -199,7 +203,15 @@ func (s *Server) lockPath() string {
 
 // GET/PUT /api/config: /etc/homelab-backup/config.yaml.
 func (s *Server) handleConfigGet(w http.ResponseWriter, _ *http.Request, _ string, _ auth.Session) {
-	s.serveEditable(w, s.configPath)
+	data, etag, err := readEditable(s.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	example, _ := homelabbackup.Files.ReadFile("config.yaml.example")
+	w.Header().Set("ETag", `"`+etag+`"`)
+	writeJSON(w, http.StatusOK, fileDoc{Path: s.configPath, Exists: etag != absentETag, Content: string(data), ETag: etag,
+		IsExample: etag != absentETag && string(data) == string(normalizeNewlines(example))})
 }
 
 func (s *Server) handleConfigPut(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {

@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	homelabbackup "github.com/flier268/homelab-backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/security"
 	"github.com/flier268/homelab-backup/internal/types"
@@ -122,9 +123,16 @@ func readFile(t *testing.T, path string) string {
 func TestConfigEditWritePipeline(t *testing.T) {
 	f := newFilesFixture(t)
 	got := f.call("GET", "/api/config", "", nil)
-	if got.Code != 200 || got.Doc.Exists || got.Doc.ETag != absentETag || got.ETag != absentETag {
+	if got.Code != 200 || got.Doc.Exists || got.Doc.ETag != absentETag || got.ETag != absentETag || got.Doc.IsExample {
 		t.Fatalf("absent: %+v", got)
 	}
+	// The example "install" writes is reported as such.
+	example, _ := homelabbackup.Files.ReadFile("config.yaml.example")
+	os.WriteFile(f.cfg, example, 0o600)
+	if got := f.call("GET", "/api/config", "", nil); !got.Doc.Exists || !got.Doc.IsExample {
+		t.Fatalf("example: %+v", got.Doc.Exists)
+	}
+	os.Remove(f.cfg)
 	// A missing If-Match is a stale one.
 	if got := f.call("PUT", "/api/config", "", fileWrite{f.configText("a")}); got.Code != 412 {
 		t.Fatalf("no If-Match: %+v", got)

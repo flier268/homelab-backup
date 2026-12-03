@@ -90,3 +90,33 @@ export function elapsedSeconds(from: string | null, to: string | null, now = Dat
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null
   return Math.max(0, (end - start) / 1000)
 }
+
+export interface TaskRunDeps {
+  request: typeof apiRequest
+  sleep: (ms: number) => Promise<void>
+}
+
+/**
+ * Starts a task without leaving the page and resolves with its final
+ * state (polled every intervalMs). onUpdate sees every state.
+ */
+export async function runTask(
+  request: TaskRequest,
+  onUpdate: (info: TaskInfo) => void = () => {},
+  intervalMs = 1500,
+  deps: Partial<TaskRunDeps> = {},
+): Promise<TaskInfo> {
+  const req = deps.request ?? apiRequest
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  let info = await req<TaskInfo>('/api/tasks', { method: 'POST', body: normalizeRequest(request) })
+  onUpdate(info)
+  while (isActive(info.status)) {
+    await sleep(intervalMs)
+    info = await req<TaskInfo>(`/api/tasks/${encodeURIComponent(info.id)}`, { poll: true })
+    onUpdate(info)
+  }
+  return info
+}
+
+/** The exit status "backupctl repo test" uses for an uninitialised repository. */
+export const REPO_TEST_UNINITIALISED = 10

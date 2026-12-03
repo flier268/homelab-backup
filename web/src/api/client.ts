@@ -8,6 +8,10 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly retryAfter: number | null = null,
+    /** The validator's messages of a 422. */
+    readonly problems: string[] = [],
+    /** The ETag header (412: the file's current version). */
+    readonly etag: string | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -21,6 +25,8 @@ export interface RequestOptions {
   poll?: boolean
   /** Do not report a 401 as an ended session (the sign-in request itself). */
   allowUnauthorized?: boolean
+  /** Sent as If-Match: "<version>". */
+  ifMatch?: string
 }
 
 interface ClientHooks {
@@ -35,9 +41,15 @@ export function configureClient(next: ClientHooks): void {
   hooks = next
 }
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+/** The ETag header without quotes, or null. */
+export function unquoteETag(value: string | null): string | null {
+  if (!value) return null
+  return value.trim().replace(/^W\//, '').replace(/^"|"$/g, '')
+}
+
+async function send(path: string, options: RequestOptions, accept: string): Promise<Response> {
   const method = options.method ?? 'GET'
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = { Accept: accept }
   let body: string | undefined
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -48,6 +60,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (csrf) headers['X-CSRF-Token'] = csrf
   }
   if (options.poll) headers['X-HB-Poll'] = '1'
+  if (options.ifMatch !== undefined) headers['If-Match'] = `"${options.ifMatch}"`
 
   let response: Response
   try {
@@ -60,15 +73,43 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   if (!response.ok) {
     let message = `HTTP ${response.status}`
+    let problems: string[] = []
     try {
-      const data = (await response.json()) as { error?: unknown }
+      const data = (await response.json()) as { error?: unknown; problems?: unknown }
       if (typeof data.error === 'string' && data.error) message = data.error
+      if (Array.isArray(data.problems)) problems = data.problems.filter((p): p is string => typeof p === 'string')
     } catch {
       // not JSON; keep the status line
     }
     const retry = Number(response.headers.get('Retry-After'))
-    throw new ApiError(response.status, message, Number.isFinite(retry) && retry > 0 ? retry : null)
+    throw new ApiError(
+      response.status,
+      message,
+      Number.isFinite(retry) && retry > 0 ? retry : null,
+      problems,
+      unquoteETag(response.headers.get('ETag')),
+    )
   }
-  if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  return response
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiRequestWithETag<T>(path, options)).data
+}
+
+/** apiRequest that also returns the response's ETag. */
+export async function apiRequestWithETag<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ data: T; etag: string | null }> {
+  const response = await send(path, options, 'application/json')
+  const etag = unquoteETag(response.headers.get('ETag'))
+  if (response.status === 204) return { data: undefined as T, etag }
+  return { data: (await response.json()) as T, etag }
+}
+
+/** A GET whose response is text (GET /api/inventory). */
+export async function apiText(path: string, options: RequestOptions = {}): Promise<string> {
+  const response = await send(path, options, 'application/x-ndjson, text/plain')
+  return response.text()
 }

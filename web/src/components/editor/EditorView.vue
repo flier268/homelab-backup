@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useEditorWorkspace } from '../../composables/useEditorWorkspace'
-import ExportPanel from '../export/ExportPanel.vue'
+import SavePanel from './SavePanel.vue'
+import ServerFileBar from './ServerFileBar.vue'
 import GlobalConfigEditor from '../global/GlobalConfigEditor.vue'
 import ConsistencyActionsEditor from '../service/ConsistencyActionsEditor.vue'
 import ServiceOverviewEditor from '../service/ServiceOverviewEditor.vue'
 import SourcesEditor from '../service/SourcesEditor.vue'
 import type { DocumentKind } from '../../domain/types'
+import type { FileDoc } from '../../api/types'
+import { loadFile, type FileTarget } from '../../domain/files'
+import { INVENTORY_DIR } from '../../composables/inventoryDir'
 import type { EditorSection } from '../../composables/useHashNavigation'
 
 const props = defineProps<{
@@ -20,8 +24,36 @@ const emit = defineEmits<{
 }>()
 
 const {
-  document, importError, importWarning, issues, yaml, create, importYaml,
+  document, importError, importWarning, issues, yaml, source, dirty,
+  create, importYaml, loadFromServer,
 } = useEditorWorkspace()
+
+// The service directory of the open backup.yaml, for "scan on the server".
+provide(INVENTORY_DIR, computed(() => {
+  const target = source.value?.target
+  return target?.kind === 'service' ? target.dir : null
+}))
+
+function openServerFile(target: FileTarget, doc: FileDoc): void {
+  try {
+    loadFromServer(target, doc)
+    activeServiceTab.value = 'overview'
+    emit('sectionChange', target.kind === 'global' ? 'global' : 'overview')
+    ElMessage.success(doc.exists ? `已開啟 ${doc.path}` : `${doc.path} 尚不存在，已從預設值開始`)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+async function reloadServerFile(): Promise<void> {
+  const target = source.value?.target
+  if (!target) return
+  try {
+    openServerFile(target, await loadFile(target))
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
 const activeServiceTab = ref<Exclude<EditorSection, 'global'>>('overview')
 const yamlInput = ref<HTMLInputElement>()
 
@@ -78,7 +110,7 @@ async function importYamlFile(event: Event): Promise<void> {
     <div class="editor-toolbar">
       <div>
         <strong>{{ document.kind === 'global' ? '全域 config.yaml' : '服務 backup.yaml' }}</strong>
-        <span>所有資料只在這個瀏覽器分頁處理</span>
+        <span>從伺服器開啟、編輯後寫回；也可以只下載 YAML</span>
       </div>
       <div class="header-actions">
         <input
@@ -103,7 +135,7 @@ async function importYamlFile(event: Event): Promise<void> {
 
     <section class="hero">
       <div>
-        <el-tag effect="dark" round>OFFLINE · VERSION 1</el-tag>
+        <el-tag effect="dark" round>VERSION 1</el-tag>
         <h2>把複雜的備份規則，整理成可驗證的設定。</h2>
         <p>
           從服務檔案清單分組、選擇一致性策略、安排生命週期命令，
@@ -129,6 +161,8 @@ async function importYamlFile(event: Event): Promise<void> {
         </button>
       </div>
     </section>
+
+    <ServerFileBar :source="source" :dirty="dirty" @open="openServerFile" />
 
     <div class="context-guide-bar">
       <span>需要欄位規則、風險與完整範例？</span>
@@ -176,10 +210,13 @@ async function importYamlFile(event: Event): Promise<void> {
       </el-tab-pane>
     </el-tabs>
 
-    <ExportPanel
+    <SavePanel
+      v-model:source="source"
       :kind="document.kind"
       :yaml="yaml"
       :issues="issues"
+      :dirty="dirty"
+      @reload="reloadServerFile"
     />
   </main>
 </template>

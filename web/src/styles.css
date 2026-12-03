@@ -854,7 +854,11 @@ footer {
 }
 
 .dashboard-view,
-.snapshots-view {
+.snapshots-view,
+.schedules-view,
+.storage-view,
+.settings-view,
+.setup-view {
   display: grid;
   gap: 1rem;
   align-content: start;
@@ -966,4 +970,82 @@ footer {
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* Editor: server files and saving */
+.server-file-bar {
+  margin-bottom: 1rem;
+}
+
+.server-file-select {
+  min-width: min(28rem, 100%);
+}
+
+.diff-view {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 0.82rem;
+}
+
+.diff-view code {
+  display: block;
+  padding: 0 0.6rem;
+  white-space: pre-wrap;
+}
+
+.diff-add {
+  background: #e6f4ea;
+  color: #0b5d1e;
+}
+
+.diff-remove {
+  background: #fde8e8;
+  color: #8a1c1c;
+}
+
+.problem-list {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.warning-text {
+  color: var(--warm);
+}
+
+/* Schedules, storage, settings, setup */
+.schedule-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+}
+
+.schedule-run {
+  display: inline-block;
+  margin-right: 0.6rem;
+}
+
+.repository-line {
+  display: block;
+  margin: 0.3rem 0;
+  word-break: break-all;
+}
+
+.password-form {
+  max-width: 28rem;
+}
+
+.setup-steps .el-step {
+  cursor: pointer;
+}
+
+.setup-step--current .el-step__title {
+  font-weight: 700;
+}
+
+.setup-stack {
+  display: grid;
+  gap: 1rem;
 }

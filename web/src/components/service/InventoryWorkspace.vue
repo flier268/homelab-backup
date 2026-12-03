@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { ApiError, apiText } from '../../api/client'
+import { INVENTORY_DIR } from '../../composables/inventoryDir'
 import { ElMessage } from 'element-plus'
 import {
   buildPathSources,
@@ -28,6 +30,24 @@ const groups = ref<SourceGroup[]>([])
 const choices = ref<Record<string, InventoryChoice>>({})
 const parseError = ref('')
 const fileInput = ref<HTMLInputElement>()
+const serverDir = inject(INVENTORY_DIR, computed(() => null))
+const scanning = ref(false)
+
+/** Lists the open service's directory on the server (GET /api/inventory). */
+async function scanServer(): Promise<void> {
+  if (!serverDir.value) return
+  scanning.value = true
+  try {
+    inventoryText.value = await apiText(`/api/inventory?dir=${encodeURIComponent(serverDir.value)}`)
+    parse()
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 401)) {
+      parseError.value = e instanceof Error ? e.message : String(e)
+    }
+  } finally {
+    scanning.value = false
+  }
+}
 
 function createTree(items: InventoryEntry[]): TreeNode[] {
   const nodes = new Map<string, TreeNode>()
@@ -162,10 +182,21 @@ function apply(): void {
     <div class="command-card">
       <div class="command-card__heading">
         <div>
-          <strong>1. 在服務根目錄產生清單</strong>
-          <p>由 backupctl 輸出版本化 JSON Lines，避免 ls 輸出受語系或特殊檔名影響；主機不需要 Python，也不需要 root。</p>
+          <strong>1. 取得服務目錄的清單</strong>
+          <p>已從伺服器開啟 backup.yaml 時，可直接在伺服器掃描該服務目錄；否則在服務目錄執行下面的命令，再把輸出貼到第 2 步。</p>
         </div>
-        <el-button type="primary" plain @click="copyCommand">複製命令</el-button>
+        <div class="button-row">
+          <el-button
+            type="primary"
+            :disabled="!serverDir"
+            :loading="scanning"
+            :title="serverDir ? '' : '先從伺服器開啟這個服務的 backup.yaml'"
+            @click="scanServer"
+          >
+            在伺服器掃描
+          </el-button>
+          <el-button plain @click="copyCommand">複製命令</el-button>
+        </div>
       </div>
       <pre>{{ INVENTORY_COMMAND }}</pre>
     </div>

@@ -141,3 +141,72 @@ export interface AuditEntry {
 export interface AuditList {
   entries: AuditEntry[]
 }
+
+/** An editable config file (GET/PUT /api/config, /api/manifest). */
+export interface FileDoc {
+  path: string
+  exists: boolean
+  content: string
+  etag: string
+  /** config.yaml only: still the example "install" wrote. */
+  is_example?: boolean
+}
+
+export interface ManifestFile {
+  dir: string
+  path: string
+  exists: boolean
+  service: string | null
+  error: string | null
+}
+
+export interface ManifestList {
+  services_root: string
+  manifests: ManifestFile[]
+}
+
+/** PUT /api/manifest/schedule: empty strings leave a field out. */
+export interface ScheduleEdit {
+  cron: string
+  enabled: boolean
+  retry_after: string
+  max_lateness: string
+}
+
+export interface CronPreview {
+  cron: string
+  timezone: string
+  next: string[]
+}
+
+export interface SecretFile {
+  field: string
+  path: string | null
+  exists: boolean
+  version: string
+  modified_at: string | null
+  error: string | null
+}
+
+export interface RcloneRemote {
+  name: string
+  type: string
+}
+
+export interface Storage {
+  repository: string | null
+  config_error: string | null
+  password_file: SecretFile
+  repository_env_file: SecretFile
+  env_keys: string[]
+  rclone_config: SecretFile
+  rclone_remotes: RcloneRemote[]
+  rclone_version: string | null
+  rclone_required: boolean
+}
+
+export interface SecretWritten {
+  path: string
+  version: string
+  modified_at: string | null
+}

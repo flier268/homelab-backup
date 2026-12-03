@@ -138,11 +138,13 @@ function unitActive(u: UnitStatus): boolean {
       <el-alert
         v-if="data.config_error"
         title="無法讀取全域設定"
-        :description="data.config_error"
         type="error"
         show-icon
         :closable="false"
-      />
+      >
+        <p>{{ data.config_error }}</p>
+        <a href="#/setup">開始首次設定</a>
+      </el-alert>
       <el-alert
         v-if="backupTimerOff"
         title="備份排程未啟用"

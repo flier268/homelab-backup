@@ -8,7 +8,13 @@ export interface RecordedRequest {
   body: unknown
 }
 
-type Handler = (request: RecordedRequest) => { status: number; body?: unknown; headers?: Record<string, string> }
+type Handler = (request: RecordedRequest) => {
+  status: number
+  body?: unknown
+  /** A raw (non-JSON) body. */
+  text?: string
+  headers?: Record<string, string>
+}
 
 export function sessionInfo(overrides: Partial<SessionInfo> = {}): SessionInfo {
   return {
@@ -73,6 +79,9 @@ export function installFakeApi(handlers: Record<string, Handler>) {
     requests.push(request)
     const handler = handlers[`${method} ${path.split('?')[0]}`]
     const result = handler ? handler(request) : { status: 404, body: { error: 'no such API endpoint' } }
+    if (result.text !== undefined) {
+      return new Response(result.text, { status: result.status, headers: { 'Content-Type': 'text/plain', ...result.headers } })
+    }
     return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
       status: result.status,
       headers: { 'Content-Type': 'application/json', ...result.headers },
