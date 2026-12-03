@@ -196,6 +196,7 @@ func Serve(backend string) error {
 	}
 	server.log.Printf("shutting down")
 	server.cancelChildTasks(20 * time.Second)
+	server.endWizard()
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdown); err != nil {

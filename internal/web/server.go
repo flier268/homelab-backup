@@ -61,6 +61,11 @@ type Server struct {
 	writeMu sync.Mutex
 	// inventoryBusy allows one directory listing at a time.
 	inventoryBusy sync.Mutex
+	// The rclone wizard (one at a time) and its process seams.
+	wizMu          sync.Mutex
+	wiz            *rcloneWizard
+	startRcd       func(dir string) (rcCall, func(), error)
+	startAuthorize func(dir string, args []string) (rcloneAuth, error)
 	// defaultLock is the global lock when config.yaml cannot be read.
 	defaultLock string
 }
@@ -88,6 +93,8 @@ func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.W
 		executorProblem: "this server was started without a task executor",
 		configPath:      config.CFG,
 		defaultLock:     defaultLockFile(),
+		startRcd:        startRcd,
+		startAuthorize:  startAuthorize,
 	}
 	s.audit = &Audit{Path: filepath.Join(StateDir, "audit.log"), Log: s.log, Now: func() time.Time { return s.now() }}
 	return s
@@ -136,6 +143,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/password", s.authed(s.handlePasswordChange))
 	mux.Handle("GET /api/storage", s.authed(s.handleStorage))
 	mux.Handle("GET /api/inventory", s.authed(s.handleInventory))
+	mux.Handle("GET /api/rclone/providers", s.authed(s.handleRcloneProviders))
+	mux.Handle("GET /api/rclone/wizard", s.authed(s.handleWizardGet))
+	mux.Handle("POST /api/rclone/wizard", s.authed(s.handleWizardStart))
+	mux.Handle("DELETE /api/rclone/wizard", s.authed(s.handleWizardCancel))
+	mux.Handle("POST /api/rclone/wizard/answer", s.authed(s.handleWizardAnswer))
+	mux.Handle("POST /api/rclone/wizard/callback", s.authed(s.handleWizardCallback))
+	mux.Handle("POST /api/rclone/wizard/finish", s.authed(s.handleWizardFinish))
 	mux.Handle("PUT /api/storage/restic-password", s.authed(s.handleResticPassword))
 	mux.Handle("PUT /api/storage/env", s.authed(s.handleEnvFile))
 	mux.Handle("PUT /api/storage/rclone", s.authed(s.handleRcloneConfig))

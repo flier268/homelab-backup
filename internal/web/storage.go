@@ -328,7 +328,7 @@ func (s rcloneSection) value(key string) string {
 	return ""
 }
 
-var rcloneName = regexp.MustCompile(`^[\p{L}\p{N}_.+@-]([\p{L}\p{N}_.+@ -]*[\p{L}\p{N}_.+@-])?$`)
+var rcloneName = regexp.MustCompile(`^[\p{L}\p{N}_.+@]([\p{L}\p{N}_.+@ -]*[\p{L}\p{N}_.+@-])?$`)
 
 // parseRcloneConf splits rclone.conf into sections. Lines before the
 // first section must be blank or comments; an encrypted file is refused.
@@ -419,14 +419,20 @@ func (s *Server) handleRcloneConfig(w http.ResponseWriter, r *http.Request, _ st
 		if len(pasted) == 0 && len(req.Remove) == 0 {
 			return nil, errs.Invalidf("nothing to change: paste at least one [remote] section")
 		}
-		var out []rcloneSection
-		for _, sec := range existing {
-			if slices.Contains(req.Remove, sec.name) || slices.ContainsFunc(pasted, func(p rcloneSection) bool { return p.name == sec.name }) {
-				continue
-			}
-			out = append(out, sec)
-		}
-		out = append(out, pasted...)
-		return []byte(renderRcloneConf(out)), nil
+		return mergeRclone(existing, pasted, req.Remove), nil
 	})
+}
+
+// mergeRclone drops the remove names and the sections pasted replaces
+// from existing and appends pasted.
+func mergeRclone(existing, pasted []rcloneSection, remove []string) []byte {
+	var out []rcloneSection
+	for _, sec := range existing {
+		if slices.Contains(remove, sec.name) || slices.ContainsFunc(pasted, func(p rcloneSection) bool { return p.name == sec.name }) {
+			continue
+		}
+		out = append(out, sec)
+	}
+	out = append(out, pasted...)
+	return []byte(renderRcloneConf(out))
 }
