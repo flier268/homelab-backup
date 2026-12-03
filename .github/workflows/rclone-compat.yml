@@ -2,12 +2,12 @@ name: rclone compatibility
 
 # The web UI's rclone wizard depends on rclone internals (the non-interactive
 # config questions, "rclone authorize" output and its OAuth redirect). This
-# runs scripts/rclone-compat.sh every week against the newest rclone and the
-# oldest supported one, so a change in rclone shows up here before users
-# meet it.
+# runs scripts/rclone-compat.sh twice a year (and on demand) against the newest rclone and the
+# oldest supported one. Users can always paste a remote's configuration if
+# the wizard breaks between runs.
 on:
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 3 1 1,7 *"
   workflow_dispatch:
 
 permissions:
