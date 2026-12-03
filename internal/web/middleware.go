@@ -176,7 +176,7 @@ func (s *Server) authed(next sessionHandler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "sign in first")
 			return
 		}
-		identity, err := s.password.Identity()
+		identity, err := s.passwordIdentity()
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "sign in first")
 			return

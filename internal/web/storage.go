@@ -203,15 +203,16 @@ type resticPasswordWrite struct {
 }
 
 // handleResticPassword is PUT /api/storage/restic-password. It needs the
-// administrator password again. It writes the file only: the repository's
+// administrator password again (or a recent POST /api/reauth). It writes the file only: the repository's
 // key is not changed (that is "restic key passwd"), so this is for
 // connecting to an existing repository or before "repo init".
-func (s *Server) handleResticPassword(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
+func (s *Server) handleResticPassword(w http.ResponseWriter, r *http.Request, _ string, session auth.Session) {
 	var req resticPasswordWrite
-	if _, ok := s.checkPassword(w, r, func() (string, error) {
-		err := decodeJSON(r, &req)
-		return req.AdminPassword, err
-	}, "restic-password.write"); !ok {
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request body")
+		return
+	}
+	if !s.accountAuth(w, r, session, req.AdminPassword, "restic-password.write") {
 		return
 	}
 	_, path, ok := s.secretTarget(w, "password_file")

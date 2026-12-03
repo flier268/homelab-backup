@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -84,7 +85,16 @@ func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, password 
 		return auth.Identity{}, false
 	}
 	if !s.password.Exists() {
-		writeError(w, http.StatusServiceUnavailable, "no administrator password is set; run: sudo backupctl web passwd")
+		// Signing in: the server is unusable with a password (503);
+		// confirming: use a passkey (409).
+		status := http.StatusConflict
+		if action == "login" {
+			status = http.StatusServiceUnavailable
+		}
+		writeJSON(w, status, map[string]any{
+			"error":       "no administrator password is set (passkeys only); confirm with a passkey, or set one: sudo backupctl web passwd",
+			"no_password": true,
+		})
 		return auth.Identity{}, false
 	}
 	hash, identity, err := s.password.Read()
@@ -150,7 +160,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ 
 		writeError(w, http.StatusInternalServerError, "cannot write the password file; see the server log")
 		return
 	}
-	identity, err := s.password.Identity()
+	identity, err := s.passwordIdentity()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -159,6 +169,55 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ 
 	s.setCookie(w, r, id)
 	s.audit.Record(clientAddress(r), "password.change", "")
 	writeJSON(w, http.StatusOK, s.info(session))
+}
+
+// passwordIdentity is the identity sessions are bound to: the password
+// file's, or the zero identity when there is no password (passkeys only).
+// Setting or removing the password changes it, which ends every session.
+func (s *Server) passwordIdentity() (auth.Identity, error) {
+	if _, err := os.Lstat(s.password.Path); os.IsNotExist(err) {
+		return auth.Identity{}, nil
+	}
+	return s.password.Identity()
+}
+
+// handlePasswordRemove is POST /api/password/remove: passkeys only from
+// now on. It needs a recent confirmation and at least one passkey; the
+// authenticator app is turned off (it is a step after the password).
+// Every session ends; this browser gets a new one.
+func (s *Server) handlePasswordRemove(w http.ResponseWriter, r *http.Request, _ string, session auth.Session) {
+	if !s.reauth(w, r, session, "password.remove") {
+		return
+	}
+	if !s.password.Exists() {
+		writeError(w, http.StatusConflict, "no administrator password is set")
+		return
+	}
+	s.factorsMu.Lock()
+	defer s.factorsMu.Unlock()
+	factors, ok := s.loadFactors(w)
+	if !ok {
+		return
+	}
+	if len(factors.Passkeys) == 0 {
+		writeError(w, http.StatusConflict, "add a passkey first: without a password it is the only way to sign in")
+		return
+	}
+	if factors.TOTP != nil {
+		factors.TOTP = nil
+		if !s.saveFactors(w, factors) {
+			return
+		}
+	}
+	if err := os.Remove(s.password.Path); err != nil {
+		s.log.Printf("cannot remove the password file: %v", err)
+		writeError(w, http.StatusInternalServerError, "cannot remove the password file; see the server log")
+		return
+	}
+	id, fresh := s.sessions.Create(auth.Identity{})
+	s.setCookie(w, r, id)
+	s.audit.Record(clientAddress(r), "password.remove", "")
+	writeJSON(w, http.StatusOK, s.info(fresh))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {

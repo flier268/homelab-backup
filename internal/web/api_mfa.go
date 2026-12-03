@@ -25,7 +25,9 @@ import (
 //     ticket instead of a session, and POST /api/login/totp exchanges the
 //     ticket and a code for the session.
 //   - Passkeys (WebAuthn with user verification) sign in on their own,
-//     without the password. A passkey belongs to the host name it was
+//     without the password. With a passkey the password can be removed
+//     (POST /api/password/remove); identity confirmations then use a
+//     passkey (POST /api/reauth/passkey). A passkey belongs to the host name it was
 //     created on (localhost, or the reverse proxy's domain); IP addresses
 //     cannot have passkeys.
 //
@@ -50,9 +52,16 @@ type loginTicket struct {
 	attempts int
 }
 
+// Passkey ceremonies; a challenge is good for its own kind only.
+const (
+	ceremonySignIn   = "sign-in"
+	ceremonyRegister = "register"
+	ceremonyConfirm  = "confirm" // POST /api/reauth/passkey
+)
+
 type passkeyChallenge struct {
-	create  bool
-	session [32]byte // the session a registration belongs to
+	kind    string
+	session [32]byte // the session a registration or confirmation belongs to
 	user    string   // the WebAuthn user handle a registration uses
 	expires time.Time
 }
@@ -259,7 +268,8 @@ func (s *Server) dropTicket(key [32]byte) {
 }
 
 // handleLoginMethods is GET /api/login/methods (before signing in):
-// whether a passkey can sign in on this host name.
+// whether a passkey can sign in on this host name, and whether a
+// password is set at all.
 func (s *Server) handleLoginMethods(w http.ResponseWriter, r *http.Request) {
 	rpID, _, problem := s.passkeySite(r)
 	factors, err := s.factorsFile().Load()
@@ -267,7 +277,7 @@ func (s *Server) handleLoginMethods(w http.ResponseWriter, r *http.Request) {
 	if err == nil && problem == "" {
 		available = slices.ContainsFunc(factors.Passkeys, func(p auth.Passkey) bool { return p.RPID == rpID })
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"passkey": available})
+	writeJSON(w, http.StatusOK, map[string]any{"passkey": available, "password": s.password.Exists()})
 }
 
 // newChallenge issues a single-use WebAuthn challenge.
@@ -286,14 +296,15 @@ func (s *Server) newChallenge(w http.ResponseWriter, c passkeyChallenge) (string
 	return challenge, true
 }
 
-// takeChallenge consumes challenge if it is live and of the right kind.
-func (s *Server) takeChallenge(challenge string, create bool, session [32]byte) (passkeyChallenge, bool) {
+// takeChallenge consumes challenge if it is live, of kind, and (except
+// for signing in) issued to session.
+func (s *Server) takeChallenge(challenge, kind string, session [32]byte) (passkeyChallenge, bool) {
 	now := s.now()
 	s.mfa.mu.Lock()
 	defer s.mfa.mu.Unlock()
 	c, ok := s.mfa.challenges[challenge]
 	delete(s.mfa.challenges, challenge)
-	return c, ok && now.Before(c.expires) && c.create == create && (!create || c.session == session)
+	return c, ok && now.Before(c.expires) && c.kind == kind && (kind == ceremonySignIn || c.session == session)
 }
 
 // handlePasskeyLoginOptions is POST /api/login/passkey/options: the
@@ -307,7 +318,7 @@ func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "passkeys cannot be used at this address", "passkey_problem": problem})
 		return
 	}
-	challenge, ok := s.newChallenge(w, passkeyChallenge{})
+	challenge, ok := s.newChallenge(w, passkeyChallenge{kind: ceremonySignIn})
 	if !ok {
 		return
 	}
@@ -331,10 +342,57 @@ func b64url(s string) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
 }
 
+// verifyPasskey checks an assertion against the passkeys of this host
+// name and records its use. On failure it has answered (401) and counted
+// the failure for the throttle.
+func (s *Server) verifyPasskey(w http.ResponseWriter, r *http.Request, req passkeyLogin, action string) bool {
+	client := clientAddress(r)
+	clientData, err1 := b64url(req.ClientDataJSON)
+	authData, err2 := b64url(req.AuthenticatorData)
+	signature, err3 := b64url(req.Signature)
+	if err1 != nil || err2 != nil || err3 != nil {
+		writeError(w, http.StatusBadRequest, "malformed passkey response")
+		return false
+	}
+	rpID, origin, problem := s.passkeySite(r)
+	if problem != "" {
+		writeError(w, http.StatusConflict, "passkeys cannot be used at this address")
+		return false
+	}
+	s.factorsMu.Lock()
+	defer s.factorsMu.Unlock()
+	factors, ok := s.loadFactors(w)
+	if !ok {
+		return false
+	}
+	i := slices.IndexFunc(factors.Passkeys, func(p auth.Passkey) bool { return p.ID == req.ID && p.RPID == rpID })
+	if i < 0 {
+		s.throttle.Failure(client)
+		s.audit.Record(client, action+".failed", "unknown passkey")
+		writeError(w, http.StatusUnauthorized, "this passkey is not registered here")
+		return false
+	}
+	count, err := auth.VerifyAssertion(factors.Passkeys[i], origin, req.Challenge, clientData, authData, signature)
+	if err != nil {
+		s.throttle.Failure(client)
+		s.audit.Record(client, action+".failed", factors.Passkeys[i].Name)
+		s.log.Printf("passkey from %s refused: %v", client, err)
+		writeError(w, http.StatusUnauthorized, "the passkey was refused: "+err.Error())
+		return false
+	}
+	now := s.now()
+	factors.Passkeys[i].SignCount = count
+	factors.Passkeys[i].LastUsed = &now
+	if !s.saveFactors(w, factors) {
+		return false
+	}
+	s.throttle.Success(client)
+	return true
+}
+
 // handlePasskeyLogin is POST /api/login/passkey.
 func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
-	client := clientAddress(r)
-	if s.throttled(w, client) {
+	if s.throttled(w, clientAddress(r)) {
 		return
 	}
 	var req passkeyLogin
@@ -342,60 +400,83 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "malformed request body")
 		return
 	}
-	clientData, err1 := b64url(req.ClientDataJSON)
-	authData, err2 := b64url(req.AuthenticatorData)
-	signature, err3 := b64url(req.Signature)
-	if err1 != nil || err2 != nil || err3 != nil {
-		writeError(w, http.StatusBadRequest, "malformed passkey response")
-		return
-	}
-	if _, ok := s.takeChallenge(req.Challenge, false, [32]byte{}); !ok {
+	if _, ok := s.takeChallenge(req.Challenge, ceremonySignIn, [32]byte{}); !ok {
 		writeError(w, http.StatusUnauthorized, "the passkey request has expired; try again")
 		return
 	}
-	rpID, origin, problem := s.passkeySite(r)
+	if !s.verifyPasskey(w, r, req, "login.passkey") {
+		return
+	}
+	identity, err := s.passwordIdentity()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the password file is unreadable; see the server log")
+		return
+	}
+	s.startSession(w, r, identity, "login.passkey")
+}
+
+// handleReauthPasskeyOptions is POST /api/reauth/passkey/options: the
+// options for confirming this session's identity with a passkey.
+func (s *Server) handleReauthPasskeyOptions(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
+	if s.throttled(w, clientAddress(r)) {
+		return
+	}
+	rpID, _, problem := s.passkeySite(r)
 	if problem != "" {
-		writeError(w, http.StatusConflict, "passkeys cannot be used at this address")
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "passkeys cannot be used at this address", "passkey_problem": problem})
 		return
 	}
-	if !s.password.Exists() {
-		writeError(w, http.StatusServiceUnavailable, "no administrator password is set; run: sudo backupctl web passwd")
-		return
-	}
-	s.factorsMu.Lock()
-	defer s.factorsMu.Unlock()
 	factors, ok := s.loadFactors(w)
 	if !ok {
 		return
 	}
-	i := slices.IndexFunc(factors.Passkeys, func(p auth.Passkey) bool { return p.ID == req.ID && p.RPID == rpID })
-	if i < 0 {
-		s.throttle.Failure(client)
-		s.audit.Record(client, "login.passkey.failed", "unknown passkey")
-		writeError(w, http.StatusUnauthorized, "this passkey is not registered here")
+	allow := []map[string]string{}
+	for _, p := range factors.Passkeys {
+		if p.RPID == rpID {
+			allow = append(allow, map[string]string{"type": "public-key", "id": p.ID})
+		}
+	}
+	if len(allow) == 0 {
+		writeError(w, http.StatusConflict, "no passkey is registered for this host name")
 		return
 	}
-	count, err := auth.VerifyAssertion(factors.Passkeys[i], origin, req.Challenge, clientData, authData, signature)
-	if err != nil {
-		s.throttle.Failure(client)
-		s.audit.Record(client, "login.passkey.failed", factors.Passkeys[i].Name)
-		s.log.Printf("passkey sign-in from %s refused: %v", client, err)
-		writeError(w, http.StatusUnauthorized, "the passkey was refused: "+err.Error())
+	challenge, ok := s.newChallenge(w, passkeyChallenge{kind: ceremonyConfirm, session: digest(id)})
+	if !ok {
 		return
 	}
-	now := s.now()
-	factors.Passkeys[i].SignCount = count
-	factors.Passkeys[i].LastUsed = &now
-	if !s.saveFactors(w, factors) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"challenge":        challenge,
+		"rpId":             rpID,
+		"timeout":          challengeLifetime.Milliseconds(),
+		"userVerification": "required",
+		"allowCredentials": allow,
+	})
+}
+
+// handleReauthPasskey is POST /api/reauth/passkey: like POST /api/reauth,
+// with a passkey instead of the password.
+func (s *Server) handleReauthPasskey(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
+	if s.throttled(w, clientAddress(r)) {
 		return
 	}
-	identity, err := s.password.Identity()
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "no administrator password is set; run: sudo backupctl web passwd")
+	var req passkeyLogin
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request body")
 		return
 	}
-	s.throttle.Success(client)
-	s.startSession(w, r, identity, "login.passkey")
+	if _, ok := s.takeChallenge(req.Challenge, ceremonyConfirm, digest(id)); !ok {
+		writeError(w, http.StatusConflict, "the passkey request has expired; try again")
+		return
+	}
+	if !s.verifyPasskey(w, r, req, "reauth.passkey") {
+		return
+	}
+	until := s.now().Add(reauthWindow)
+	if !s.sessions.MarkReauth(id, until) {
+		writeError(w, http.StatusUnauthorized, "the session has ended; sign in again")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reauth_expires_at": until})
 }
 
 // PasskeyInfo is a registered passkey as the settings page lists it.
@@ -423,6 +504,7 @@ func (s *Server) handleMFA(w http.ResponseWriter, r *http.Request, _ string, _ a
 		since = &factors.TOTP.Enabled
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"password":        s.password.Exists(),
 		"totp":            factors.TOTP != nil,
 		"totp_enabled_at": since,
 		"passkeys":        keys,
@@ -489,6 +571,10 @@ func (s *Server) handleReauth(w http.ResponseWriter, r *http.Request, id string,
 // POST /api/mfa/totp/enable proves the app has it.
 func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, id string, session auth.Session) {
 	if !s.reauth(w, r, session, "mfa.totp.setup") {
+		return
+	}
+	if !s.password.Exists() {
+		writeError(w, http.StatusConflict, "the authenticator app is a step after the password; set a password first")
 		return
 	}
 	secret, err := auth.NewTOTPSecret()
@@ -600,7 +686,7 @@ func (s *Server) handlePasskeyOptions(w http.ResponseWriter, r *http.Request, id
 			return
 		}
 	}
-	challenge, ok := s.newChallenge(w, passkeyChallenge{create: true, session: digest(id), user: user})
+	challenge, ok := s.newChallenge(w, passkeyChallenge{kind: ceremonyRegister, session: digest(id), user: user})
 	if !ok {
 		return
 	}
@@ -661,7 +747,7 @@ func (s *Server) handlePasskeyAdd(w http.ResponseWriter, r *http.Request, id str
 		writeError(w, http.StatusBadRequest, "malformed passkey response")
 		return
 	}
-	issued, ok := s.takeChallenge(req.Challenge, true, digest(id))
+	issued, ok := s.takeChallenge(req.Challenge, ceremonyRegister, digest(id))
 	if !ok {
 		writeError(w, http.StatusConflict, "the passkey request has expired; try again")
 		return
@@ -722,6 +808,10 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, id 
 	i := slices.IndexFunc(factors.Passkeys, func(p auth.Passkey) bool { return p.ID == target })
 	if i < 0 {
 		writeError(w, http.StatusNotFound, "no such passkey")
+		return
+	}
+	if len(factors.Passkeys) == 1 && !s.password.Exists() {
+		writeError(w, http.StatusConflict, "this is the last passkey and no password is set; set a password first")
 		return
 	}
 	name := factors.Passkeys[i].Name

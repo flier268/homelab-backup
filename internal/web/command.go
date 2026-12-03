@@ -167,7 +167,15 @@ func Serve(backend string) error {
 		return err
 	}
 	if !server.password.Exists() {
-		server.log.Printf("no administrator password is set; run: sudo backupctl web passwd")
+		factors, err := auth.FactorsFile{Path: server.factorsPath}.Load()
+		switch {
+		case err != nil:
+			server.log.Printf("no administrator password is set and %v; run: sudo backupctl web passwd", err)
+		case len(factors.Passkeys) == 0:
+			server.log.Printf("no administrator password is set; run: sudo backupctl web passwd")
+		default:
+			server.log.Printf("no administrator password is set; %d passkey(s) sign in", len(factors.Passkeys))
+		}
 	}
 
 	// cli.HandleInterrupt turned SIGINT into errs.Interrupt; the server
@@ -271,6 +279,7 @@ func Passwd(fromStdin bool) error {
 // once; signed-in browsers stay signed in.
 func TwoFactor(action string) error {
 	file := auth.FactorsFile{Path: FactorsPath()}
+	hasPassword := auth.PasswordFile{Path: PasswordPath()}.Exists()
 	factors, err := file.Load()
 	if err != nil && action == "status" {
 		return err
@@ -283,16 +292,25 @@ func TwoFactor(action string) error {
 			}
 			return errs.FromOS(rmErr)
 		}
+		after := "the password alone signs in."
+		if !hasPassword {
+			after = "no password is set either, so nobody can sign in; set one: sudo backupctl web passwd"
+		}
 		if err != nil {
-			fmt.Fprintf(stdio.Out, "Removed the unreadable %s; the password alone signs in.\n", file.Path)
+			fmt.Fprintf(stdio.Out, "Removed the unreadable %s; %s\n", file.Path, after)
 			return nil
 		}
 		app := "no authenticator app"
 		if factors.TOTP != nil {
 			app = "the authenticator app"
 		}
-		fmt.Fprintf(stdio.Out, "Removed %s and %d passkey(s); the password alone signs in.\n", app, len(factors.Passkeys))
+		fmt.Fprintf(stdio.Out, "Removed %s and %d passkey(s); %s\n", app, len(factors.Passkeys), after)
 		return nil
+	}
+	if hasPassword {
+		fmt.Fprintln(stdio.Out, "Password: set")
+	} else {
+		fmt.Fprintln(stdio.Out, "Password: none (passkeys only; set one: sudo backupctl web passwd)")
 	}
 	if factors.TOTP != nil {
 		fmt.Fprintf(stdio.Out, "Authenticator app: on (since %s)\n", factors.TOTP.Enabled.Format("2006-01-02 15:04"))

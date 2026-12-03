@@ -373,3 +373,126 @@ func TestReauthWindow(t *testing.T) {
 		t.Errorf("new password: %d", w.Code)
 	}
 }
+
+// sessionFrom returns the session cookie and CSRF token a response set.
+func sessionFrom(t *testing.T, w *httptest.ResponseRecorder) (string, string) {
+	t.Helper()
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "hb_session" && c.Value != "" {
+			return c.Value, decode(t, w)["csrf"].(string)
+		}
+	}
+	t.Fatalf("no session cookie: %d %s", w.Code, w.Body)
+	return "", ""
+}
+
+func TestPasswordRemoval(t *testing.T) {
+	const host, origin = "localhost:8765", "http://localhost:8765"
+	h := defaultHarness(t)
+	cookie, csrf := h.login()
+	h.enableTOTP(cookie, csrf)
+
+	// Without a passkey the password stays.
+	h.send("/api/reauth", `{"password":"`+testPassword+`"}`, cookie, csrf)
+	if w := h.send("/api/password/remove", `{}`, cookie, csrf, host); w.Code != 409 {
+		t.Fatalf("remove without a passkey: %d %s", w.Code, w.Body)
+	}
+
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	register := func(cookie, csrf string, pk *testPasskey) {
+		t.Helper()
+		w := h.send("/api/mfa/passkeys/options", `{}`, cookie, csrf, host)
+		if w.Code != 200 {
+			t.Fatalf("options: %d %s", w.Code, w.Body)
+		}
+		challenge := decode(t, w)["challenge"].(string)
+		der, _ := x509.MarshalPKIXPublicKey(&pk.key.PublicKey)
+		body, _ := json.Marshal(map[string]any{
+			"challenge": challenge, "name": "key", "id": b64(pk.credID),
+			"client_data_json":   b64(client("webauthn.create", challenge, origin)),
+			"authenticator_data": b64(pk.authData("localhost", true)),
+			"public_key":         b64(der), "public_key_algorithm": auth.AlgES256,
+		})
+		if w := h.send("/api/mfa/passkeys", string(body), cookie, csrf, host); w.Code != 200 {
+			t.Fatalf("register: %d %s", w.Code, w.Body)
+		}
+	}
+	pk := &testPasskey{key: key, credID: []byte("cred-a")}
+	register(cookie, csrf, pk)
+
+	w := h.send("/api/password/remove", `{}`, cookie, csrf, host)
+	if w.Code != 200 {
+		t.Fatalf("remove: %d %s", w.Code, w.Body)
+	}
+	cookie, csrf = sessionFrom(t, w)
+	if h.password.Exists() {
+		t.Fatal("the password file is still there")
+	}
+	info := decode(t, h.do(req{method: "GET", path: "/api/mfa", cookie: cookie, host: host}))
+	if info["password"] != false || info["totp"] != false {
+		t.Errorf("after removal: %v", info)
+	}
+	if m := decode(t, h.do(req{method: "GET", path: "/api/login/methods", host: host})); m["password"] != false || m["passkey"] != true {
+		t.Errorf("methods: %v", m)
+	}
+	if w := h.send("/api/login", `{"password":"`+testPassword+`"}`, "", ""); w.Code != 503 || decode(t, w)["no_password"] != true {
+		t.Errorf("password sign-in without a password: %d %s", w.Code, w.Body)
+	}
+
+	// The new session works; a passkey signs in.
+	if w := h.do(req{method: "GET", path: "/api/session", cookie: cookie, host: host}); w.Code != 200 {
+		t.Fatalf("session after removal: %d", w.Code)
+	}
+	c := decode(t, h.send("/api/login/passkey/options", "", "", "", host))["challenge"].(string)
+	w = h.send("/api/login/passkey", pk.assertion(c, origin, "localhost"), "", "", host)
+	if w.Code != 200 {
+		t.Fatalf("passkey sign-in without a password: %d %s", w.Code, w.Body)
+	}
+	cookie, csrf = sessionFrom(t, w)
+
+	// Confirmations use a passkey now.
+	if w := h.send("/api/reauth", `{"password":"x"}`, cookie, csrf, host); w.Code != 409 {
+		t.Errorf("password confirmation: %d", w.Code)
+	}
+	if w := h.send("/api/mfa/totp/setup", `{}`, cookie, csrf, host); w.Code != 403 {
+		t.Errorf("setup before confirming: %d", w.Code)
+	}
+	confirm := func(cookie, csrf string, origin string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := h.send("/api/reauth/passkey/options", "", cookie, csrf, host)
+		if w.Code != 200 {
+			t.Fatalf("confirm options: %d %s", w.Code, w.Body)
+		}
+		c := decode(t, w)["challenge"].(string)
+		return h.send("/api/reauth/passkey", pk.assertion(c, origin, "localhost"), cookie, csrf, host)
+	}
+	if w := confirm(cookie, csrf, "http://evil.example"); w.Code != 401 {
+		t.Errorf("confirm with a wrong origin: %d", w.Code)
+	}
+	// A sign-in challenge does not confirm.
+	c = decode(t, h.send("/api/login/passkey/options", "", "", "", host))["challenge"].(string)
+	if w := h.send("/api/reauth/passkey", pk.assertion(c, origin, "localhost"), cookie, csrf, host); w.Code != 409 {
+		t.Errorf("sign-in challenge used to confirm: %d", w.Code)
+	}
+	if w := confirm(cookie, csrf, origin); w.Code != 200 || decode(t, w)["reauth_expires_at"] == nil {
+		t.Fatalf("confirm: %d %s", w.Code, w.Body)
+	}
+	if w := h.send("/api/mfa/totp/setup", `{}`, cookie, csrf, host); w.Code != 409 {
+		t.Errorf("TOTP without a password: %d %s", w.Code, w.Body)
+	}
+	if w := h.send("/api/mfa/passkeys/"+b64(pk.credID)+"/remove", `{}`, cookie, csrf, host); w.Code != 409 {
+		t.Errorf("removing the last passkey: %d %s", w.Code, w.Body)
+	}
+
+	// Setting a password again ends the passkey-only sessions.
+	w = h.send("/api/password", `{"new":"a brand new password"}`, cookie, csrf, host)
+	if w.Code != 200 {
+		t.Fatalf("set a password: %d %s", w.Code, w.Body)
+	}
+	if w := h.do(req{method: "GET", path: "/api/session", cookie: cookie, host: host}); w.Code != 401 {
+		t.Errorf("old session after setting a password: %d", w.Code)
+	}
+	if w := h.send("/api/login", `{"password":"a brand new password"}`, "", ""); w.Code != 200 {
+		t.Errorf("sign in with the new password: %d %s", w.Code, w.Body)
+	}
+}

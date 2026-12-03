@@ -36,6 +36,7 @@ func TestDestructiveTasksNeedConfirmationAndPassword(t *testing.T) {
 		code int
 	}{
 		{`{"kind":"restore-apply","services":["web"],"restore_id":"` + id + `","confirm":"web"}`, 403},
+		{`{"kind":"restore-apply","services":["web"],"restore_id":"` + id + `","confirm":"web","admin_password":"wrong password!"}`, 403},
 		{`{"kind":"restore-apply","services":["web"],"restore_id":"` + id + `","admin_password":"` + testPassword + `"}`, 422},
 		{`{"kind":"restore-apply","services":["web"],"restore_id":"` + id + `","confirm":"db","admin_password":"` + testPassword + `"}`, 422},
 		{`{"kind":"restore-apply","services":["web"],"restore_id":"../x","confirm":"web","admin_password":"` + testPassword + `"}`, 400},

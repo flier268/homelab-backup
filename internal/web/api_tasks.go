@@ -75,7 +75,7 @@ func (s *Server) handleTaskList(w http.ResponseWriter, _ *http.Request, _ string
 	writeJSON(w, http.StatusOK, o)
 }
 
-func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
+func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ string, session auth.Session) {
 	var req taskRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "expected {\"kind\": ..., \"services\": [...], \"snapshot\": ..., \"dry_run\": ...}")
@@ -110,7 +110,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("type %q to confirm", confirmWord(spec)))
 			return
 		}
-		if _, ok := s.checkPassword(w, r, func() (string, error) { return req.AdminPassword, nil }, "task.confirm"); !ok {
+		if !s.accountAuth(w, r, session, req.AdminPassword, "task.confirm") {
 			return
 		}
 	}
