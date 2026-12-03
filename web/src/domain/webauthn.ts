@@ -99,6 +99,9 @@ export function requestOptions(options: PasskeyRequestOptionsJSON): PublicKeyCre
     rpId: options.rpId,
     timeout: options.timeout,
     userVerification: options.userVerification,
+    ...(options.allowCredentials
+      ? { allowCredentials: options.allowCredentials.map((c) => ({ type: c.type, id: base64urlDecode(c.id) })) }
+      : {}),
   }
 }
 
@@ -133,7 +136,7 @@ export async function createPasskey(
   }
 }
 
-/** Signs in with a passkey; the body for POST /api/login/passkey. */
+/** Signs with a passkey; the body for POST /api/login/passkey and POST /api/reauth/passkey. */
 export async function getPasskey(
   options: PasskeyRequestOptionsJSON,
   credentials: Credentials = browserCredentials(),

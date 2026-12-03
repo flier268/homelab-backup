@@ -59,7 +59,7 @@ function requestFor(p: Pending, c: Confirmation): DestructiveRequest {
 const dialog = computed(() => {
   const p = pending.value
   if (!p) return { title: '', description: '', word: CLEAN_CONFIRM_WORD, command: '', submitLabel: '' }
-  const command = `backupctl ${destructiveArgv(requestFor(p, { confirm: '', adminPassword: '' }), p.restore?.path).join(' ')}`
+  const command = `backupctl ${destructiveArgv(requestFor(p, { confirm: '' }), p.restore?.path).join(' ')}`
   if (p.action === 'apply') {
     const r = p.restore
     return {

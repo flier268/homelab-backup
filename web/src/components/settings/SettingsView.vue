@@ -29,10 +29,15 @@ onMounted(reloadMFA)
         <h2>設定</h2>
       </div>
     </div>
-    <PasswordChangeCard />
+    <PasswordChangeCard :status="mfa" @changed="reloadMFA" />
     <el-alert v-if="mfaError" :title="mfaError" type="error" :closable="false" show-icon />
     <template v-if="mfa">
-      <TwoFactorCard :enabled="mfa.totp" :enabled-at="mfa.totp_enabled_at" @changed="reloadMFA" />
+      <TwoFactorCard
+        :enabled="mfa.totp"
+        :enabled-at="mfa.totp_enabled_at"
+        :password-set="mfa.password"
+        @changed="reloadMFA"
+      />
       <PasskeysCard :status="mfa" @changed="reloadMFA" />
     </template>
   </main>

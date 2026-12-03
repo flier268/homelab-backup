@@ -13,6 +13,7 @@
 import { reactive, readonly } from 'vue'
 import { ApiError, apiRequest, configureClient, type RequestOptions } from '../api/client'
 import type { PasskeyLoginBody, PasskeyRequestOptionsJSON, SecondFactorAnswer, SessionInfo } from '../api/types'
+import { forgetReauth, trackReauth } from '../domain/mfa'
 import { getPasskey } from '../domain/webauthn'
 
 export type SessionStatus = 'unknown' | 'signed-in' | 'signed-out'
@@ -89,6 +90,7 @@ export function createSession(deps: SessionDeps) {
       const server = Date.parse(info.now)
       if (!Number.isNaN(server)) skew = server - deps.now()
     }
+    trackReauth(info.reauth_expires_at, skew)
     state.info = info
     showWarning()
   }
@@ -121,6 +123,7 @@ export function createSession(deps: SessionDeps) {
 
   function signOut(notice: string): void {
     stopWatching()
+    forgetReauth()
     state.status = 'signed-out'
     state.info = null
     state.warning = null
@@ -248,8 +251,8 @@ export function createSession(deps: SessionDeps) {
   }
 
   /**
-   * Changes the administrator password, after POST /api/reauth confirmed
-   * the current one. The server ends every session and returns a new one
+   * Changes the administrator password (or sets one when there is none),
+   * after a confirmation (POST /api/reauth or /api/reauth/passkey). The server ends every session and returns a new one
    * for this browser (the cookie is replaced).
    */
   async function changePassword(next: string): Promise<void> {
@@ -257,6 +260,17 @@ export function createSession(deps: SessionDeps) {
       method: 'POST',
       body: { new: next },
     })
+    signedIn(info)
+    startWatching()
+  }
+
+  /**
+   * Removes the administrator password (passkeys only from now on; the
+   * authenticator app is turned off too), after a confirmation. Like
+   * changePassword, every session ends and this browser gets a new one.
+   */
+  async function removePassword(): Promise<void> {
+    const info = await deps.request<SessionInfo>('/api/password/remove', { method: 'POST' })
     signedIn(info)
     startWatching()
   }
@@ -275,6 +289,7 @@ export function createSession(deps: SessionDeps) {
     restore,
     refresh,
     changePassword,
+    removePassword,
     unauthorized,
     tick,
     dispose: stopWatching,
@@ -306,4 +321,5 @@ export function useSession(): Session {
 export function resetSessionForTests(): void {
   shared?.dispose()
   shared = null
+  forgetReauth()
 }

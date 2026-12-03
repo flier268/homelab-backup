@@ -8,10 +8,10 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean
     title: string
-    /** What happens, shown on the second step. */
+    /** What happens, shown on the second step (the default slot adds details). */
     description: string
     submitLabel?: string
-    /** Runs after the password was confirmed; a rejection is shown in the dialog. */
+    /** Runs after the identity was confirmed; a rejection is shown in the dialog. */
     submit: () => Promise<unknown>
   }>(),
   { submitLabel: '確認' },
@@ -57,7 +57,9 @@ async function run(): Promise<void> {
       @cancel="visible = false"
     />
     <template v-else>
-      <el-alert :title="description" type="warning" show-icon :closable="false" />
+      <el-alert :title="description" type="warning" show-icon :closable="false">
+        <template v-if="$slots.default" #default><slot /></template>
+      </el-alert>
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="top-gap" />
       <div class="dialog-actions">
         <el-button @click="visible = false">取消</el-button>

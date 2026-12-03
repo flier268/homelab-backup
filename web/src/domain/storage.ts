@@ -132,10 +132,15 @@ export async function loadStorage(): Promise<Storage> {
   return apiRequest<Storage>('/api/storage')
 }
 
-export async function writeResticPassword(adminPassword: string, password: string, version: string) {
+/**
+ * Writes the restic password file. The administrator password is not sent
+ * (admin_password ""): the session's confirmation window authorizes it, or
+ * the server answers 403 reauth_required.
+ */
+export async function writeResticPassword(password: string, version: string) {
   return apiRequest<SecretWritten>('/api/storage/restic-password', {
     method: 'PUT',
-    body: { admin_password: adminPassword, password },
+    body: { admin_password: '', password },
     ifMatch: version,
   })
 }

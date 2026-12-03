@@ -1,6 +1,13 @@
 <script setup lang="ts">
+// The confirmation of a destructive task: the identity (skipped while the
+// session's confirmation window lives), then the word to type. The task is
+// sent without the administrator password: the window authorizes it. When
+// the server says the window has passed (reauth_required) the dialog asks
+// for the identity again and sends the task once confirmed.
 import { computed, ref, watch } from 'vue'
+import { useReauthGate } from '../../composables/useReauthGate'
 import { confirmMatches, destructiveFailure, type Confirmation } from '../../domain/destructive'
+import ReauthStep from '../settings/ReauthStep.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -21,7 +28,6 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [boolean] }>()
 
 const typed = ref('')
-const password = ref('')
 const error = ref('')
 const submitting = ref(false)
 
@@ -29,13 +35,16 @@ const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit('update:modelValue', value),
 })
+const gate = useReauthGate(visible)
+/** The task was refused for want of a confirmation: send it once confirmed. */
+const resend = ref(false)
 const matches = computed(() => confirmMatches(typed.value, props.word))
-const canSubmit = computed(() => matches.value && password.value !== '' && !submitting.value)
+const canSubmit = computed(() => matches.value && !submitting.value)
 
 function reset(): void {
   typed.value = ''
-  password.value = ''
   error.value = ''
+  resend.value = false
 }
 
 watch(visible, reset)
@@ -45,21 +54,40 @@ async function confirm(): Promise<void> {
   submitting.value = true
   error.value = ''
   try {
-    await props.submit({ confirm: typed.value, adminPassword: password.value })
+    await props.submit({ confirm: typed.value })
     visible.value = false
   } catch (e) {
-    const failure = destructiveFailure(e)
-    error.value = failure.message
-    if (failure.clearPassword) password.value = ''
+    if (gate.expiredBy(e)) {
+      resend.value = true
+      return
+    }
+    error.value = destructiveFailure(e)
   } finally {
     submitting.value = false
   }
+}
+
+/** The identity was confirmed: the word next, or the refused task again. */
+function confirmed(): void {
+  gate.confirm()
+  if (!resend.value) return
+  resend.value = false
+  void confirm()
 }
 </script>
 
 <template>
   <el-dialog v-model="visible" :title="title" width="560px" append-to-body class="confirm-destructive">
-    <el-form label-position="top" @submit.prevent="confirm">
+    <ReauthStep
+      v-if="!gate.confirmed.value"
+      :key="gate.round.value"
+      :notice="gate.notice.value"
+      @confirmed="confirmed"
+      @cancel="visible = false"
+    >
+      {{ resend ? '確認身分後立即執行。' : '執行前請先確認身分（5 分鐘內不再詢問）。' }}
+    </ReauthStep>
+    <el-form v-else label-position="top" @submit.prevent="confirm">
       <el-alert :title="description" type="error" show-icon :closable="false" />
       <div class="confirm-destructive__options"><slot /></div>
       <el-form-item v-if="command" label="將執行">
@@ -71,18 +99,9 @@ async function confirm(): Promise<void> {
         </template>
         <el-input v-model="typed" :placeholder="word" autocomplete="off" aria-label="確認字" />
       </el-form-item>
-      <el-form-item label="管理員密碼">
-        <el-input
-          v-model="password"
-          type="password"
-          show-password
-          autocomplete="current-password"
-          aria-label="管理員密碼"
-        />
-      </el-form-item>
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     </el-form>
-    <template #footer>
+    <template v-if="gate.confirmed.value" #footer>
       <el-button @click="visible = false">取消</el-button>
       <el-button type="danger" :loading="submitting" :disabled="!canSubmit" @click="confirm">
         {{ submitLabel }}

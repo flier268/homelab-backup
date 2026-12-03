@@ -393,6 +393,9 @@ func TestPasswordRemoval(t *testing.T) {
 	h.enableTOTP(cookie, csrf)
 
 	// Without a passkey the password stays.
+	if s := decode(t, h.do(req{method: "GET", path: "/api/session", cookie: cookie})); s["reauth_expires_at"] != nil {
+		t.Errorf("confirmation window before confirming: %v", s)
+	}
 	h.send("/api/reauth", `{"password":"`+testPassword+`"}`, cookie, csrf)
 	if w := h.send("/api/password/remove", `{}`, cookie, csrf, host); w.Code != 409 {
 		t.Fatalf("remove without a passkey: %d %s", w.Code, w.Body)
@@ -419,6 +422,10 @@ func TestPasswordRemoval(t *testing.T) {
 	}
 	pk := &testPasskey{key: key, credID: []byte("cred-a")}
 	register(cookie, csrf, pk)
+	// A passkey for another host name does not do.
+	if w := h.send("/api/password/remove", `{}`, cookie, csrf); w.Code != 409 {
+		t.Errorf("remove on 127.0.0.1: %d %s", w.Code, w.Body)
+	}
 
 	w := h.send("/api/password/remove", `{}`, cookie, csrf, host)
 	if w.Code != 200 {
@@ -466,7 +473,7 @@ func TestPasswordRemoval(t *testing.T) {
 		c := decode(t, w)["challenge"].(string)
 		return h.send("/api/reauth/passkey", pk.assertion(c, origin, "localhost"), cookie, csrf, host)
 	}
-	if w := confirm(cookie, csrf, "http://evil.example"); w.Code != 401 {
+	if w := confirm(cookie, csrf, "http://evil.example"); w.Code != 403 {
 		t.Errorf("confirm with a wrong origin: %d", w.Code)
 	}
 	// A sign-in challenge does not confirm.
@@ -476,6 +483,9 @@ func TestPasswordRemoval(t *testing.T) {
 	}
 	if w := confirm(cookie, csrf, origin); w.Code != 200 || decode(t, w)["reauth_expires_at"] == nil {
 		t.Fatalf("confirm: %d %s", w.Code, w.Body)
+	}
+	if s := decode(t, h.do(req{method: "GET", path: "/api/session", cookie: cookie, host: host})); s["reauth_expires_at"] == nil {
+		t.Errorf("session without the confirmation window: %v", s)
 	}
 	if w := h.send("/api/mfa/totp/setup", `{}`, cookie, csrf, host); w.Code != 409 {
 		t.Errorf("TOTP without a password: %d %s", w.Code, w.Body)

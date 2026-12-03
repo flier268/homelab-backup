@@ -8,6 +8,8 @@ export interface SessionInfo {
   version: string
   /** The server's clock when it answered. */
   now?: string
+  /** While the session's identity confirmation lives: when it ends (server clock). */
+  reauth_expires_at?: string
 }
 
 export interface LockHolder {
@@ -295,7 +297,10 @@ export interface SecondFactorAnswer {
 
 /** GET /api/login/methods (before signing in). */
 export interface LoginMethods {
+  /** A passkey can sign in on this host name. */
   passkey: boolean
+  /** An administrator password is set (false: passkeys only). */
+  password: boolean
 }
 
 /** Why passkeys cannot work at this address ("" when they can). */
@@ -311,6 +316,8 @@ export interface PasskeyInfo {
 
 /** GET /api/mfa. */
 export interface MFAStatus {
+  /** An administrator password is set (false: passkeys only). */
+  password: boolean
   totp: boolean
   totp_enabled_at: string | null
   passkeys: PasskeyInfo[]
@@ -332,6 +339,8 @@ export interface PasskeyRequestOptionsJSON {
   rpId: string
   timeout: number
   userVerification: UserVerificationRequirement
+  /** POST /api/reauth/passkey/options: the passkeys of this host name. */
+  allowCredentials?: { type: 'public-key'; id: string }[]
 }
 
 /** POST /api/mfa/passkeys/options: for navigator.credentials.create (binary fields base64url). */

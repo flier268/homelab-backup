@@ -318,6 +318,15 @@ func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "passkeys cannot be used at this address", "passkey_problem": problem})
 		return
 	}
+	factors, ok := s.loadFactors(w)
+	if !ok {
+		return
+	}
+	allow := allowedPasskeys(factors, rpID)
+	if len(allow) == 0 {
+		writeError(w, http.StatusConflict, "no passkey is registered for this host name")
+		return
+	}
 	challenge, ok := s.newChallenge(w, passkeyChallenge{kind: ceremonySignIn})
 	if !ok {
 		return
@@ -327,7 +336,21 @@ func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Reques
 		"rpId":             rpID,
 		"timeout":          challengeLifetime.Milliseconds(),
 		"userVerification": "required",
+		"allowCredentials": allow,
 	})
+}
+
+// allowedPasskeys lists the passkeys registered for rpID, so the browser
+// offers only those (not ones left over from an earlier installation).
+// For one administrator the IDs are no secret worth hiding.
+func allowedPasskeys(factors auth.Factors, rpID string) []map[string]string {
+	allow := []map[string]string{}
+	for _, p := range factors.Passkeys {
+		if p.RPID == rpID {
+			allow = append(allow, map[string]string{"type": "public-key", "id": p.ID})
+		}
+	}
+	return allow
 }
 
 type passkeyLogin struct {
@@ -343,10 +366,15 @@ func b64url(s string) ([]byte, error) {
 }
 
 // verifyPasskey checks an assertion against the passkeys of this host
-// name and records its use. On failure it has answered (401) and counted
-// the failure for the throttle.
+// name and records its use. On failure it has answered and counted the
+// failure for the throttle: 401 when signing in, 403 when a signed-in
+// session confirms (a 401 would end the session in the browser).
 func (s *Server) verifyPasskey(w http.ResponseWriter, r *http.Request, req passkeyLogin, action string) bool {
 	client := clientAddress(r)
+	refused := http.StatusUnauthorized
+	if action != "login.passkey" {
+		refused = http.StatusForbidden
+	}
 	clientData, err1 := b64url(req.ClientDataJSON)
 	authData, err2 := b64url(req.AuthenticatorData)
 	signature, err3 := b64url(req.Signature)
@@ -369,7 +397,7 @@ func (s *Server) verifyPasskey(w http.ResponseWriter, r *http.Request, req passk
 	if i < 0 {
 		s.throttle.Failure(client)
 		s.audit.Record(client, action+".failed", "unknown passkey")
-		writeError(w, http.StatusUnauthorized, "this passkey is not registered here")
+		writeError(w, refused, "this passkey is not registered here")
 		return false
 	}
 	count, err := auth.VerifyAssertion(factors.Passkeys[i], origin, req.Challenge, clientData, authData, signature)
@@ -377,7 +405,7 @@ func (s *Server) verifyPasskey(w http.ResponseWriter, r *http.Request, req passk
 		s.throttle.Failure(client)
 		s.audit.Record(client, action+".failed", factors.Passkeys[i].Name)
 		s.log.Printf("passkey from %s refused: %v", client, err)
-		writeError(w, http.StatusUnauthorized, "the passkey was refused: "+err.Error())
+		writeError(w, refused, "the passkey was refused: "+err.Error())
 		return false
 	}
 	now := s.now()
@@ -430,12 +458,7 @@ func (s *Server) handleReauthPasskeyOptions(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	allow := []map[string]string{}
-	for _, p := range factors.Passkeys {
-		if p.RPID == rpID {
-			allow = append(allow, map[string]string{"type": "public-key", "id": p.ID})
-		}
-	}
+	allow := allowedPasskeys(factors, rpID)
 	if len(allow) == 0 {
 		writeError(w, http.StatusConflict, "no passkey is registered for this host name")
 		return

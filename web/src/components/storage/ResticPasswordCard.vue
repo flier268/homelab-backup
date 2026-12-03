@@ -3,40 +3,69 @@ import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
 import type { SecretFile, TaskKind } from '../../api/types'
 import { formatTime } from '../../domain/format'
+import { forgetReauth, reauthLive, reauthRequired } from '../../domain/mfa'
 import { writeResticPassword } from '../../domain/storage'
 import { startTask } from '../../domain/tasks'
+import ReauthStep from '../settings/ReauthStep.vue'
 import { secretErrorText } from './secretError'
 
 const props = defineProps<{ file: SecretFile; hideTasks?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 
-const adminPassword = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const saving = ref(false)
 const error = ref('')
 const written = ref(false)
+/** The identity confirmation (the session's window has passed). */
+const confirming = ref(false)
+/** Changes on every opening of the confirmation, to start it afresh. */
+const round = ref(0)
 
+function confirmFirst(): void {
+  round.value++
+  confirming.value = true
+}
+
+/**
+ * Writes the file while the session's confirmation window lives; otherwise
+ * the confirmation opens first, and again when the server says the window
+ * has passed (reauth_required), and the write follows it.
+ */
 async function save(): Promise<void> {
   error.value = ''
   if (!password.value || password.value !== confirmPassword.value) {
     error.value = '兩次輸入的 repository 密碼不一致'
     return
   }
+  if (reauthLive()) await write()
+  else confirmFirst()
+}
+
+async function write(): Promise<void> {
   saving.value = true
   try {
-    await writeResticPassword(adminPassword.value, password.value, props.file.version)
+    await writeResticPassword(password.value, props.file.version)
     written.value = true
     password.value = ''
     confirmPassword.value = ''
     ElMessage.success('已寫入 repository 密碼檔')
     emit('changed')
   } catch (e) {
+    if (reauthRequired(e)) {
+      forgetReauth()
+      confirmFirst()
+      return
+    }
     error.value = secretErrorText(e)
   } finally {
-    adminPassword.value = ''
     saving.value = false
   }
+}
+
+function confirmed(): void {
+  confirming.value = false
+  void write()
 }
 
 async function run(kind: TaskKind): Promise<void> {
@@ -77,16 +106,13 @@ async function run(kind: TaskKind): Promise<void> {
           <el-input v-model="confirmPassword" type="password" show-password autocomplete="new-password" />
         </el-form-item>
       </div>
-      <el-form-item label="管理員密碼（確認身分）">
-        <el-input v-model="adminPassword" type="password" show-password autocomplete="current-password" />
-      </el-form-item>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <div class="button-row top-gap">
         <el-button
           type="primary"
           native-type="submit"
           :loading="saving"
-          :disabled="!password || !adminPassword"
+          :disabled="!password"
         >
           {{ file.exists ? '取代密碼檔' : '寫入密碼檔' }}
         </el-button>
@@ -97,5 +123,10 @@ async function run(kind: TaskKind): Promise<void> {
       <el-button size="small" @click="run('repo-test')">測試連線</el-button>
       <el-button size="small" @click="run('repo-init')">初始化新的 repository</el-button>
     </div>
+    <el-dialog v-model="confirming" title="確認身分" width="480px" append-to-body>
+      <ReauthStep :key="round" @confirmed="confirmed" @cancel="confirming = false">
+        寫入 repository 密碼檔前，請先確認身分（5 分鐘內不再詢問）。
+      </ReauthStep>
+    </el-dialog>
   </section>
 </template>

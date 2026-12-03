@@ -18,6 +18,7 @@ import {
   snapshotDeleteRequest,
   startDestructiveTask,
 } from '../src/domain/destructive'
+import { forgetReauth, trackReauth } from '../src/domain/mfa'
 import { groupRestores, loadUnitLog, restoreTarget, unitLogError } from '../src/domain/restores'
 import { kindLabel } from '../src/domain/tasks'
 import { dashboardFixture, signedInApi } from './helpers/fakeApi'
@@ -25,6 +26,7 @@ import { dashboardFixture, signedInApi } from './helpers/fakeApi'
 let wrapper: VueWrapper | undefined
 
 afterEach(() => {
+  forgetReauth()
   wrapper?.unmount()
   wrapper = undefined
   vi.unstubAllGlobals()
@@ -34,7 +36,10 @@ afterEach(() => {
 })
 
 const ID = '20261203T120000-0123abcd'
-const c = { confirm: '  nextcloud ', adminPassword: 'pw' }
+const REAUTH = '確認身分的管理員密碼'
+/** A confirmation window that lives (server and browser clocks agree here). */
+const soon = () => new Date(Date.now() + 5 * 60_000).toISOString()
+const c = { confirm: '  nextcloud ' }
 
 function taskInfo(overrides: Partial<TaskInfo> = {}): TaskInfo {
   return {
@@ -74,21 +79,21 @@ describe('destructive requests', () => {
     const apply = restoreApplyRequest('nextcloud', '20261203-100000-000000001', true, c)
     expect(apply).toEqual({
       kind: 'restore-apply', services: ['nextcloud'], restore_id: '20261203-100000-000000001', start: true,
-      confirm: 'nextcloud', admin_password: 'pw',
+      confirm: 'nextcloud', admin_password: '',
     })
     expect(destructiveArgv(apply, '/r/nextcloud/x').join(' ')).toBe('restore apply nextcloud /r/nextcloud/x --yes --start')
 
     const del = snapshotDeleteRequest('nextcloud', 'abcdef0123456789', false, c)
     expect(del).toEqual({
       kind: 'snapshot-delete', services: ['nextcloud'], snapshot: 'abcdef0123456789', prune: false,
-      confirm: 'nextcloud', admin_password: 'pw',
+      confirm: 'nextcloud', admin_password: '',
     })
     expect(destructiveArgv(snapshotDeleteRequest('nextcloud', 'abcdef0123456789', true, c)).join(' ')).toBe('snapshots delete nextcloud abcdef0123456789 --yes --prune')
 
-    const one = restoreCleanRequest([restoreTarget(restore('gitea', 'R1'))], { confirm: 'delete', adminPassword: 'pw' })
-    expect(one).toEqual({ kind: 'restore-clean', targets: ['gitea/R1'], confirm: 'delete', admin_password: 'pw' })
+    const one = restoreCleanRequest([restoreTarget(restore('gitea', 'R1'))], { confirm: 'delete' })
+    expect(one).toEqual({ kind: 'restore-clean', targets: ['gitea/R1'], confirm: 'delete', admin_password: '' })
     expect(destructiveArgv(one).join(' ')).toBe('restore clean gitea/R1 --yes')
-    const all = restoreCleanRequest(null, { confirm: 'delete', adminPassword: 'pw' })
+    const all = restoreCleanRequest(null, { confirm: 'delete' })
     expect(all.kind === 'restore-clean' && all.targets).toEqual(['all'])
     expect(destructiveArgv(all).join(' ')).toBe('restore clean --all --yes')
   })
@@ -102,14 +107,14 @@ describe('destructive requests', () => {
   })
 
   it('map API errors to dialog messages', () => {
-    expect(destructiveFailure(new ApiError(403, 'wrong password'))).toEqual({ message: '管理員密碼錯誤，請重新輸入', clearPassword: true })
-    expect(destructiveFailure(new ApiError(429, 'too many', 37)).message).toContain('37 秒')
-    expect(destructiveFailure(new ApiError(429, 'too many wrong passwords')).message).toContain('too many wrong passwords')
-    expect(destructiveFailure(new ApiError(422, 'type "x" to confirm')).message).toContain('type "x" to confirm')
-    expect(destructiveFailure(new ApiError(409, 'task T is still running'))).toEqual({ message: '目前無法執行：task T is still running', clearPassword: false })
-    expect(destructiveFailure(new ApiError(400, 'bad')).message).toContain('bad')
-    expect(destructiveFailure(new ApiError(401, 'ended')).message).toBe('')
-    expect(destructiveFailure(new Error('boom')).message).toBe('boom')
+    expect(destructiveFailure(new ApiError(403, 'forbidden'))).toBe('已拒絕：forbidden')
+    expect(destructiveFailure(new ApiError(429, 'too many', 37))).toContain('37 秒')
+    expect(destructiveFailure(new ApiError(429, 'too many requests'))).toContain('too many requests')
+    expect(destructiveFailure(new ApiError(422, 'type "x" to confirm'))).toContain('type "x" to confirm')
+    expect(destructiveFailure(new ApiError(409, 'task T is still running'))).toBe('目前無法執行：task T is still running')
+    expect(destructiveFailure(new ApiError(400, 'bad'))).toContain('bad')
+    expect(destructiveFailure(new ApiError(401, 'ended'))).toBe('')
+    expect(destructiveFailure(new Error('boom'))).toBe('boom')
   })
 
   it('label destructive tasks', () => {
@@ -152,52 +157,87 @@ describe('RestoresView', () => {
     expect(wrapper.text()).toContain('/var/restore')
   })
 
-  it('applies a restore after the word and password; a wrong password keeps the dialog and does not sign out', async () => {
+  const applyBody = {
+    kind: 'restore-apply', services: ['nextcloud'], restore_id: '20261203-100000-000000001', start: true,
+    confirm: 'nextcloud', admin_password: '',
+  }
+
+  async function submitIdentity(password: string): Promise<void> {
+    await fill(REAUTH, password)
+    document.body.querySelector(`input[aria-label="${REAUTH}"]`)!.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+  }
+
+  it('confirms the identity first, then the word; a wrong password does not sign out', async () => {
     const onUnauthorized = vi.fn()
     configureClient({ csrf: () => 'tok', onUnauthorized })
-    let status = 403
     const { requests } = signedInApi({
       'GET /api/restores': () => ({ status: 200, body: list }),
-      'POST /api/tasks': () => status === 201
-        ? { status: 201, body: taskInfo({ kind: 'restore-apply' }) }
-        : { status, body: { error: 'wrong password' } },
+      'POST /api/reauth': (r) => (r.body as { password: string }).password === 'good'
+        ? { status: 200, body: { reauth_expires_at: soon() } }
+        : { status: 403, body: { error: 'wrong password' } },
+      'POST /api/tasks': () => ({ status: 201, body: taskInfo({ kind: 'restore-apply' }) }),
     })
     wrapper = mount(RestoresView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
     await flushPromises()
     button('套用').click()
     await flushPromises()
+    // GET /api/mfa fails here: the password only
+    expect(document.body.querySelector('input[aria-label="確認字"]')).toBeNull()
+    await submitIdentity('bad')
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('管理員密碼錯誤')
+
+    await submitIdentity('good')
     expect(document.body.textContent).toContain('取代 nextcloud 目前的服務資料')
     expect(document.body.querySelector('.confirm-destructive__word')?.textContent).toBe('nextcloud')
+    expect(document.body.querySelector('input[aria-label="管理員密碼"]')).toBeNull()
     expect(button('套用還原').disabled).toBe(true)
     await fill('確認字', 'nextcloud ')
-    await fill('管理員密碼', 'bad')
     expect(button('套用還原').disabled).toBe(false)
     document.body.querySelector<HTMLInputElement>('.confirm-destructive input[type="checkbox"]')!.click()
     await flushPromises()
     button('套用還原').click()
     await flushPromises()
-    expect(requests.at(-1)!.body).toEqual({
-      kind: 'restore-apply', services: ['nextcloud'], restore_id: '20261203-100000-000000001', start: true,
-      confirm: 'nextcloud', admin_password: 'bad',
-    })
-    expect(onUnauthorized).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('管理員密碼錯誤')
-    expect(document.body.querySelector<HTMLInputElement>('input[aria-label="管理員密碼"]')!.value).toBe('')
-    expect(button('套用還原').disabled).toBe(true)
-
-    status = 201
-    await fill('管理員密碼', 'good')
-    button('套用還原').click()
-    await flushPromises()
+    expect(requests.filter((r) => r.path === '/api/tasks').map((r) => r.body)).toEqual([applyBody])
     expect(window.location.hash).toBe(`#/tasks/${ID}`)
   })
 
-  it('shows the throttle wait and deletes all restores with "delete"', async () => {
-    let throttled = true
+  it('skips the identity while the window lives, and asks and sends again when the server says it passed', async () => {
+    trackReauth(soon())
+    let live = false
     const { requests } = signedInApi({
       'GET /api/restores': () => ({ status: 200, body: list }),
-      'POST /api/tasks': () => throttled
-        ? { status: 429, body: { error: 'too many wrong passwords' }, headers: { 'Retry-After': '42' } }
+      'POST /api/reauth': () => {
+        live = true
+        return { status: 200, body: { reauth_expires_at: soon() } }
+      },
+      'POST /api/tasks': () => live
+        ? { status: 201, body: taskInfo({ kind: 'restore-apply' }) }
+        : { status: 403, body: { error: 'confirm your password first', reauth_required: true } },
+    })
+    wrapper = mount(RestoresView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
+    await flushPromises()
+    button('套用').click()
+    await flushPromises()
+    await fill('確認字', 'nextcloud')
+    document.body.querySelector<HTMLInputElement>('.confirm-destructive input[type="checkbox"]')!.click()
+    await flushPromises()
+    button('套用還原').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('確認已逾時，請重新確認身分')
+    await submitIdentity('good')
+    expect(requests.filter((r) => r.path === '/api/tasks').map((r) => r.body)).toEqual([applyBody, applyBody])
+    expect(window.location.hash).toBe(`#/tasks/${ID}`)
+  })
+
+  it('shows a refusal and deletes all restores with "delete" while the confirmation window lives', async () => {
+    trackReauth(soon())
+    let busy = true
+    const { requests } = signedInApi({
+      'GET /api/restores': () => ({ status: 200, body: list }),
+      'POST /api/tasks': () => busy
+        ? { status: 409, body: { error: 'another task is running' } }
         : { status: 201, body: taskInfo({ kind: 'restore-clean' }) },
     })
     wrapper = mount(RestoresView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
@@ -205,15 +245,14 @@ describe('RestoresView', () => {
     button('全部刪除').click()
     await flushPromises()
     await fill('確認字', 'delete')
-    await fill('管理員密碼', 'pw')
     button('刪除').click()
     await flushPromises()
-    expect(document.body.textContent).toContain('42 秒後再試')
-    throttled = false
-    await fill('管理員密碼', 'pw')
+    expect(document.body.textContent).toContain('目前無法執行：another task is running')
+    busy = false
     button('刪除').click()
     await flushPromises()
-    expect(requests.at(-1)!.body).toEqual({ kind: 'restore-clean', targets: ['all'], confirm: 'delete', admin_password: 'pw' })
+    expect(requests.at(-1)!.body).toEqual({ kind: 'restore-clean', targets: ['all'], confirm: 'delete', admin_password: '' })
+    expect(requests.some((r) => r.path.startsWith('/api/reauth'))).toBe(false)
   })
 })
 
@@ -224,6 +263,7 @@ describe('snapshot delete', () => {
   ]
 
   it('is offered only for snapshots with a service and sends the full id', async () => {
+    trackReauth(soon())
     const { requests } = signedInApi({
       'GET /api/snapshots': () => ({ status: 200, body: { snapshots: snaps } }),
       'POST /api/tasks': () => ({ status: 201, body: taskInfo() }),
@@ -236,13 +276,12 @@ describe('snapshot delete', () => {
     expect(document.body.textContent).toContain('無法復原')
     document.body.querySelector<HTMLInputElement>('.confirm-destructive input[type="checkbox"]')!.click()
     await fill('確認字', 'nextcloud')
-    await fill('管理員密碼', 'pw')
     expect(document.body.textContent).toContain('backupctl snapshots delete nextcloud abcdef0123456789abcdef --yes --prune')
     button('刪除快照').click()
     await flushPromises()
     expect(requests.at(-1)!.body).toEqual({
       kind: 'snapshot-delete', services: ['nextcloud'], snapshot: 'abcdef0123456789abcdef', prune: true,
-      confirm: 'nextcloud', admin_password: 'pw',
+      confirm: 'nextcloud', admin_password: '',
     })
   })
 })

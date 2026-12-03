@@ -34,7 +34,7 @@ function reset(): void {
 
 watch(visible, reset)
 
-/** After the password was confirmed: a new secret and its QR code. */
+/** After the identity was confirmed: a new secret and its QR code. */
 async function start(): Promise<void> {
   gate.confirm()
   busy.value = true
@@ -64,7 +64,7 @@ async function enable(): Promise<void> {
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
       reset()
-      gate.restart('設定已逾時（10 分鐘），請重新輸入密碼開始')
+      gate.restart('設定已逾時（10 分鐘），請重新確認身分開始')
     } else if (e instanceof ApiError && e.status === 422) {
       error.value = '驗證碼錯誤，請確認手機與伺服器的時間正確'
       code.value = ''
@@ -103,7 +103,7 @@ async function copySecret(): Promise<void> {
       @cancel="visible = false"
     >
       啟用後，登入時在密碼之後還要輸入手機驗證器 App（Google Authenticator、Microsoft Authenticator、1Password 等）的 6 位數驗證碼，
-      其他瀏覽器的登入會結束。手機遺失時，請在主機上執行 <code>sudo backupctl web 2fa reset</code>。請先輸入管理員密碼確認身分。
+      其他瀏覽器的登入會結束。手機遺失時，請在主機上執行 <code>sudo backupctl web 2fa reset</code>。
     </ReauthStep>
 
     <div v-else-if="!setup" class="dialog-loading">

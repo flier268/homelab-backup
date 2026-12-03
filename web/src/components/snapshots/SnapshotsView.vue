@@ -77,7 +77,7 @@ function openDelete(row: Snapshot): void {
 const deleteCommand = computed(() => {
   const s = deleting.value
   if (!s) return ''
-  return `backupctl ${destructiveArgv(snapshotDeleteRequest(s.service, s.id, prune.value, { confirm: '', adminPassword: '' })).join(' ')}`
+  return `backupctl ${destructiveArgv(snapshotDeleteRequest(s.service, s.id, prune.value, { confirm: '' })).join(' ')}`
 })
 
 async function deleteSnapshot(c: Confirmation): Promise<void> {

@@ -159,16 +159,24 @@ trusted_proxies: [127.0.0.1]
   （例如 `http://127.0.0.1:8765`）開啟，也不能用沒有 HTTPS 的區網名稱；不同主機名稱要
   各自建立。
 
-變更密碼、新增或移除 Passkey、啟用或關閉兩步驟驗證時，第一步都要先輸入管理員密碼確認身分；
-確認後的 5 分鐘內，這個瀏覽器可以完成這些變更。完成後其他已登入的瀏覽器會登出。破壞性操作（套用還原、
-刪除快照等）仍以管理員密碼確認。驗證碼與 Passkey 登入失敗和密碼錯誤共用同一個鎖定計數。
+變更密碼、新增或移除 Passkey、啟用或關閉兩步驟驗證，以及破壞性操作（套用還原、刪除快照等）
+和設定 restic 密碼之前，都要先確認身分：輸入管理員密碼，或使用 Passkey。確認後的 5 分鐘內，
+這個瀏覽器不必再確認。變更密碼或登入方式後，其他已登入的瀏覽器會登出。驗證碼與 Passkey
+失敗和密碼錯誤共用同一個鎖定計數。
+
+**只用 Passkey**：替目前的主機名稱建立 Passkey 之後，可以在設定頁按「移除密碼」。之後只能用
+Passkey 登入與確認身分；驗證器 App 是密碼之後的第二步，會一併關閉。沒有密碼時，最後一把
+Passkey 不能移除。之後想恢復密碼，可以在設定頁「設定密碼」（先用 Passkey 確認身分），或
+在主機上執行 `sudo backupctl web passwd`。
 
 設定存在 `/etc/homelab-backup-web/factors.json`（root、0600）。手機或 Passkey 遺失時，在
-主機上查看或全部移除，之後只用密碼即可登入，再到設定頁重新設定：
+主機上查看或全部移除，之後只用密碼即可登入，再到設定頁重新設定。已經移除密碼時，要先用
+`sudo backupctl web passwd` 設定新密碼：
 
 ```bash
 sudo backupctl web 2fa status
 sudo backupctl web 2fa reset
+sudo backupctl web passwd   # 只用 Passkey 而 Passkey 遺失時
 ```
 
 ## 指令名稱

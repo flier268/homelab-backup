@@ -8,6 +8,10 @@ import type { FileDoc, Storage } from '../src/api/types'
 import { resetSessionForTests } from '../src/composables/useSession'
 import { sessionInfo, signedInApi } from './helpers/fakeApi'
 
+
+/** A confirmation window that has already passed: every dialog asks again. */
+const PASSED = '2000-01-01T00:05:00Z'
+
 let wrapper: VueWrapper | undefined
 
 async function mountApp(hash: string): Promise<VueWrapper> {
@@ -51,7 +55,7 @@ async function submitNew(next = 'a brand new password'): Promise<void> {
   await submitAround('新密碼')
 }
 
-const reauthOK = { 'POST /api/reauth': () => ({ status: 200, body: { reauth_expires_at: '2026-12-03T12:05:00Z' } }) }
+const reauthOK = { 'POST /api/reauth': () => ({ status: 200, body: { reauth_expires_at: PASSED } }) }
 
 beforeEach(() => resetSessionForTests())
 afterEach(() => {
@@ -175,7 +179,7 @@ describe('M6 views', () => {
     await mountApp('#/settings')
     await confirmCurrent('correct horse battery')
     await submitNew()
-    expect(document.body.textContent).toContain('確認已逾時，請重新輸入密碼')
+    expect(document.body.textContent).toContain('確認已逾時，請重新確認身分')
     expect(document.body.querySelector('input[aria-label="確認身分的管理員密碼"]')).not.toBeNull()
     expect(window.location.hash).toBe('#/settings')
   })

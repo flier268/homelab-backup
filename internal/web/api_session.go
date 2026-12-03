@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -23,10 +24,13 @@ type sessionInfo struct {
 	// Now is the server's clock, so the browser can show the countdown
 	// without trusting its own clock. The server alone decides expiry.
 	Now time.Time `json:"now"`
+	// ReauthExpiresAt is when this session's identity confirmation ends
+	// (absent: not confirmed), so the browser can skip asking again.
+	ReauthExpiresAt *time.Time `json:"reauth_expires_at,omitempty"`
 }
 
 func (s *Server) info(session auth.Session) sessionInfo {
-	return sessionInfo{
+	info := sessionInfo{
 		CSRF:               session.CSRF,
 		IdleExpiresAt:      session.IdleExpires(s.settings.Idle),
 		AbsoluteExpiresAt:  session.AbsoluteExpires(s.settings.MaxAge),
@@ -34,6 +38,11 @@ func (s *Server) info(session auth.Session) sessionInfo {
 		Version:            version.Version,
 		Now:                s.sessions.Now(),
 	}
+	if now := s.now(); now.Before(session.ReauthUntil) {
+		until := session.ReauthUntil
+		info.ReauthExpiresAt = &until
+	}
+	return info
 }
 
 type loginRequest struct {
@@ -199,8 +208,9 @@ func (s *Server) handlePasswordRemove(w http.ResponseWriter, r *http.Request, _ 
 	if !ok {
 		return
 	}
-	if len(factors.Passkeys) == 0 {
-		writeError(w, http.StatusConflict, "add a passkey first: without a password it is the only way to sign in")
+	rpID, _, _ := s.passkeySite(r)
+	if !slices.ContainsFunc(factors.Passkeys, func(p auth.Passkey) bool { return rpID != "" && p.RPID == rpID }) {
+		writeError(w, http.StatusConflict, "add a passkey for this host name first: without a password it is the only way to sign in")
 		return
 	}
 	if factors.TOTP != nil {

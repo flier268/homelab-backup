@@ -8,12 +8,18 @@ import type { MFAStatus } from '../src/api/types'
 import LoginView from '../src/components/login/LoginView.vue'
 import PasskeysCard from '../src/components/settings/PasskeysCard.vue'
 import TwoFactorCard from '../src/components/settings/TwoFactorCard.vue'
+import { forgetReauth } from '../src/domain/mfa'
 import { base64urlEncode } from '../src/domain/webauthn'
 import { installFakeApi } from './helpers/fakeApi'
+
+
+/** A confirmation window that has already passed: every dialog asks again. */
+const PASSED = '2000-01-01T00:05:00Z'
 
 let wrapper: VueWrapper | undefined
 
 afterEach(() => {
+  forgetReauth()
   wrapper?.unmount()
   wrapper = undefined
   vi.unstubAllGlobals()
@@ -52,7 +58,7 @@ async function confirmIdentity(password = 'admin pw'): Promise<void> {
 const reauthApi = {
   'POST /api/reauth': (r: { body: unknown }) =>
     (r.body as { password: string }).password === 'admin pw'
-      ? { status: 200, body: { reauth_expires_at: '2026-12-03T12:05:00Z' } }
+      ? { status: 200, body: { reauth_expires_at: PASSED } }
       : { status: 403, body: { error: 'wrong password' } },
 }
 const expired = { status: 403, body: { error: 'confirm your password first', reauth_required: true } }
@@ -144,7 +150,7 @@ describe('LoginView', () => {
   })
 
   it('offers the passkey only when the browser supports it and a passkey exists here', async () => {
-    installFakeApi({ 'GET /api/login/methods': () => ({ status: 200, body: { passkey: true } }) })
+    installFakeApi({ 'GET /api/login/methods': () => ({ status: 200, body: { passkey: true, password: true } }) })
     mountLogin()
     await flushPromises()
     expect(document.body.textContent).not.toContain('使用 Passkey 登入')
@@ -160,7 +166,7 @@ describe('LoginView', () => {
 })
 
 function status(overrides: Partial<MFAStatus> = {}): MFAStatus {
-  return { totp: false, totp_enabled_at: null, passkeys: [], rp_id: 'localhost', passkey_problem: '', ...overrides }
+  return { password: true, totp: false, totp_enabled_at: null, passkeys: [], rp_id: 'localhost', passkey_problem: '', ...overrides }
 }
 
 describe('TwoFactorCard', () => {
@@ -306,7 +312,7 @@ describe('PasskeysCard', () => {
     await click('移除')
     await confirmIdentity()
     await click('確認移除')
-    expect(document.body.textContent).toContain('確認已逾時，請重新輸入密碼')
+    expect(document.body.textContent).toContain('確認已逾時，請重新確認身分')
     expect(input(REAUTH)).toBeTruthy()
     expect(() => button('確認移除')).toThrow()
     expect(wrapper.emitted('changed')).toBeUndefined()

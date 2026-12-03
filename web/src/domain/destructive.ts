@@ -14,9 +14,13 @@ export function confirmMatches(typed: string, word: string): boolean {
   return word !== '' && typed.trim() === word
 }
 
+/**
+ * What the dialog collected: the typed word. The administrator password is
+ * never sent (admin_password ""): the session's confirmation window
+ * (POST /api/reauth, /api/reauth/passkey) authorizes the task.
+ */
 export interface Confirmation {
   confirm: string
-  adminPassword: string
 }
 
 export function restoreApplyRequest(
@@ -31,7 +35,7 @@ export function restoreApplyRequest(
     restore_id: restoreId,
     start,
     confirm: c.confirm.trim(),
-    admin_password: c.adminPassword,
+    admin_password: '',
   }
 }
 
@@ -47,7 +51,7 @@ export function snapshotDeleteRequest(
     snapshot,
     prune,
     confirm: c.confirm.trim(),
-    admin_password: c.adminPassword,
+    admin_password: '',
   }
 }
 
@@ -57,7 +61,7 @@ export function restoreCleanRequest(targets: string[] | null, c: Confirmation): 
     kind: 'restore-clean',
     targets: targets === null ? ['all'] : [...targets],
     confirm: c.confirm.trim(),
-    admin_password: c.adminPassword,
+    admin_password: '',
   }
 }
 
@@ -80,7 +84,7 @@ export function destructiveArgv(request: DestructiveRequest, restoreDir?: string
 
 /**
  * Starts a destructive task. Unlike startTask the body is sent as is (it
- * carries the confirmation and the password). Opens the task's page.
+ * carries the confirmation). Opens the task's page.
  */
 export async function startDestructiveTask(
   request: DestructiveRequest,
@@ -91,38 +95,28 @@ export async function startDestructiveTask(
   return info
 }
 
-export interface DestructiveFailure {
-  /** Shown in the dialog; empty when nothing should be shown (401). */
-  message: string
-  /** The administrator password was wrong: empty the field. */
-  clearPassword: boolean
-}
-
-/** What a failed POST /api/tasks means for the confirmation dialog. */
-export function destructiveFailure(e: unknown): DestructiveFailure {
-  if (!(e instanceof ApiError)) {
-    return { message: e instanceof Error ? e.message : String(e), clearPassword: false }
-  }
+/**
+ * What a failed POST /api/tasks means for the confirmation dialog ("" when
+ * nothing should be shown: 401). reauth_required is handled before (the
+ * dialog asks for the identity).
+ */
+export function destructiveFailure(e: unknown): string {
+  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : String(e)
   switch (e.status) {
     case 401:
       // The session ended; the client already shows the sign-in page.
-      return { message: '', clearPassword: false }
+      return ''
     case 403:
-      return { message: '管理員密碼錯誤，請重新輸入', clearPassword: true }
+      return `已拒絕：${e.message}`
     case 422:
-      return { message: `確認字不符：${e.message}`, clearPassword: false }
+      return `確認字不符：${e.message}`
     case 429:
-      return {
-        message: e.retryAfter !== null
-          ? `密碼錯誤次數過多，請 ${e.retryAfter} 秒後再試`
-          : `密碼錯誤次數過多，請稍後再試（${e.message}）`,
-        clearPassword: true,
-      }
+      return e.retryAfter !== null ? `錯誤次數過多，請 ${e.retryAfter} 秒後再試` : `錯誤次數過多，請稍後再試（${e.message}）`
     case 409:
-      return { message: `目前無法執行：${e.message}`, clearPassword: false }
+      return `目前無法執行：${e.message}`
     case 400:
-      return { message: `請求無效：${e.message}`, clearPassword: false }
+      return `請求無效：${e.message}`
     default:
-      return { message: e.message, clearPassword: false }
+      return e.message
   }
 }

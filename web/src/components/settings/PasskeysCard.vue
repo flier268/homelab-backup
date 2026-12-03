@@ -22,6 +22,8 @@ const unavailable = computed(() => {
   if (problem) return problem
   return supported ? '' : '這個瀏覽器不支援 passkey，請改用較新的瀏覽器新增'
 })
+/** Without a password the last passkey is the only way to sign in. */
+const lastKey = computed(() => !props.status.password && props.status.passkeys.length === 1)
 const removeOpen = computed({
   get: () => removing.value !== null,
   set: (open: boolean) => {
@@ -56,9 +58,12 @@ async function remove(): Promise<void> {
             建立於 {{ formatTime(key.created) }} · 上次使用 {{ key.last_used ? formatTime(key.last_used) : '尚未使用' }}
           </div>
         </div>
-        <el-button size="small" type="danger" plain @click="removing = key">移除</el-button>
+        <el-button size="small" type="danger" plain :disabled="lastKey" @click="removing = key">移除</el-button>
       </li>
     </ul>
+    <p v-if="lastKey" class="muted small settings-card__note">
+      目前沒有設定管理員密碼，這是唯一的登入方式，不能移除最後一個 passkey；請先設定密碼或新增另一個 passkey。
+    </p>
     <p v-if="unavailable" class="muted small settings-card__note">{{ unavailable }}</p>
     <template v-if="!unavailable" #actions>
       <el-button type="primary" @click="adding = true">新增 Passkey</el-button>
