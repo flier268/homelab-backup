@@ -30,6 +30,15 @@ func TestSpecCheckAndArgv(t *testing.T) {
 		{Spec{Kind: RepoUnlock}, "repo unlock"},
 		{Spec{Kind: Restore, Services: []string{"web"}}, "restore web --snapshot latest --yes"},
 		{Spec{Kind: Restore, Services: []string{"web"}, Snapshot: "0123abcd"}, "restore web --snapshot 0123abcd --yes"},
+		{Spec{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001"},
+			"restore apply web /r/web/20261203-120000-000000001 --yes"},
+		{Spec{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001", Start: true},
+			"restore apply web /r/web/20261203-120000-000000001 --yes --start"},
+		{Spec{Kind: SnapshotDelete, Services: []string{"web"}, Snapshot: "0123abcd"}, "snapshots delete web 0123abcd --yes"},
+		{Spec{Kind: SnapshotDelete, Services: []string{"web"}, Snapshot: "0123abcd", Prune: true}, "snapshots delete web 0123abcd --yes --prune"},
+		{Spec{Kind: RestoreClean, Targets: []string{"web/20261203-120000-000000001", "db/20261203-120000-000000002"}},
+			"restore clean web/20261203-120000-000000001 db/20261203-120000-000000002 --yes"},
+		{Spec{Kind: RestoreClean, Targets: []string{"all"}}, "restore clean --all --yes"},
 	} {
 		if err := tc.spec.Check(); err != nil {
 			t.Errorf("%+v: %v", tc.spec, err)
@@ -52,6 +61,21 @@ func TestSpecCheckAndArgv(t *testing.T) {
 		{Kind: Restore, Services: []string{"a", "b"}},
 		{Kind: Restore, Services: []string{"web"}, Snapshot: "--apply"},
 		{Kind: Restore, Services: []string{"web"}, Snapshot: "0123"},
+		{Kind: RestoreApply, Services: []string{"web"}},
+		{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "relative/web/20261203-120000-000000001"},
+		{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "/r/db/20261203-120000-000000001"},
+		{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "/r/web/--start"},
+		{Kind: Restore, Services: []string{"web"}, Start: true},
+		{Kind: Backup, RestoreDir: "/r/web/20261203-120000-000000001"},
+		{Kind: SnapshotDelete, Services: []string{"web"}, Snapshot: "latest"},
+		{Kind: SnapshotDelete, Services: []string{"web"}},
+		{Kind: SnapshotDelete, Snapshot: "0123abcd"},
+		{Kind: Backup, Prune: true},
+		{Kind: RestoreClean},
+		{Kind: RestoreClean, Targets: []string{"all", "web/20261203-120000-000000001"}},
+		{Kind: RestoreClean, Targets: []string{"web/../x"}},
+		{Kind: RestoreClean, Targets: []string{"--all"}},
+		{Kind: Backup, Targets: []string{"all"}},
 	} {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v accepted", bad)
@@ -59,6 +83,9 @@ func TestSpecCheckAndArgv(t *testing.T) {
 	}
 	if !ReadOnly(Validate) || !ReadOnly(RepoTest) || ReadOnly(Backup) || ReadOnly(Restore) {
 		t.Error("ReadOnly")
+	}
+	if Destructive(Restore) || !Destructive(RestoreApply) || !Destructive(SnapshotDelete) || !Destructive(RestoreClean) {
+		t.Error("Destructive")
 	}
 }
 

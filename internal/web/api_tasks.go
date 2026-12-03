@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,26 @@ type taskRequest struct {
 	Services []string   `json:"services"`
 	Snapshot string     `json:"snapshot"`
 	DryRun   bool       `json:"dry_run"`
+	// restore-apply: the downloaded restore and whether to start the stack.
+	RestoreID string `json:"restore_id"`
+	Start     bool   `json:"start"`
+	// snapshot-delete: reclaim space at once.
+	Prune bool `json:"prune"`
+	// restore-clean: SERVICE/RESTORE_ID targets, or ["all"].
+	Targets []string `json:"targets"`
+	// Destructive kinds: the administrator password and the confirmation
+	// word (confirmWord).
+	AdminPassword string `json:"admin_password"`
+	Confirm       string `json:"confirm"`
+}
+
+// confirmWord is what the user types to confirm a destructive task: the
+// service's name, or "delete" for removing downloaded restores.
+func confirmWord(s tasks.Spec) string {
+	if s.Kind == tasks.RestoreClean {
+		return "delete"
+	}
+	return s.Services[0]
 }
 
 // tasksOverview is GET /api/tasks.
@@ -67,10 +88,31 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 	client := clientAddress(r)
 	now := s.now()
 	spec := tasks.Spec{ID: tasks.NewID(now), Kind: req.Kind, Services: req.Services, Snapshot: req.Snapshot,
-		DryRun: req.DryRun, CreatedAt: now, Client: client}
+		DryRun: req.DryRun, Start: req.Start, Prune: req.Prune, Targets: req.Targets, CreatedAt: now, Client: client}
+	if req.Kind == tasks.RestoreApply && len(req.Services) == 1 {
+		c, err := s.loadConfig()
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+			return
+		}
+		if !tasks.RestoreIDRE.MatchString(req.RestoreID) {
+			writeError(w, http.StatusBadRequest, "restore_id must be a downloaded restore's ID (YYYYMMDD-HHMMSS-NNNNNNNNN)")
+			return
+		}
+		spec.RestoreDir = filepath.Join(str(c["restore_root"]), req.Services[0], req.RestoreID)
+	}
 	if err := spec.Check(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if tasks.Destructive(spec.Kind) {
+		if strings.TrimSpace(req.Confirm) != confirmWord(spec) {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("type %q to confirm", confirmWord(spec)))
+			return
+		}
+		if _, ok := s.checkPassword(w, r, func() (string, error) { return req.AdminPassword, nil }, "task.confirm"); !ok {
+			return
+		}
 	}
 	s.taskMu.Lock()
 	defer s.taskMu.Unlock()

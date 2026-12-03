@@ -368,7 +368,7 @@ func TestPasswordChange(t *testing.T) {
 	post := func(body string) (int, string) {
 		w := h.do(req{method: "POST", path: "/api/password", body: body, cookie: cookie, headers: map[string]string{csrfHeader: csrf}})
 		for _, c := range w.Result().Cookies() {
-			if c.Name == h.server.cookieName() {
+			if c.Name == h.server.cookieName(plainRequest()) {
 				return w.Code, c.Value
 			}
 		}

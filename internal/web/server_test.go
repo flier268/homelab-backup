@@ -89,7 +89,7 @@ func (h *harness) do(r req) *httptest.ResponseRecorder {
 		hr.Header.Set(k, v)
 	}
 	if r.cookie != "" {
-		hr.AddCookie(&http.Cookie{Name: h.server.cookieName(), Value: r.cookie})
+		hr.AddCookie(&http.Cookie{Name: h.server.cookieName(httptest.NewRequest("GET", "/", nil)), Value: r.cookie})
 	}
 	w := httptest.NewRecorder()
 	h.handler.ServeHTTP(w, hr)
@@ -108,7 +108,7 @@ func (h *harness) login() (string, string) {
 		h.t.Fatal(err)
 	}
 	for _, c := range w.Result().Cookies() {
-		if c.Name == h.server.cookieName() {
+		if c.Name == h.server.cookieName(httptest.NewRequest("GET", "/", nil)) {
 			return c.Value, info.CSRF
 		}
 	}

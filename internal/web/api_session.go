@@ -45,7 +45,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, session := s.sessions.Create(identity)
-	s.setCookie(w, id)
+	s.setCookie(w, r, id)
 	s.audit.Record(clientAddress(r), "login", "")
 	writeJSON(w, http.StatusOK, s.info(session))
 }
@@ -136,14 +136,14 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	id, session := s.sessions.Create(identity)
-	s.setCookie(w, id)
+	s.setCookie(w, r, id)
 	s.audit.Record(clientAddress(r), "password.change", "")
 	writeJSON(w, http.StatusOK, s.info(session))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, id string, _ auth.Session) {
 	s.sessions.Delete(id)
-	s.clearCookie(w)
+	s.clearCookie(w, r)
 	s.audit.Record(clientAddress(r), "logout", "")
 	w.WriteHeader(http.StatusNoContent)
 }

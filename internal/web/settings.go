@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,9 @@ type Settings struct {
 	// TrustedHosts are extra Host header values (host or host:port), e.g.
 	// the name a reverse proxy forwards.
 	TrustedHosts []string
+	// TrustedProxies are the reverse proxies (IP addresses or CIDR ranges)
+	// whose X-Forwarded-For and X-Forwarded-Proto are believed.
+	TrustedProxies []netip.Prefix
 }
 
 // DefaultSettings are used for every field web.yaml omits.
@@ -55,7 +59,7 @@ func DefaultSettings() Settings {
 // TLS reports whether the server serves HTTPS.
 func (s Settings) TLS() bool { return s.TLSCert != "" }
 
-var settingsFields = []string{"listen", "idle_timeout", "session_max_age", "allow_remote", "tls_cert_file", "tls_key_file", "trusted_hosts"}
+var settingsFields = []string{"listen", "idle_timeout", "session_max_age", "allow_remote", "tls_cert_file", "tls_key_file", "trusted_hosts", "trusted_proxies"}
 
 // LoadSettings reads web.yaml; a missing file (or directory) means the
 // defaults.
@@ -156,7 +160,45 @@ func ParseSettings(text, name string) (Settings, error) {
 			s.TrustedHosts = append(s.TrustedHosts, strings.ToLower(h))
 		}
 	}
+	if raw, present := m["trusted_proxies"]; present {
+		list, ok := raw.([]any)
+		if !ok {
+			return s, errs.Invalidf("%s: trusted_proxies must be a list of IP addresses or CIDR ranges", name)
+		}
+		for _, item := range list {
+			text, _ := item.(string)
+			p, err := parseProxy(text)
+			if err != nil {
+				return s, errs.Invalidf("%s: trusted_proxies: %q is not an IP address or CIDR range", name, text)
+			}
+			s.TrustedProxies = append(s.TrustedProxies, p)
+		}
+	}
 	return s, s.validate(name)
+}
+
+// parseProxy reads "192.0.2.1", "::1" or "10.0.0.0/8".
+func parseProxy(text string) (netip.Prefix, error) {
+	if strings.Contains(text, "/") {
+		p, err := netip.ParsePrefix(text)
+		return p.Masked(), err
+	}
+	a, err := netip.ParseAddr(text)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()), nil
+}
+
+// trustedProxy reports whether addr is one of TrustedProxies.
+func (s Settings) trustedProxy(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, p := range s.TrustedProxies {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s Settings) validate(name string) error {

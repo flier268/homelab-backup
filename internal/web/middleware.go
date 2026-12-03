@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/flier268/homelab-backup/internal/web/auth"
@@ -30,6 +31,7 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 
 // change something.
 func (s *Server) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = s.unwrapProxy(r)
 		h := w.Header()
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -37,7 +39,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		if s.settings.TLS() {
+		if s.https(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -64,6 +66,60 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
+}
+
+type httpsKey struct{}
+
+// unwrapProxy applies X-Forwarded-For and X-Forwarded-Proto when the
+// request comes from a trusted proxy: the client is the rightmost
+// address that is not a trusted proxy (what the proxies appended; the
+// left part is whatever the client claimed), and the scheme is the one
+// the nearest proxy reports.
+func (s *Server) unwrapProxy(r *http.Request) *http.Request {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r
+	}
+	remote, err := netip.ParseAddr(host)
+	if err != nil || !s.settings.trustedProxy(remote) {
+		return r
+	}
+	client := remote
+	var hops []string
+	for _, h := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(h, ",")...)
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		client = a.Unmap()
+		if !s.settings.trustedProxy(client) {
+			break
+		}
+	}
+	r = r.WithContext(context.WithValue(r.Context(), httpsKey{}, lastForwarded(r.Header.Values("X-Forwarded-Proto")) == "https"))
+	r.RemoteAddr = net.JoinHostPort(client.String(), "0")
+	return r
+}
+
+func lastForwarded(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	parts := strings.Split(values[len(values)-1], ",")
+	return strings.ToLower(strings.TrimSpace(parts[len(parts)-1]))
+}
+
+// https reports whether the browser talks HTTPS to us: TLS here, or a
+// trusted proxy that terminates it.
+func (s *Server) https(r *http.Request) bool {
+	if s.settings.TLS() {
+		return true
+	}
+	on, _ := r.Context().Value(httpsKey{}).(bool)
+	return on
 }
 
 // hostAllowed accepts the listen address, the loopback names on its port
@@ -115,7 +171,7 @@ type sessionHandler func(w http.ResponseWriter, r *http.Request, id string, sess
 // not extend the idle timeout.
 func (s *Server) authed(next sessionHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(s.cookieName())
+		cookie, err := r.Cookie(s.cookieName(r))
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "sign in first")
 			return
@@ -128,7 +184,7 @@ func (s *Server) authed(next sessionHandler) http.Handler {
 		touch := r.Header.Get(pollHeader) != "1"
 		session, ok := s.sessions.Get(cookie.Value, identity, touch)
 		if !ok {
-			s.clearCookie(w)
+			s.clearCookie(w, r)
 			writeError(w, http.StatusUnauthorized, "the session has ended; sign in again")
 			return
 		}
@@ -142,23 +198,23 @@ func (s *Server) authed(next sessionHandler) http.Handler {
 
 // cookieName uses the __Host- prefix with TLS, which binds the cookie to
 // this exact origin.
-func (s *Server) cookieName() string {
-	if s.settings.TLS() {
+func (s *Server) cookieName(r *http.Request) string {
+	if s.https(r) {
 		return "__Host-hb_session"
 	}
 	return "hb_session"
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, id string) {
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, id string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: s.cookieName(), Value: id, Path: "/",
-		HttpOnly: true, Secure: s.settings.TLS(), SameSite: http.SameSiteStrictMode,
+		Name: s.cookieName(r), Value: id, Path: "/",
+		HttpOnly: true, Secure: s.https(r), SameSite: http.SameSiteStrictMode,
 	})
 }
 
-func (s *Server) clearCookie(w http.ResponseWriter) {
+func (s *Server) clearCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name: s.cookieName(), Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.settings.TLS(), SameSite: http.SameSiteStrictMode,
+		Name: s.cookieName(r), Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: s.https(r), SameSite: http.SameSiteStrictMode,
 	})
 }

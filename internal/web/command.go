@@ -177,12 +177,12 @@ func Serve(backend string) error {
 		ErrorLog:          server.log,
 	}
 	if settings.TLS() {
-		cert, err := tls.LoadX509KeyPair(settings.TLSCert, settings.TLSKey)
-		if err != nil {
+		certs := &certReloader{certFile: settings.TLSCert, keyFile: settings.TLSKey, log: server.log}
+		if err := certs.load(); err != nil {
 			_ = listener.Close()
 			return errs.Die(fmt.Sprintf("web: cannot load the TLS certificate: %v", err))
 		}
-		httpServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		httpServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get}
 		listener = tls.NewListener(listener, httpServer.TLSConfig)
 	}
 	server.log.Printf("backupctl %s listening on %s (open %s)", version.Version, listener.Addr(), settings.URL())
