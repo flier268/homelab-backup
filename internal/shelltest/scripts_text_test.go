@@ -30,7 +30,7 @@ func TestReleaseArchiveUsesFixedUmaskAndExportIgnores(t *testing.T) {
 
 // The release publishes the archive with its single-record SHA256SUMS
 // (what the upgrader of 1.1.0 accepts), plus the bare binaries, built with
-// the tested guide embedded, and their own checksum file. Every archive
+// the tested web app embedded, and their own checksum file. Every archive
 // keeps install.sh, which that upgrader runs.
 func TestReleasePublishesArchiveAndBareBinaries(t *testing.T) {
 	workflow := readRepo(t, ".github/workflows/ci-release.yml")
@@ -42,12 +42,12 @@ func TestReleasePublishesArchiveAndBareBinaries(t *testing.T) {
 	} {
 		assertContains(t, publish, asset)
 	}
-	assertContains(t, workflow, "HOMELAB_REQUIRE_GUIDE=1 scripts/go-test.sh build")
-	assertContains(t, workflow, "This build embeds GUIDE.html.")
+	assertContains(t, workflow, "HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build")
+	assertContains(t, workflow, "This build embeds the web UI.")
 	assertContains(t, builder, `sha256sum "$root.tar.gz" > SHA256SUMS`)
 	assertContains(t, builder, "sha256sum backupctl-linux-amd64 backupctl-linux-arm64 > backupctl-SHA256SUMS")
 	assertContains(t, builder, `git cat-file -e "$rev:install.sh"`)
-	assertContains(t, builder, "This build embeds GUIDE.html.")
+	assertContains(t, builder, "This build embeds the web UI.")
 }
 
 func TestShippedScriptsNeedNoPython(t *testing.T) {

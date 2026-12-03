@@ -1,8 +1,11 @@
 package web
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -50,8 +53,13 @@ func (s Settings) TLS() bool { return s.TLSCert != "" }
 
 var settingsFields = []string{"listen", "idle_timeout", "session_max_age", "allow_remote", "tls_cert_file", "tls_key_file", "trusted_hosts"}
 
-// LoadSettings reads web.yaml; a missing file means the defaults.
+// LoadSettings reads web.yaml; a missing file (or directory) means the
+// defaults.
 func LoadSettings(path string) (Settings, error) {
+	// Before "web passwd" the directory itself may not exist yet.
+	if _, err := os.Lstat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
+		return DefaultSettings(), nil
+	}
 	text, err := security.ReadControlText(path, security.ControlFileOptions{})
 	if errs.Is(err, errs.NotFound) {
 		return DefaultSettings(), nil

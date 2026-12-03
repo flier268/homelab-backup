@@ -55,7 +55,7 @@ func TestInvalidAlertValuesAreRejected(t *testing.T) {
 func TestDocumentedGlobalConfigIsAccepted(t *testing.T) {
 	capture(t)
 	useConfig(t)
-	v, err := LoadYAML("../../docs/tests/fixtures/config.yaml", false)
+	v, err := LoadYAML("../../web/tests/fixtures/config.yaml", false)
 	if err != nil {
 		t.Fatal(err)
 	}

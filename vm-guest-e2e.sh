@@ -169,6 +169,33 @@ impl_bin() {
 other_impl() { [[ "$1" == py ]] && echo go || echo py; }
 
 # run IMPL LABEL ARGS...: run one backupctl command; sets RC, OUT and ERR.
+# web_smoke sets the web UI password, runs homelab-backup-web.service and
+# signs in with curl: the session cookie, the dashboard (this host's
+# services) and the snapshot list (restic in the service's sandbox).
+web_smoke() {
+  local base=$1 jar
+  jar="$(mktemp)"
+  printf '%s\n' 'e2e web password 1' | "$GO" web passwd --stdin >"$base.passwd" 2>&1
+  expect "backupctl web passwd --stdin sets the password" test -s /etc/homelab-backup-web/admin-password
+  systemctl start homelab-backup-web.service
+  local up=0
+  for _ in $(seq 1 30); do
+    curl -fsS http://127.0.0.1:8765/api/healthz >/dev/null 2>&1 && { up=1; break; }
+    sleep 1
+  done
+  expect "homelab-backup-web.service answers on 127.0.0.1:8765" test "$up" = 1
+  expect "the web UI refuses a foreign Host header (421)" bash -c \
+    "[[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example:8765' http://127.0.0.1:8765/) == 421 ]]"
+  expect "the web UI signs in" curl -fsS -c "$jar" -H 'Content-Type: application/json' \
+    -d '{"password":"e2e web password 1"}' -o "$base.login" http://127.0.0.1:8765/api/login
+  expect "the dashboard lists this host's services" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/dashboard | tee '$base.dashboard' | grep -q '\"service\":'"
+  expect "the snapshot list works inside the web service's sandbox" bash -c \
+    "curl -fsS -b '$jar' http://127.0.0.1:8765/api/snapshots | tee '$base.snapshots' | grep -q '\"snapshots\":'"
+  systemctl stop homelab-backup-web.service
+  rm -f "$jar"
+}
+
 run() {
   local impl=$1 label=$2 base bin
   shift 2
@@ -512,21 +539,18 @@ verify_installed_layout() {
   expect "installed backupctl --version matches the source version" test \
     "$("$GO" --version)" = "backupctl $(sed -n 's/^const Version = "\([0-9.]*\)"$/\1/p' "$SOURCE_TREE/internal/version/version.go")"
   local expected="./.lease ./Dockerfile.volume-rsync ./backupctl ./volume-helper-image"
-  [[ -f "$release/GUIDE.html" ]] && expected+=" ./GUIDE.html"
-  if "$GO" install --help | grep -q 'This build embeds GUIDE.html.'; then
-    expect "the embedded GUIDE.html is installed" test -f "$release/GUIDE.html"
-  else
-    note "this backupctl does not embed GUIDE.html"
+  if ! "$GO" install --help | grep -q 'This build embeds the web UI.'; then
+    note "this backupctl does not embed the web UI (placeholder page only)"
   fi
   if [[ -n "$RELEASE_ARCHIVE" ]]; then
-    expect "the release archive's binary embeds GUIDE.html" bash -c \
-      "'$GO' install --help | grep -q 'This build embeds GUIDE.html.'"
+    expect "the release archive's binary embeds the web UI" bash -c \
+      "'$GO' install --help | grep -q 'This build embeds the web UI.'"
   fi
   expect "the installed units are the embedded copies of systemd/" bash -c \
     "for f in '$SOURCE_TREE'/systemd/*; do cmp -s \"\$f\" /etc/systemd/system/\$(basename \"\$f\") || exit 1; done"
   expect "the release's helper Dockerfile is the embedded copy" \
     cmp -s "$SOURCE_TREE/Dockerfile.volume-rsync" "$release/Dockerfile.volume-rsync"
-  expect "the release holds only the binary, lease, helper metadata, Dockerfile and guide" test \
+  expect "the release holds only the binary, lease, helper metadata and Dockerfile" test \
     "$(cd "$release" && find . -mindepth 1 | sort | tr '\n' ' ')" = \
     "$(tr ' ' '\n' <<<"$expected" | sort | tr '\n' ' ')"
   verify_no_python_installed "${1:-}"
@@ -1857,16 +1881,8 @@ phase_launcher() {
   expect "stopsvc container is running after the backup" wait_running e2e-stop-app
 
   STEP=$((STEP + 1))
-  base=$LOGS/$(printf '%03d' "$STEP")-docs-tester
-  (cd /home/tester && sudo -u tester env HOME=/home/tester "$GO" docs) >"$base.out" 2>"$base.err" </dev/null
-  rc=$?
-  sed 's/^/    | /' "$base.err" | tail -n 4
-  if ((rc == 0)); then
-    ok "backupctl docs as tester opened the installed guide"
-  else
-    expect "backupctl docs as tester found $release/GUIDE.html (no browser in the VM; exit $rc)" \
-      grep -q "$release/GUIDE.html" "$base.err"
-  fi
+  base=$LOGS/$(printf '%03d' "$STEP")-web-ui
+  web_smoke "$base"
   STEP=$((STEP + 1))
   base=$LOGS/$(printf '%03d' "$STEP")-inventory-tester
   (cd /home/tester && sudo -u tester "$GO" inventory /home/tester/homelab-backup/systemd) >"$base.out" 2>"$base.err" </dev/null

@@ -15,7 +15,7 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 開發時可直接執行 `dist/backupctl-linux-amd64`（或在 Linux 上 `go run ./cmd/backupctl`）。
 只有從 `/usr/local/lib/homelab-backup/releases/release.*/backupctl`（即
 `/usr/local/sbin/backupctl` 指向的位置）執行時，binary 才會取得 release lease 並
-使用 release 的 helper image 與 `GUIDE.html`；其他位置一律視為開發執行，不讀
+使用 release 的 helper image；其他位置一律視為開發執行，不讀
 `current`、不改環境變數。
 
 `go test ./...` 也包含 `internal/shelltest`：仍保留的 shell（`install.sh` shim 與
@@ -40,7 +40,7 @@ sudo HOMELAB_BACKUP_INTEGRATION=1 \
 subvolume。`./vm-test.sh test` 與 `./vm-test.sh e2e gounit` 會以 root 執行它們。
 
 Release archive 與 workflow 使用同一支 `scripts/build-release-archive.sh VERSION REV
-GUIDE_HTML BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
+BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
 
 ## 靜態檢查
 
@@ -117,8 +117,8 @@ git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed
 
 ### 端對端測試
 
-先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`（根目錄有
-`GUIDE.html` 時會嵌入），或以 `HOMELAB_VM_RELEASE_ARCHIVE` 指定
+先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`（有
+`webui/dist` 時會嵌入網頁介面），或以 `HOMELAB_VM_RELEASE_ARCHIVE` 指定
 `scripts/build-release-archive.sh` 產生的 release archive，再執行：
 
 ```bash
@@ -140,7 +140,7 @@ HOMELAB_VM_OLD_TREE=/path/homelab-backup-1.1.0.tar.gz \
 `dist/backupctl-linux-amd64` 單獨複製到空目錄，以 `./backupctl install` 安裝
 （單檔安裝，並確認目錄內只有該 binary）；有 release archive 時從解開的 archive
 執行其 `install.sh` shim。接著檢查 release 目錄、`/usr/local/sbin/backupctl`
-symlink、lease、helper image 標籤、嵌入的 `GUIDE.html`，以及 units 與 helper
+symlink、lease、helper image 標籤、網頁介面服務 unit，以及 units 與 helper
 Dockerfile 和 `systemd/`、`Dockerfile.volume-rsync` 完全相同。安裝與之後的每個
 Go 指令都在 PATH 最前面放一組 `python3` tripwire：呼叫會被記錄，phase 結束時若有
 紀錄即判定 `FAIL`。

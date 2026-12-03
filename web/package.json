@@ -1,0 +1,32 @@
+{
+  "name": "homelab-backup-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "vue-tsc -b",
+    "test": "vitest run",
+    "build": "vue-tsc -b && vite build && node scripts/copy-to-webui.mjs",
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build"
+  },
+  "dependencies": {
+    "cron-parser": "5.10.7",
+    "element-plus": "2.14.9",
+    "vue": "3.5.46",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.11",
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.3.14"
+  }
+}

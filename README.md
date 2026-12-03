@@ -24,7 +24,7 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 
 ## 設定檔編輯器
 
-專案提供 Vue 3 + Element Plus 的離線設定檔編輯器，可建立或匯入全域
+網頁介面（見下一節）內含 Vue 3 + Element Plus 的設定檔編輯器，可建立或匯入全域
 `config.yaml` 與服務 `backup.yaml`。服務編輯器包含 Cron、retention、五種
 一致性模式、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
@@ -35,30 +35,37 @@ actions、inline Bash 與安全說明。
 將結果貼入或匯入編輯器後，即可把檔案標成備份、排除或不納入，再整理成多個
 source 群組。清單不含檔案內容，也不會由瀏覽器上傳。
 
-Release archive 根目錄包含可直接雙擊開啟的 `GUIDE.html`。
-指南與編輯器由同一套 Vue 原始碼編譯成單一離線頁面；預設開啟設定編輯器，
-可在頁面內切換完整指南，編輯器各區也會連到對應說明章節。本機開發與產生
-離線 HTML：
+完整指南也在網頁介面內，編輯器各區會連到對應說明章節。編輯器目前仍在瀏覽器內
+編輯、下載 YAML 後再放回主機；直接存回主機的功能會在後續版本加入。前端原始碼在
+`web/`，開發方式見 `webui/README.md`：
 
 ```bash
-cd docs
+cd web
 pnpm install
-pnpm run dev
-pnpm run check
+pnpm run dev      # /api 轉到 HB_API（預設 http://127.0.0.1:8765）
+pnpm run check    # 型別檢查、測試，並把建置結果複製到 webui/dist
 ```
 
-建置會產生 repository 根目錄的 `GUIDE.html`，並保留
-`docs/dist/GUIDE.html`。兩者皆已加入 `.gitignore`，不由 Git 追蹤。
+`webui/dist` 是建置產物，已加入 `.gitignore`；`go build` 會把它嵌入 binary，沒有時
+嵌入 `webui/placeholder` 的提示頁。
 編輯器只做靜態 schema 驗證；部署設定後仍必須在目標主機執行：
 
 ```bash
 sudo backupctl validate
 ```
 
-## 網頁介面（開發中）
+## 網頁介面
 
-`backupctl` 內建網頁介面，預設只監聽 `127.0.0.1:8765`。目前提供登入、
-閒置自動登出與 session 管理；dashboard、排程、任務與設定編輯會在後續版本加入。
+`backupctl` 內建網頁介面，預設只監聽 `127.0.0.1:8765`。目前提供：
+
+- 儀表板：主機與 repository、全域鎖、systemd timers、各服務的排程、上次結果、
+  下次執行與「逾期未成功」警示；備份 timer 未啟用時醒目提示。
+- 快照：列出本主機的 restic snapshots，可依服務篩選。查詢使用 `--no-lock`、不取得
+  全域鎖，因此備份進行中也能瀏覽；同時只會執行一個查詢，60 秒逾時。
+- 設定編輯器與完整指南。
+- 登入、閒置自動登出（到期前 60 秒提醒）。
+
+手動執行任務、排程切換與直接存檔會在後續版本加入。
 
 ```bash
 sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
@@ -100,6 +107,7 @@ trusted_hosts: []        # 瀏覽器使用的其他主機名稱或 IP（反向�
 | `cleanup-restores` | `restore clean` |
 | `config backup` | `config export` |
 | `config restore` | `config import` |
+| `docs`（離線 GUIDE.html 已移除） | `web url` |
 
 服務 ID 剛好是 `delete`、`apply` 或 `clean` 時，`snapshots delete`、`restore apply`、
 `restore clean` 會被當成指令；請改用 `backupctl snapshots -- delete` 或
@@ -109,7 +117,7 @@ trusted_hosts: []        # 瀏覽器使用的其他主機名稱或 IP（反向�
 
 `backupctl` 是單一靜態 Go binary（`linux/amd64` 與 `linux/arm64`），主機不需要
 Python。安裝只需要這一個檔案：systemd units、helper Dockerfile、
-`config.yaml.example` 與 `GUIDE.html` 都已嵌入 binary。從 GitHub Releases 下載
+`config.yaml.example` 與網頁介面都已嵌入 binary。從 GitHub Releases 下載
 對應架構的 `backupctl-linux-amd64`（ARM 主機為 `backupctl-linux-arm64`）與同一個
 Release 內的 `backupctl-SHA256SUMS`，驗證後安裝：
 
@@ -138,15 +146,13 @@ sudo ./install.sh
 cd ~/Apps
 git clone https://github.com/flier268/homelab-backup.git
 cd homelab-backup
-(cd docs && pnpm install --frozen-lockfile && pnpm run build)   # 產生 GUIDE.html，可略過
+(cd web && pnpm install --frozen-lockfile && pnpm run build)   # 產生網頁介面，可略過
 scripts/go-test.sh build
 sudo dist/backupctl-linux-amd64 install
 ```
 
-`scripts/go-test.sh build` 在根目錄有 `GUIDE.html` 時以 `-tags embedguide` 將其嵌入；
-沒有時仍可建置，但會提示 guide 未嵌入，`backupctl install --help` 也會註明，安裝時
-警告該 release 沒有 `backupctl docs`。Release 的 binary 一律嵌入 CI 建置並測試過的
-`GUIDE.html`。
+`scripts/go-test.sh build` 會嵌入 `webui/dist`；沒有時仍可建置，但網頁只會顯示提示頁，
+`backupctl install --help` 也會註明。Release 的 binary 一律嵌入 CI 建置並測試過的網頁介面。
 
 `backupctl install` 會：
 
@@ -154,7 +160,7 @@ sudo dist/backupctl-linux-amd64 install
    （與先前的 `install.sh` 相同）；
 2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
    複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
-   Dockerfile 與 `GUIDE.html`，以及建置並測試過的 per-release Docker helper image
+   Dockerfile，以及建置並測試過的 per-release Docker helper image
    標籤（`volume-helper-image`）；
 3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
 4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
@@ -211,10 +217,10 @@ helper image）。
 安裝器只有在 binary、Docker helper、launcher 與 systemd units 全部準備完成後才
 原子切換 `current`；失敗時目前版本仍維持啟用。
 
-升級後可由桌面使用者開啟目前版本隨附的離線指南與設定檔編輯器：
+指南與設定檔編輯器在網頁介面內（見「網頁介面」）；顯示網址：
 
 ```bash
-backupctl docs
+sudo backupctl web url
 ```
 
 接著：
@@ -376,7 +382,7 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
   進行但標記為 best-effort，例如服務已停用時的 `docker exec ... pg_dump`。無法判斷
   容器狀態（例如 Docker daemon 無回應）時仍會執行 action 並警告。`actions.restore`
   不接受此欄位。
-  完整欄位、writer 判定與 Btrfs 限制請見 `GUIDE.html`。
+  完整欄位、writer 判定與 Btrfs 限制請見網頁介面的指南。
 
 從預設加密檔（目前目錄的 `configs/homelab-backup-configs.zip.age`）放回系統，依提示
 貼入 SSH 私鑰並解密：
@@ -519,6 +525,4 @@ rollback，因此不支援由這個流程直接覆寫；請將它視為獨立管
 
 請以實際輸出的 restore ID 與審核後選定的服務目錄取代範例值。只有部分 target
 存在的混合狀態一律拒絕。歷史 snapshot、刪除與 restore workspace 清理方式請見
-`GUIDE.html`。
-
-完整說明請開啟 `GUIDE.html`。
+網頁介面的指南。災難復原所需的步驟都寫在本 README，主機無法開啟網頁時也能照做。

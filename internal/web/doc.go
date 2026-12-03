@@ -9,6 +9,11 @@
 //     Origin checks, body limits, sessions and CSRF.
 //   - api_session.go: sign-in, sign-out and the session endpoints.
 //   - static.go: the embedded web app (webui/dist, or the placeholder).
+//   - status.go: GET /api/dashboard, built in process from the pure
+//     functions "status" uses (manifests, state, due, staleness, lock
+//     holder) plus one "systemctl show" for the units.
+//   - snapshots.go: GET /api/snapshots, "restic snapshots --no-lock" (no
+//     global lock, so it works during a backup; one run at a time, 60s).
 //
 // Rules: handlers never write to stdio (requests run concurrently; they log
 // through the server's logger) and never call cli.HandleInterrupt's
@@ -20,5 +25,5 @@
 // remote access, throttled sign-in and a password re-check for destructive
 // actions.
 //
-// Allowed internal imports: config, errs, security, stdio, version, web/auth.
+// Allowed internal imports: backup, backupstate, config, errs, lock, manifest, restic, runner, schedule, security, stdio, types, units, version, web/auth.
 package web

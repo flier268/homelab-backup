@@ -139,7 +139,6 @@ var parserCommands = []command{
 		description: "Print the directory tree under PATH (default: the current directory) as versioned JSON Lines for the offline config editor. " +
 			"Only names and types are read, never file contents. Symlinks are listed but not followed; sockets, FIFOs and devices are left out.",
 		positionals: []positional{{name: "path", nargs: "?", help: "directory to list (default: .)"}}},
-	{name: "docs", help: "open the offline guide and config editor in a browser"},
 	// Listed for the help; cli.Main hands "config ..." to configops.Command.
 	{name: "config",
 		help:        "export or import the age-encrypted disaster-recovery configs (config export, config import)",
@@ -152,7 +151,7 @@ var parserCommands = []command{
 	{name: "install",
 		help: "install this binary as the active release, with its systemd units and helper image (run as root)",
 		description: "Install the running backupctl binary as a new release under /usr/local/lib/homelab-backup, " +
-			"with the systemd units, the helper Dockerfile and image and, when this build embeds it, GUIDE.html. " +
+			"with the systemd units and the helper Dockerfile and image. " +
 			"Installs the required APT packages first, creates /etc/homelab-backup with a new Restic password and an " +
 			"example config.yaml when they are missing, and switches the release only after everything is ready. " +
 			"Timers are not enabled."},
@@ -191,6 +190,8 @@ var deprecatedCommands = map[string][]string{
 	"delete-snapshot":  {"snapshots", "delete"},
 	"apply":            {"restore", "apply"},
 	"cleanup-restores": {"restore", "clean"},
+	// The offline GUIDE.html is gone; the guide is part of the web UI.
+	"docs": {"web", "url"},
 }
 
 // Replacement returns argv with a deprecated command name replaced by its

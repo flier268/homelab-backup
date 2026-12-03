@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flier268/homelab-backup/internal/docs"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/maintenance"
@@ -139,31 +138,10 @@ func TestPositionalsAcrossOptions(t *testing.T) {
 	}
 }
 
-// The docs subcommand takes no options.
-func TestDocsParserAcceptsNoOptions(t *testing.T) {
-	if a := mustParse(t, "docs"); a.cmd != "docs" {
-		t.Fatal(a.cmd)
-	}
-}
-
-// docs runs without root, the config or the backup lock.
-func TestDocsRunsWithoutRootConfigOrBackupLock(t *testing.T) {
-	patch(t, &geteuid, func() int { return 1000 })
-	patch(t, &lockFile, mustNotCall[string](t, "config_lock_file"))
-	patch(t, &cfg, mustNotCall[types.GlobalConfig](t, "cfg"))
-	refuseLock(t)
-	called := 0
-	patch(t, &cmdDocs, func() error { called++; return nil })
-	if code := Main([]string{"docs"}); code != 0 || called != 1 {
-		t.Fatalf("exit %d, called %d", code, called)
-	}
-}
-
-func TestDocsAndUpgradeErrorsAreErrorLines(t *testing.T) {
+func TestUpgradeErrorsAreErrorLines(t *testing.T) {
 	patch(t, &geteuid, func() int { return 0 })
-	patch(t, &cmdDocs, func() error { return errs.New(docs.DocsFailed, "no guide") })
 	patch(t, &cmdUpg, func() error { return errs.New(upgrade.UpgradeFailed, "no release") })
-	for _, argv := range [][]string{{"docs"}, {"upgrade"}} {
+	for _, argv := range [][]string{{"upgrade"}} {
 		_, errOut := capture(t)
 		if code := Main(argv); code != 1 || strings.Count(errOut.String(), "ERROR: ") != 1 || strings.Contains(errOut.String(), "BACKUPCTL_DEBUG") {
 			t.Fatalf("%q: exit %d, %q", argv, code, errOut.String())
@@ -475,7 +453,7 @@ func TestCommandsGetTheirArguments(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		switch c.name {
-		case "docs", "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config", "web":
+		case "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config", "web":
 		default:
 			if commands[c.name] == nil {
 				t.Errorf("parser entry %q has no command", c.name)
@@ -506,6 +484,9 @@ func TestDeprecatedCommandsForwardToTheirReplacement(t *testing.T) {
 	(&trackingLock{}).install(t)
 	for old, words := range deprecatedCommands {
 		key := strings.Join(words, " ")
+		if words[0] == "web" {
+			continue // TestDocsForwardsToWebURL
+		}
 		var ran *args
 		patchCommand(t, key, func(_ types.GlobalConfig, a *args) error { ran = a; return nil })
 		argv := []string{old}
@@ -527,10 +508,31 @@ func TestDeprecatedCommandsForwardToTheirReplacement(t *testing.T) {
 	}
 }
 
+// "docs" opened the offline GUIDE.html; it now prints the web UI address.
+func TestDocsForwardsToWebURL(t *testing.T) {
+	var got []string
+	patch(t, &webCommand, func(a []string) error { got = a; return nil })
+	_, errOut := capture(t)
+	if code := Main([]string{"docs"}); code != 0 || !reflect.DeepEqual(got, []string{"url"}) {
+		t.Fatalf("exit %d, web %q", code, got)
+	}
+	want := "WARNING: \"backupctl docs\" is deprecated and will be removed in " + RemovedIn + "; use \"backupctl web url\"\n"
+	if errOut.String() != want {
+		t.Fatalf("%q", errOut.String())
+	}
+}
+
 // Every deprecated name points at a real command, and no new name is
 // itself deprecated.
 func TestDeprecatedNamesAreConsistent(t *testing.T) {
 	for old, words := range deprecatedCommands {
+		if words[0] == "web" {
+			// "web ..." is dispatched before the parser.
+			if findCommand("web") == nil {
+				t.Errorf("%s -> %v: no web command", old, words)
+			}
+			continue
+		}
 		if findCommand(strings.Join(words, " ")) == nil {
 			t.Errorf("%s -> %v: no such command", old, words)
 		}
@@ -540,7 +542,7 @@ func TestDeprecatedNamesAreConsistent(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		if _, ok := commands[c.name]; !ok && !map[string]bool{
-			"status": true, "inventory": true, "docs": true, "config": true, "web": true, "upgrade": true,
+			"status": true, "inventory": true, "config": true, "web": true, "upgrade": true,
 			"install": true, "uninstall": true, "notify-failure": true,
 		}[c.name] {
 			t.Errorf("%s has no handler", c.name)

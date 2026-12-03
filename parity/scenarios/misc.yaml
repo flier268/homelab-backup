@@ -96,7 +96,7 @@ scenarios:
   release: {version: "999.0.0", sums_status: 404}
   expect_exit: 1
 
-- name: docs-not-installed
-  description: docs outside an installed release is an error
+- name: docs-deprecated
+  description: docs (the removed offline guide) warns and forwards to "web url", which needs root
   command: [docs]
   expect_exit: 1

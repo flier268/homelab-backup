@@ -11,6 +11,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flier268/homelab-backup/internal/backupstate"
+	"github.com/flier268/homelab-backup/internal/lock"
+	"github.com/flier268/homelab-backup/internal/manifest"
+	"github.com/flier268/homelab-backup/internal/restic"
+	"github.com/flier268/homelab-backup/internal/runner"
+	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/web/auth"
 )
 
@@ -26,6 +32,17 @@ type Server struct {
 	// pass the throttle before the first failure is recorded, and the
 	// PBKDF2 work stays one core at a time.
 	verify sync.Mutex
+	// snapshotsBusy allows one restic snapshots run at a time.
+	snapshotsBusy sync.Mutex
+
+	// Seams replaced by tests.
+	run        runner.Func
+	loadConfig func() (types.GlobalConfig, error)
+	now        func() time.Time
+	manifests  func(types.GlobalConfig, bool, func(string, error)) ([]types.ServiceManifest, error)
+	loadState  backupstate.StateLoader
+	lockHolder func(string) (*lock.HolderInfo, error)
+	resticEnv  func(types.GlobalConfig) (map[string]string, error)
 }
 
 // NewServer returns a server for settings, the password file at
@@ -33,12 +50,19 @@ type Server struct {
 // failures) go to logOut.
 func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.Writer) *Server {
 	return &Server{
-		settings: settings,
-		password: auth.PasswordFile{Path: passwordPath},
-		sessions: auth.NewSessions(settings.Idle, settings.MaxAge),
-		throttle: auth.NewThrottle(),
-		static:   static,
-		log:      log.New(logOut, "web: ", 0),
+		settings:   settings,
+		password:   auth.PasswordFile{Path: passwordPath},
+		sessions:   auth.NewSessions(settings.Idle, settings.MaxAge),
+		throttle:   auth.NewThrottle(),
+		static:     static,
+		log:        log.New(logOut, "web: ", 0),
+		run:        runner.Run,
+		loadConfig: loadConfig,
+		now:        time.Now,
+		manifests:  manifest.Manifests,
+		loadState:  backupstate.LoadState,
+		lockHolder: lock.Holder,
+		resticEnv:  restic.Env,
 	}
 }
 
@@ -46,6 +70,7 @@ func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.W
 func (s *Server) SetClock(now func() time.Time) {
 	s.sessions.Now = now
 	s.throttle.Now = now
+	s.now = now
 }
 
 // Handler returns the complete handler: security middleware around the
@@ -59,6 +84,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/logout", s.authed(s.handleLogout))
 	mux.Handle("GET /api/session", s.authed(s.handleSession))
 	mux.Handle("POST /api/session/refresh", s.authed(s.handleSession))
+	mux.Handle("GET /api/dashboard", s.authed(func(w http.ResponseWriter, _ *http.Request, _ string, _ auth.Session) {
+		writeJSON(w, http.StatusOK, s.dashboard(s.now()))
+	}))
+	mux.Handle("GET /api/snapshots", s.authed(s.handleSnapshots))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})

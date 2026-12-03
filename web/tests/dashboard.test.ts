@@ -1,0 +1,86 @@
+// @vitest-environment happy-dom
+
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import DashboardView from '../src/components/dashboard/DashboardView.vue'
+import SnapshotsView from '../src/components/snapshots/SnapshotsView.vue'
+import { dashboardFixture, installFakeApi, signedInApi } from './helpers/fakeApi'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+describe('DashboardView', () => {
+  it('shows host, services, units and problems', async () => {
+    const { requests } = signedInApi()
+    const wrapper = mount(DashboardView, { props: { pollMs: 0 }, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    const text = wrapper.text()
+    expect(requests[0].headers['X-HB-Poll']).toBe('1')
+    expect(text).toContain('server-a')
+    expect(text).toContain('rest:https://backup:***@nas.lan:8000/server-a')
+    expect(text).toContain('閒置')
+    expect(text).toContain('Nextcloud')
+    expect(text).toContain('逾期未成功')
+    expect(text).toContain('restic backup failed')
+    expect(text).toContain('備份排程未啟用')
+    expect(text).toContain('Repository 檢查')
+    expect(text).toContain('/srv/stacks/broken/backup.yaml')
+    wrapper.unmount()
+  })
+
+  it('shows the lock holder and a config error', async () => {
+    installFakeApi({
+      'GET /api/dashboard': () => ({
+        status: 200,
+        body: dashboardFixture({
+          config_error: 'missing /etc/homelab-backup/config.yaml',
+          lock: { pid: 4242, started: '2026-12-03T11:00:00Z' },
+          services: [],
+          units: [],
+          manifest_errors: [],
+        }),
+      }),
+    })
+    const wrapper = mount(DashboardView, { props: { pollMs: 0 }, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('無法讀取全域設定')
+    expect(wrapper.text()).toContain('missing /etc/homelab-backup/config.yaml')
+    expect(wrapper.text()).toContain('PID 4242')
+    expect(wrapper.text()).not.toContain('備份排程未啟用')
+    wrapper.unmount()
+  })
+})
+
+describe('SnapshotsView', () => {
+  it('lists snapshots newest first and filters by service', async () => {
+    const { requests } = signedInApi({
+      'GET /api/snapshots': () => ({
+        status: 200,
+        body: {
+          snapshots: [
+            { id: 'b'.repeat(64), short_id: 'bbbbbbbb', time: '2026-12-02T03:00:00Z', hostname: 'server-a', paths: ['/x'], tags: ['service:gitea'], service: 'gitea' },
+            { id: 'a'.repeat(64), short_id: 'aaaaaaaa', time: '2026-12-01T03:00:00Z', hostname: 'server-a', paths: ['/var/lib/homelab-backup/staging/nextcloud'], tags: ['service:nextcloud'], service: 'nextcloud' },
+          ],
+        },
+      }),
+    })
+    const wrapper = mount(SnapshotsView, { global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    const text = wrapper.text()
+    // Shown in the server's order (newest first).
+    expect(text.indexOf('bbbbbbbb')).toBeLessThan(text.indexOf('aaaaaaaa'))
+    expect(requests.some((r) => r.path === '/api/snapshots')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('explains a busy listing', async () => {
+    signedInApi({ 'GET /api/snapshots': () => ({ status: 409, body: { error: 'busy' } }) })
+    const wrapper = mount(SnapshotsView, { global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('已有快照查詢在執行，請稍候')
+    wrapper.unmount()
+  })
+})

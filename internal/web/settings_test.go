@@ -52,9 +52,11 @@ func TestParseSettings(t *testing.T) {
 }
 
 func TestLoadSettingsMissingFileMeansDefaults(t *testing.T) {
-	s, err := LoadSettings(t.TempDir() + "/web.yaml")
-	if err != nil || s.Listen != DefaultListen {
-		t.Fatalf("%+v %v", s, err)
+	for _, path := range []string{t.TempDir() + "/web.yaml", t.TempDir() + "/missing-dir/web.yaml"} {
+		s, err := LoadSettings(path)
+		if err != nil || s.Listen != DefaultListen {
+			t.Fatalf("%s: %+v %v", path, s, err)
+		}
 	}
 }
 

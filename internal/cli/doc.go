@@ -9,7 +9,7 @@
 // "web ..." goes to web.Command the same way.
 //
 // The "inventory" subcommand prints treelist's directory listing for the
-// config editor and, like "docs", needs neither root, config nor the lock.
+// config editor and needs neither root, config nor the lock.
 //
-// Allowed internal imports: backup, config, configops, docs, errs, install, lock, maintenance, restore, runner, stdio, treelist, types, upgrade, version, web.
+// Allowed internal imports: backup, config, configops, errs, install, lock, maintenance, restore, runner, stdio, treelist, types, upgrade, version, web.
 package cli

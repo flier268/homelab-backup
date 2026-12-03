@@ -87,11 +87,10 @@ func newHost(t *testing.T) *host {
 	}
 	self := filepath.Join(t.TempDir(), "backupctl-linux-amd64")
 	must(t, os.WriteFile(self, []byte("backupctl binary"), 0o755))
-	saved := []any{root, rootUID, rootGID, selfExecutable, guide}
+	saved := []any{root, rootUID, rootGID, selfExecutable}
 	root, rootUID, rootGID, selfExecutable = h.root, os.Geteuid(), os.Getegid(), self
-	guide = []byte("<html>guide</html>")
 	t.Cleanup(func() {
-		root, rootUID, rootGID, selfExecutable, guide = saved[0].(string), saved[1].(int), saved[2].(int), saved[3].(string), saved[4].([]byte)
+		root, rootUID, rootGID, selfExecutable = saved[0].(string), saved[1].(int), saved[2].(int), saved[3].(string)
 	})
 	h.out, h.err = &bytes.Buffer{}, &bytes.Buffer{}
 	t.Cleanup(stdio.Swap(h.out, h.err))
@@ -211,7 +210,7 @@ func (h *host) argvs(prefix string) [][]string {
 }
 
 // Install publishes one release with the binary, lease,
-// guide, Dockerfile and helper metadata as current, running the
+// Dockerfile and helper metadata as current, running the
 // expected commands in order.
 func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	h := newHost(t)
@@ -235,7 +234,6 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	}{
 		"backupctl":               {"backupctl binary", 0o755},
 		".lease":                  {"", 0o644},
-		"GUIDE.html":              {"<html>guide</html>", 0o644},
 		"Dockerfile.volume-rsync": {readRepo(t, "Dockerfile.volume-rsync"), 0o644},
 	} {
 		path := filepath.Join(release, name)
@@ -656,15 +654,12 @@ func TestCurrentMustBeASymlinkIntoTheReleaseStore(t *testing.T) {
 	}
 }
 
-func TestInstallWithoutAnEmbeddedGuideWarns(t *testing.T) {
+// The offline guide is gone: the web UI is part of the binary.
+func TestInstallWritesNoGuide(t *testing.T) {
 	h := newHost(t)
-	guide = nil
 	release := h.mustInstall()
 	if exists(filepath.Join(release, "GUIDE.html")) {
 		t.Error("GUIDE.html installed")
-	}
-	if !strings.Contains(h.err.String(), "built without GUIDE.html") {
-		t.Errorf("stderr = %q", h.err.String())
 	}
 }
 

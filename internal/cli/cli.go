@@ -11,7 +11,6 @@ import (
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/configops"
-	"github.com/flier268/homelab-backup/internal/docs"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/install"
 	"github.com/flier268/homelab-backup/internal/lock"
@@ -31,7 +30,6 @@ var (
 	cfg      = config.Cfg
 	lockFile = config.LockFile
 	acquire  = lock.Acquire
-	cmdDocs  = docs.CmdDocs
 	cmdUpg   = upgrade.CmdUpgrade
 	// cmdInstall and cmdUninstall run the install and uninstall commands.
 	cmdInstall   = install.Install
@@ -126,14 +124,14 @@ var interruptOnTermination = func() {
 	}()
 }
 
-// The install help says whether this build carries GUIDE.html, so a release
-// build can be checked (CI greps for "This build embeds GUIDE.html.").
+// The install help says whether this build carries the web app, so a
+// release build can be checked (CI greps for "This build embeds the web UI.").
 func init() {
 	c := findCommand("install")
-	if install.GuideEmbedded() {
-		c.description += " This build embeds GUIDE.html."
+	if _, built := web.WebApp(); built {
+		c.description += " This build embeds the web UI."
 	} else {
-		c.description += " This build does not embed GUIDE.html, so `backupctl docs` will be unavailable for the release it installs."
+		c.description += " This build does not embed the web UI; `backupctl web serve` will show a placeholder page."
 	}
 }
 
@@ -186,9 +184,6 @@ func undelivered(err error) error {
 }
 
 func dispatch(a *args) error {
-	if a.cmd == "docs" {
-		return cmdDocs()
-	}
 	if a.cmd == "inventory" {
 		// Reads only names and lstat metadata, so it works for whoever
 		// runs it in the service directory: no root, no config and no
@@ -315,7 +310,7 @@ func reportUnavailableLock(cmd string) error {
 
 // exitStatus maps the error of a run to the process exit status and prints
 // it. full is false for parse errors and config-ops, which skip the
-// docs/upgrade ERROR lines, the command-failure report and the debug hint.
+// upgrade ERROR lines, the command-failure report and the debug hint.
 func exitStatus(err error, full bool) int {
 	if err == nil {
 		return 0
@@ -327,7 +322,7 @@ func exitStatus(err error, full bool) int {
 		}
 		return exit.Code
 	}
-	if full && (errs.Is(err, docs.DocsFailed) || errs.Is(err, upgrade.UpgradeFailed)) {
+	if full && (errs.Is(err, upgrade.UpgradeFailed)) {
 		fmt.Fprintf(stdio.Err, "ERROR: %s\n", err)
 		return 1
 	}

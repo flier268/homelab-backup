@@ -4,11 +4,10 @@
 # binaries (each a complete installer: sudo ./backupctl-linux-amd64 install)
 # with their own checksum file:
 #
-#   scripts/build-release-archive.sh VERSION REV GUIDE_HTML BIN_DIR OUT_DIR
+#   scripts/build-release-archive.sh VERSION REV BIN_DIR OUT_DIR
 #
 #   VERSION     X.Y.Z; must equal internal/version/version.go at REV
 #   REV         the commit to archive (git archive REV)
-#   GUIDE_HTML  the built single-file guide (docs/dist/GUIDE.html)
 #   BIN_DIR     directory with backupctl-linux-amd64 and backupctl-linux-arm64
 #               (scripts/go-test.sh build)
 #   OUT_DIR     receives homelab-backup-VERSION.tar.gz, SHA256SUMS,
@@ -23,7 +22,6 @@
 # directory, which `backupctl upgrade` requires along with its install.sh):
 #
 #   homelab-backup-VERSION/                 the tracked files at REV
-#   homelab-backup-VERSION/GUIDE.html       0644
 #   homelab-backup-VERSION/dist/backupctl-linux-amd64   0755, static
 #   homelab-backup-VERSION/dist/backupctl-linux-arm64   0755, static
 #
@@ -31,14 +29,14 @@
 # upgrade` runs `/bin/bash install.sh` in the unpacked root) picks
 # dist/backupctl-linux-<arch> for the host and runs its `install`. Needs GNU
 # tar, git, gzip and sha256sum; runs on the release CI runner (Linux, amd64,
-# so the amd64 binary's --version and embedded guide are checked too).
+# so the amd64 binary's --version and embedded web UI are checked too).
 set -euo pipefail
 
-if (($# != 5)); then
-  sed -n '2,34p' "$0" >&2
+if (($# != 4)); then
+  sed -n '2,32p' "$0" >&2
   exit 2
 fi
-version=$1 rev=$2 guide=$3 bin_dir=$4 out_dir=$5
+version=$1 rev=$2 bin_dir=$3 out_dir=$4
 root="homelab-backup-$version"
 
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: version must be X.Y.Z: $version" >&2; exit 1; }
@@ -63,12 +61,11 @@ if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
     exit 1
   }
   help="$("$bin_dir/backupctl-linux-amd64" install --help)"
-  if [[ "$help" != *'This build embeds GUIDE.html.'* ]]; then
-    echo 'ERROR: the amd64 binary does not embed GUIDE.html (build with HOMELAB_REQUIRE_GUIDE=1 scripts/go-test.sh build)' >&2
+  if [[ "$help" != *'This build embeds the web UI.'* ]]; then
+    echo 'ERROR: the amd64 binary does not embed the web UI (build with HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build)' >&2
     exit 1
   fi
 fi
-[[ -f "$guide" ]] || { echo "ERROR: missing $guide" >&2; exit 1; }
 
 mkdir -p "$out_dir"
 archive="$out_dir/$root.tar"
@@ -81,7 +78,6 @@ git -c tar.umask=0022 archive \
   .
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
-install -m 0644 "$guide" "$stage/GUIDE.html"
 install -d -m 0755 "$stage/dist"
 for arch in amd64 arm64; do
   install -m 0755 "$bin_dir/backupctl-linux-$arch" "$stage/dist/backupctl-linux-$arch"
@@ -91,7 +87,7 @@ tar --append \
   --owner=0 --group=0 --numeric-owner --no-recursion \
   --transform="s|^|$root/|" \
   -C "$stage" \
-  GUIDE.html dist dist/backupctl-linux-amd64 dist/backupctl-linux-arm64
+  dist dist/backupctl-linux-amd64 dist/backupctl-linux-arm64
 gzip --no-name "$archive"
 (cd "$out_dir" && sha256sum "$root.tar.gz" > SHA256SUMS)
 for arch in amd64 arm64; do

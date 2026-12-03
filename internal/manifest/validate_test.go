@@ -372,7 +372,7 @@ func TestDocumentedServiceExamplesAreRuntimeValid(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no examples found: %v", err)
 	}
-	files = append(files, "../../docs/tests/fixtures/backup.yaml")
+	files = append(files, "../../web/tests/fixtures/backup.yaml")
 	for _, file := range files {
 		v, err := config.LoadYAML(file, false)
 		if err != nil {
