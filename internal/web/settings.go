@@ -25,6 +25,10 @@ func SettingsPath() string { return filepath.Join(Dir, "web.yaml") }
 // PasswordPath is the administrator password hash.
 func PasswordPath() string { return filepath.Join(Dir, "admin-password") }
 
+// FactorsPath holds the sign-in factors besides the password (TOTP and
+// passkeys); NewServer derives the same name from the password path.
+func FactorsPath() string { return filepath.Join(Dir, "factors.json") }
+
 // StateDir holds the task records and the audit log. It is a variable
 // for tests.
 var StateDir = "/var/lib/homelab-backup/web"
@@ -263,6 +267,10 @@ func (s Settings) URL() string {
 	scheme := "http"
 	if s.TLS() {
 		scheme = "https"
+	} else if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		// The same server, but passkeys need a host name (and plain
+		// http is a secure context only on localhost).
+		host = "localhost"
 	}
 	return fmt.Sprintf("%s://%s/", scheme, net.JoinHostPort(host, port))
 }

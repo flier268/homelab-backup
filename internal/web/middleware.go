@@ -60,7 +60,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			}
 		}
 		limit := int64(maxBody)
-		if r.URL.Path == "/api/login" {
+		if r.URL.Path == "/api/login" || strings.HasPrefix(r.URL.Path, "/api/login/") {
 			limit = maxLoginBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)

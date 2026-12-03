@@ -68,6 +68,13 @@ type Server struct {
 	startAuthorize func(dir string, args []string) (rcloneAuth, error)
 	// defaultLock is the global lock when config.yaml cannot be read.
 	defaultLock string
+
+	// Sign-in factors besides the password (TOTP, passkeys): the file
+	// next to the password file, its read-modify-write lock, and the
+	// short-lived ceremony state.
+	factorsPath string
+	factorsMu   sync.Mutex
+	mfa         *mfaState
 }
 
 // NewServer returns a server for settings, the password file at
@@ -95,6 +102,8 @@ func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.W
 		defaultLock:     defaultLockFile(),
 		startRcd:        startRcd,
 		startAuthorize:  startAuthorize,
+		factorsPath:     filepath.Join(filepath.Dir(passwordPath), "factors.json"),
+		mfa:             newMFAState(),
 	}
 	s.audit = &Audit{Path: filepath.Join(StateDir, "audit.log"), Log: s.log, Now: func() time.Time { return s.now() }}
 	return s
@@ -119,6 +128,17 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/login/totp", s.handleLoginTOTP)
+	mux.HandleFunc("GET /api/login/methods", s.handleLoginMethods)
+	mux.HandleFunc("POST /api/login/passkey/options", s.handlePasskeyLoginOptions)
+	mux.HandleFunc("POST /api/login/passkey", s.handlePasskeyLogin)
+	mux.Handle("GET /api/mfa", s.authed(s.handleMFA))
+	mux.Handle("POST /api/mfa/totp/setup", s.authed(s.handleTOTPSetup))
+	mux.Handle("POST /api/mfa/totp/enable", s.authed(s.handleTOTPEnable))
+	mux.Handle("POST /api/mfa/totp/disable", s.authed(s.handleTOTPDisable))
+	mux.Handle("POST /api/mfa/passkeys/options", s.authed(s.handlePasskeyOptions))
+	mux.Handle("POST /api/mfa/passkeys", s.authed(s.handlePasskeyAdd))
+	mux.Handle("POST /api/mfa/passkeys/{id}/remove", s.authed(s.handlePasskeyRemove))
 	mux.Handle("POST /api/logout", s.authed(s.handleLogout))
 	mux.Handle("GET /api/session", s.authed(s.handleSession))
 	mux.Handle("POST /api/session/refresh", s.authed(s.handleSession))

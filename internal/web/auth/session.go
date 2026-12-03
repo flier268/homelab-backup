@@ -98,6 +98,19 @@ func (s *Sessions) Delete(id string) {
 	delete(s.sessions, key(id))
 }
 
+// EndOthers ends every session except keep (the browser that changed
+// the sign-in factors).
+func (s *Sessions) EndOthers(keep string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := key(keep)
+	for id := range s.sessions {
+		if id != k {
+			delete(s.sessions, id)
+		}
+	}
+}
+
 // Len returns the number of stored sessions, expired ones included.
 func (s *Sessions) Len() int {
 	s.mu.Lock()

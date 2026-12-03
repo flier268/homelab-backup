@@ -162,7 +162,7 @@ func Main(argv []string) int {
 		return exitStatus(undelivered(configCommand(argv[1:])), true)
 	}
 	if len(argv) > 0 && argv[0] == "web" {
-		// "web serve|passwd|url" parse their own options and check root
+		// "web serve|passwd|2fa|url" parse their own options and check root
 		// themselves; serve runs for days and must not hold the global lock.
 		return exitStatus(undelivered(webCommand(argv[1:])), false)
 	}

@@ -146,7 +146,7 @@ var parserCommands = []command{
 	// Listed for the help; cli.Main hands "web ..." to web.Command.
 	{name: "web",
 		help:        "run the web UI or set its password (web serve, web passwd, web url)",
-		positionals: []positional{{name: "action", nargs: "1", help: "serve, passwd or url; see backupctl web --help"}}},
+		positionals: []positional{{name: "action", nargs: "1", help: "serve, passwd, 2fa or url; see backupctl web --help"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
 	{name: "install",
 		help: "install this binary as the active release, with its systemd units and helper image (run as root)",

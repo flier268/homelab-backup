@@ -6,7 +6,12 @@
 //     lifetime and a per-session CSRF token; only a hash of the session ID
 //     is kept;
 //   - throttle.go: login failure throttling per client address and
-//     globally, checked before any password is hashed.
+//     globally, checked before any password is hashed;
+//   - totp.go: RFC 6238 one-time codes (authenticator apps) as a second
+//     step after the password, each code accepted once;
+//   - webauthn.go: passkey registration and sign-in checks ("none"
+//     attestation, ES256, EdDSA and RS256), standard library only;
+//   - factors.go: the private file holding the TOTP secret and passkeys.
 //
 // Nothing here prints; the server logs.
 //

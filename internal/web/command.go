@@ -34,12 +34,16 @@ var (
 // Usage is the help text of "backupctl web".
 const Usage = `usage: backupctl web serve [--task-backend=auto|systemd|child]
        backupctl web passwd [--stdin]
+       backupctl web 2fa status|reset
        backupctl web url
 
   serve    run the web UI (normally the homelab-backup-web service);
            tasks run as transient systemd units (auto: when systemd runs)
            or, with child, as child processes that end with the server
   passwd   set the administrator password (asked twice; --stdin reads one line)
+  2fa      status: show the sign-in factors (authenticator app, passkeys);
+           reset: remove them all, for a lost phone or passkey (the
+           password alone signs in again; set them up again in Settings)
   url      print the address to open in a browser
 
 Settings: ` + "/etc/homelab-backup-web/web.yaml" + ` (listen, idle_timeout, session_max_age,
@@ -100,6 +104,14 @@ func Command(argv []string) error {
 			return err
 		}
 		return Passwd(fromStdin)
+	case "2fa":
+		if len(argv) != 2 || (argv[1] != "status" && argv[1] != "reset") {
+			return usageError("web 2fa takes status or reset")
+		}
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		return TwoFactor(argv[1])
 	case "url":
 		if err := noArgs(argv); err != nil {
 			return err
@@ -251,6 +263,46 @@ func Passwd(fromStdin bool) error {
 		return err
 	}
 	fmt.Fprintf(stdio.Out, "The web UI password is set (%s). Signed-in browsers must sign in again.\n", PasswordPath())
+	return nil
+}
+
+// TwoFactor shows ("status") or removes ("reset") the sign-in factors.
+// A running server reads the file on every sign-in, so a reset applies at
+// once; signed-in browsers stay signed in.
+func TwoFactor(action string) error {
+	file := auth.FactorsFile{Path: FactorsPath()}
+	factors, err := file.Load()
+	if err != nil && action == "status" {
+		return err
+	}
+	if action == "reset" {
+		if rmErr := os.Remove(file.Path); rmErr != nil {
+			if os.IsNotExist(rmErr) {
+				fmt.Fprintln(stdio.Out, "No sign-in factors were set; nothing to reset.")
+				return nil
+			}
+			return errs.FromOS(rmErr)
+		}
+		if err != nil {
+			fmt.Fprintf(stdio.Out, "Removed the unreadable %s; the password alone signs in.\n", file.Path)
+			return nil
+		}
+		app := "no authenticator app"
+		if factors.TOTP != nil {
+			app = "the authenticator app"
+		}
+		fmt.Fprintf(stdio.Out, "Removed %s and %d passkey(s); the password alone signs in.\n", app, len(factors.Passkeys))
+		return nil
+	}
+	if factors.TOTP != nil {
+		fmt.Fprintf(stdio.Out, "Authenticator app: on (since %s)\n", factors.TOTP.Enabled.Format("2006-01-02 15:04"))
+	} else {
+		fmt.Fprintln(stdio.Out, "Authenticator app: off")
+	}
+	fmt.Fprintf(stdio.Out, "Passkeys: %d\n", len(factors.Passkeys))
+	for _, p := range factors.Passkeys {
+		fmt.Fprintf(stdio.Out, "  %s (%s, added %s)\n", p.Name, p.RPID, p.Created.Format("2006-01-02"))
+	}
 	return nil
 }
 

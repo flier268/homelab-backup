@@ -377,7 +377,7 @@ func (in *installer) publish() error {
 	}
 	fmt.Fprintln(stdio.Out, "Installed. Timers are not enabled yet.")
 	fmt.Fprintln(stdio.Out, "Web UI: sudo backupctl web passwd, then sudo systemctl enable --now "+WebService+
-		", then open http://127.0.0.1:8765/ (from another computer: ssh -L 8765:127.0.0.1:8765 this-host).")
+		", then open http://localhost:8765/ (from another computer: ssh -L 8765:127.0.0.1:8765 this-host).")
 	return nil
 }
 

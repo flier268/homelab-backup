@@ -48,10 +48,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, session := s.sessions.Create(identity)
-	s.setCookie(w, r, id)
-	s.audit.Record(clientAddress(r), "login", "")
-	writeJSON(w, http.StatusOK, s.info(session))
+	s.factorsMu.Lock()
+	factors, ok := s.loadFactors(w)
+	s.factorsMu.Unlock()
+	if !ok {
+		return
+	}
+	if factors.TOTP != nil {
+		s.secondStep(w, r, identity)
+		return
+	}
+	s.startSession(w, r, identity, "login")
 }
 
 // checkPassword verifies the administrator password that password()

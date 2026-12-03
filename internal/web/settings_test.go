@@ -62,7 +62,7 @@ func TestLoadSettingsMissingFileMeansDefaults(t *testing.T) {
 
 func TestURL(t *testing.T) {
 	s := DefaultSettings()
-	if s.URL() != "http://127.0.0.1:8765/" {
+	if s.URL() != "http://localhost:8765/" {
 		t.Error(s.URL())
 	}
 	s.Listen, s.TLSCert = "[::1]:443", "/c"
