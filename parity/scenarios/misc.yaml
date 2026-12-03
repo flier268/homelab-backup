@@ -97,6 +97,6 @@ scenarios:
   expect_exit: 1
 
 - name: docs-deprecated
-  description: docs (the removed offline guide) warns and forwards to "web url", which needs root
+  description: docs (the removed offline guide) warns and forwards to "web url", which prints the default address
   command: [docs]
-  expect_exit: 1
+  expect_exit: 0

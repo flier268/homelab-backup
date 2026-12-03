@@ -2274,7 +2274,7 @@ phase_gounit() {
   mkdir -p "$root_tree" "$user_tree"
   local tree
   for tree in "$root_tree" "$user_tree"; do
-    tar -C "$ROOT_DIR" --exclude=./dist --exclude=./docs/node_modules \
+    tar -C "$ROOT_DIR" --exclude=./dist --exclude=./web/node_modules --exclude=./web/dist \
       -cf - . | tar -C "$tree" -xf -
   done
   chmod 0700 "$root_tree"

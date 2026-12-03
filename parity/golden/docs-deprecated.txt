@@ -1,7 +1,7 @@
 scenario: docs-deprecated
-description: docs (the removed offline guide) warns and forwards to "web url", which needs root
+description: docs (the removed offline guide) warns and forwards to "web url", which prints the default address
 command: backupctl docs
-exit: 1
+exit: 0
 
 == calls ==
 
@@ -11,7 +11,6 @@ exit: 1
 
 == stderr (selected lines) ==
 WARNING: []
-ERROR: []
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)
