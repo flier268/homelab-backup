@@ -90,6 +90,9 @@ export type TaskKind =
   | 'repo-init'
   | 'restore'
 
+/** The kinds that need the admin password and a typed confirmation word. */
+export type DestructiveKind = 'restore-apply' | 'snapshot-delete' | 'restore-clean'
+
 export type TaskStatus = 'starting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost'
 
 export interface TaskRequest {
@@ -99,9 +102,15 @@ export interface TaskRequest {
   dry_run?: boolean
 }
 
+/** POST /api/tasks for a destructive kind. */
+export type DestructiveRequest =
+  | { kind: 'restore-apply'; services: [string]; restore_id: string; start: boolean; confirm: string; admin_password: string }
+  | { kind: 'snapshot-delete'; services: [string]; snapshot: string; prune: boolean; confirm: string; admin_password: string }
+  | { kind: 'restore-clean'; targets: string[]; confirm: string; admin_password: string }
+
 export interface TaskInfo {
   id: string
-  kind: TaskKind
+  kind: TaskKind | DestructiveKind
   services?: string[]
   snapshot?: string
   dry_run?: boolean
@@ -119,7 +128,7 @@ export interface TaskOverview {
   backend: string
   survives_restart: boolean
   unavailable: string | null
-  kinds: TaskKind[]
+  kinds: (TaskKind | DestructiveKind)[]
   tasks: TaskInfo[]
 }
 
@@ -253,4 +262,23 @@ export interface RcloneWizardStep {
   done: boolean
   /** Keys of the finished remote (values are never sent). */
   keys: string[]
+}
+
+/** GET /api/restores: one restore_root/SERVICE/RESTORE_ID directory. */
+export interface DownloadedRestore {
+  service: string
+  id: string
+  path: string
+  created_at: string | null
+}
+
+export interface RestoreList {
+  restore_root: string
+  restores: DownloadedRestore[]
+}
+
+/** GET /api/units/{unit}/log. */
+export interface UnitLog {
+  unit: string
+  log: string
 }

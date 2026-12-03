@@ -2,7 +2,7 @@
 // internal/web/tasks (Argv) so the dialog can preview it.
 
 import { apiRequest } from '../api/client'
-import type { TaskInfo, TaskKind, TaskRequest, TaskStatus } from '../api/types'
+import type { DestructiveKind, TaskInfo, TaskKind, TaskRequest, TaskStatus } from '../api/types'
 import { routeHash } from '../composables/useHashNavigation'
 
 export const TASK_KINDS: { kind: TaskKind; label: string; hint: string }[] = [
@@ -16,8 +16,15 @@ export const TASK_KINDS: { kind: TaskKind; label: string; hint: string }[] = [
   { kind: 'restore', label: '下載還原', hint: '只下載到 restore_root，不會覆寫服務資料。' },
 ]
 
-export function kindLabel(kind: TaskKind): string {
-  return TASK_KINDS.find((k) => k.kind === kind)?.label ?? kind
+/** Started only from their own pages, behind ConfirmDestructiveDialog. */
+const DESTRUCTIVE_LABELS: Record<DestructiveKind, string> = {
+  'restore-apply': '套用還原',
+  'snapshot-delete': '刪除快照',
+  'restore-clean': '刪除下載的還原',
+}
+
+export function kindLabel(kind: TaskKind | DestructiveKind): string {
+  return TASK_KINDS.find((k) => k.kind === kind)?.label ?? DESTRUCTIVE_LABELS[kind as DestructiveKind] ?? kind
 }
 
 /** The backupctl arguments the server will run for request. */

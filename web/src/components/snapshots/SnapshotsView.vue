@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, Snapshot, SnapshotList } from '../../api/types'
+import { destructiveArgv, snapshotDeleteRequest, startDestructiveTask, type Confirmation } from '../../domain/destructive'
 import { formatTime } from '../../domain/format'
 import { startTask } from '../../domain/tasks'
+import ConfirmDestructiveDialog from '../shared/ConfirmDestructiveDialog.vue'
 
 const services = ref<string[]>([])
 const service = ref('')
@@ -60,6 +62,30 @@ async function restore(row: Snapshot): Promise<void> {
   }
 }
 
+// The snapshot being deleted (only snapshots with a service tag).
+const deleting = ref<(Snapshot & { service: string }) | null>(null)
+const deleteOpen = ref(false)
+const prune = ref(false)
+
+function openDelete(row: Snapshot): void {
+  if (!row.service) return
+  deleting.value = { ...row, service: row.service }
+  prune.value = false
+  deleteOpen.value = true
+}
+
+const deleteCommand = computed(() => {
+  const s = deleting.value
+  if (!s) return ''
+  return `backupctl ${destructiveArgv(snapshotDeleteRequest(s.service, s.id, prune.value, { confirm: '', adminPassword: '' })).join(' ')}`
+})
+
+async function deleteSnapshot(c: Confirmation): Promise<void> {
+  const s = deleting.value
+  if (!s) return
+  await startDestructiveTask(snapshotDeleteRequest(s.service, s.id, prune.value, c))
+}
+
 onMounted(() => {
   void loadServices()
   void load()
@@ -106,12 +132,30 @@ onMounted(() => {
             <el-tag v-for="t in row.tags" :key="t" size="small" type="info" class="snapshot-tag">{{ t }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="" width="120">
+        <el-table-column label="" width="170">
           <template #default="{ row }">
-            <el-button v-if="row.service" size="small" @click="restore(row)">下載還原</el-button>
+            <template v-if="row.service">
+              <el-button size="small" @click="restore(row)">下載還原</el-button>
+              <el-button size="small" type="danger" plain @click="openDelete(row)">刪除</el-button>
+            </template>
           </template>
         </el-table-column>
       </el-table>
     </section>
+
+    <ConfirmDestructiveDialog
+      v-model="deleteOpen"
+      :title="`刪除 ${deleting?.service ?? ''} 的快照`"
+      :description="`從 repository 永久移除 ${deleting?.service ?? ''} 的快照 ${deleting?.short_id ?? ''}（${formatTime(deleting?.time)}）。刪除後無法復原，也無法再從這份快照還原。`"
+      :word="deleting?.service ?? ''"
+      :command="deleteCommand"
+      submit-label="刪除快照"
+      :submit="deleteSnapshot"
+    >
+      <el-checkbox v-model="prune">立即回收空間（prune）</el-checkbox>
+      <p class="muted small">
+        不勾選時只移除快照紀錄，空間在下次 repository 維護時回收；prune 需要較長時間並取得 repository 的獨佔鎖。
+      </p>
+    </ConfirmDestructiveDialog>
   </main>
 </template>

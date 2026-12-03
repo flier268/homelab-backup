@@ -1049,3 +1049,18 @@ footer {
   display: grid;
   gap: 1rem;
 }
+
+/* Destructive confirmations and unit logs */
+.confirm-destructive__options:not(:empty) {
+  margin: 12px 0;
+}
+
+.unit-log-toolbar {
+  margin-bottom: 8px;
+}
+
+.unit-log {
+  min-height: 12rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

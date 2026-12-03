@@ -5,6 +5,7 @@ import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ServiceStatus, UnitStatus } from '../../api/types'
 import { formatAgo, formatSpan, formatTime } from '../../domain/format'
 import { startTask } from '../../domain/tasks'
+import UnitLogDialog from './UnitLogDialog.vue'
 
 const props = withDefaults(defineProps<{ pollMs?: number }>(), { pollMs: 30_000 })
 
@@ -106,6 +107,14 @@ async function backupNow(service?: string): Promise<void> {
   } finally {
     starting.value = ''
   }
+}
+
+const logUnit = ref('')
+const logOpen = ref(false)
+
+function openLog(u: UnitStatus): void {
+  logUnit.value = u.unit
+  logOpen.value = true
 }
 
 function isTimer(u: UnitStatus): boolean {
@@ -286,8 +295,14 @@ function unitActive(u: UnitStatus): boolean {
           </el-table-column>
           <el-table-column label="上次觸發" min-width="180" prop="last_run" />
           <el-table-column label="下次觸發" min-width="180" prop="next_run" />
+          <el-table-column label="" width="90">
+            <template #default="{ row }">
+              <el-button size="small" @click="openLog(row)">紀錄</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </section>
     </template>
+    <UnitLogDialog v-model="logOpen" :unit="logUnit" :label="unitLabels[logUnit]" />
   </main>
 </template>

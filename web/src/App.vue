@@ -6,6 +6,7 @@ import GuideView from './components/guide/GuideView.vue'
 import LoginView from './components/login/LoginView.vue'
 import SessionWarningDialog from './components/session/SessionWarningDialog.vue'
 import SnapshotsView from './components/snapshots/SnapshotsView.vue'
+import RestoresView from './components/restores/RestoresView.vue'
 import AuditView from './components/audit/AuditView.vue'
 import TaskDetailView from './components/tasks/TaskDetailView.vue'
 import TasksView from './components/tasks/TasksView.vue'
@@ -42,6 +43,7 @@ function logout(): void {
 const navItems: { view: AppView; label: string; section?: string }[] = [
   { view: 'dashboard', label: '儀表板' },
   { view: 'snapshots', label: '快照' },
+  { view: 'restores', label: '還原' },
   { view: 'tasks', label: '任務' },
   { view: 'schedules', label: '排程' },
   { view: 'storage', label: '儲存' },
@@ -114,6 +116,7 @@ onMounted(() => {
     <template v-else>
       <DashboardView v-if="route.view === 'dashboard' || route.view === 'login'" />
       <SnapshotsView v-if="route.view === 'snapshots'" />
+      <RestoresView v-if="route.view === 'restores'" />
       <TaskDetailView v-if="route.view === 'tasks' && route.section" :id="route.section" />
       <TasksView v-else-if="route.view === 'tasks'" />
       <AuditView v-if="route.view === 'audit'" />

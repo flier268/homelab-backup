@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 
 export type AppView =
-  | 'login' | 'dashboard' | 'snapshots' | 'tasks' | 'audit' | 'editor' | 'guide'
+  | 'login' | 'dashboard' | 'snapshots' | 'restores' | 'tasks' | 'audit' | 'editor' | 'guide'
   | 'schedules' | 'storage' | 'settings' | 'setup'
 export type EditorSection = 'overview' | 'sources' | 'actions' | 'global'
 
@@ -11,7 +11,7 @@ export interface AppRoute {
 }
 
 const views: readonly AppView[] = [
-  'login', 'dashboard', 'snapshots', 'tasks', 'audit', 'editor', 'guide',
+  'login', 'dashboard', 'snapshots', 'restores', 'tasks', 'audit', 'editor', 'guide',
   'schedules', 'storage', 'settings', 'setup',
 ]
 
