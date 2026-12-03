@@ -29,14 +29,16 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 一致性模式、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
 
-編輯器會顯示可在服務根目錄執行的 `backupctl inventory` 清單命令（可改帶目錄
+路徑挑選可直接按「在伺服器掃描」列出服務目錄（`services_root` 之下，不跟隨
+symlink），或在服務根目錄執行 `backupctl inventory` 清單命令（可改帶目錄
 參數，不需要 root 或 Python）。命令輸出版本化 JSON Lines，不依賴 `ls` 的語系格式，
 並可安全表示空白、Unicode、tab 與換行；舊版 `python3` 命令產生的同格式輸出仍可匯入；
 將結果貼入或匯入編輯器後，即可把檔案標成備份、排除或不納入，再整理成多個
 source 群組。清單不含檔案內容，也不會由瀏覽器上傳。
 
-完整指南也在網頁介面內，編輯器各區會連到對應說明章節。編輯器目前仍在瀏覽器內
-編輯、下載 YAML 後再放回主機；直接存回主機的功能會在後續版本加入。前端原始碼在
+完整指南也在網頁介面內，編輯器各區會連到對應說明章節。編輯器直接從主機開啟
+`config.yaml` 與各服務的 `backup.yaml`，存檔前顯示差異（整份存檔會移除 YAML 註解，
+會先提醒；只改排程請用排程頁，其餘內容與註解都會保留）；仍可下載 YAML。前端原始碼在
 `web/`，開發方式見 `webui/README.md`：
 
 ```bash
@@ -48,7 +50,8 @@ pnpm run check    # 型別檢查、測試，並把建置結果複製到 webui/di
 
 `webui/dist` 是建置產物，已加入 `.gitignore`；`go build` 會把它嵌入 binary，沒有時
 嵌入 `webui/placeholder` 的提示頁。
-編輯器只做靜態 schema 驗證；部署設定後仍必須在目標主機執行：
+瀏覽器端只做靜態 schema 驗證，存檔時伺服器會用與 CLI 相同的驗證；Docker 相關檢查
+仍需在目標主機執行：
 
 ```bash
 sudo backupctl validate
@@ -65,10 +68,29 @@ sudo backupctl validate
 - 任務：立即備份（全部或指定服務）、檢查設定、測試／初始化／檢查儲存庫、套用保留規則並
   清理、解除過期鎖，以及「下載還原」（只下載到 `restore_root`，不覆寫服務資料）。可即時
   查看輸出、取消執行中的任務。
-- 排程：在儀表板啟用或停用四個 timers。備份 timer 要等至少一個服務成功備份過才能啟用。
-- 稽核紀錄：登入、任務啟動與取消、timer 切換。
-- 設定編輯器與完整指南。
+- 還原：列出已下載到 `restore_root` 的還原，可套用（取代服務資料，可選擇套用後啟動
+  Compose stack）或刪除；快照頁可刪除單一 snapshot（可選擇立即 prune）。這些破壞性
+  操作都要再次輸入管理員密碼，並輸入服務名稱（刪除還原則輸入 `delete`）確認。
+- 排程：在儀表板啟用或停用四個 timers，並查看各 unit 最近的 journal。備份 timer 要等
+  至少一個服務成功備份過才能啟用。排程頁可修改各服務的 cron、啟用狀態、重試與逾期
+  設定，並預覽接下來 5 次執行時間；只會改 `schedule:` 區塊，檔案其他內容與註解保留。
+- 設定：直接編輯並存回 `config.yaml` 與 `backup.yaml`（見上一節）。
+- 儲存：設定 restic 密碼（需再次輸入管理員密碼；只寫入密碼檔，不會變更 repository
+  的金鑰，用於接回既有 repository）、`repository_env_file` 的憑證（S3、B2 等），以及
+  rclone remote。這些秘密只能寫入，網頁讀不回內容，只顯示 key 名稱或 remote 名稱。
+- rclone remote 精靈：依 rclone 自己的設定問題逐題填寫，支援所有 backend。需要 OAuth
+  的服務（OneDrive、Google Drive 等）開啟登入連結登入後，瀏覽器會停在打不開的
+  `http://localhost:53682/?code=…`，把整段網址貼回網頁即可，主機上不需要瀏覽器。需要
+  rclone 1.56 以上；也可以改貼 `rclone config show NAME` 的輸出。
+- 首次設定精靈：`config.yaml` 尚未建立或仍是安裝時的範例時，引導設定主機名稱與備份
+  目的地、密碼與憑證、測試並初始化 repository、建立第一個服務、第一次備份與啟用排程。
+- 稽核紀錄：登入、任務、設定與秘密檔寫入（記錄舊版本的備份檔名，不記內容）、timer 切換。
+- 帳號：在設定頁變更管理員密碼（其他已登入的瀏覽器會登出）。
 - 登入、閒置自動登出（到期前 60 秒提醒）。
+
+網頁寫入設定檔時：檔案在載入後被 CLI 或其他人修改過會拒絕（不會覆蓋）；內容驗證失敗
+不會寫入；備份、檢查或維護正持有全域鎖時會拒絕，瀏覽器保留草稿並可在鎖釋放後自動重試。
+舊版本保留為同目錄的 `檔名.bak.時間`（最新 5 份），新檔以 0600 原子寫入。
 
 任務以 `systemd-run` 啟動為獨立的 transient unit（`homelab-backup-task-<ID>.service`），
 重新啟動或升級網頁服務不會中斷它們；取消等同在終端機按 Ctrl-C，CLI 照常清理。網頁
@@ -78,9 +100,6 @@ sudo backupctl validate
 滿 1 MiB 輪替一次）。沒有 systemd 的環境（例如容器）可用
 `backupctl web serve --task-backend=child`，此時任務是網頁程序的子程序，停止網頁服務時會先取消它們（等同 Ctrl-C，最多等 20 秒）。
 另一個備份、檢查或維護正持有全域鎖時，會寫入的任務直接拒絕，不會在背景排隊。
-
-還原後的套用（`restore apply`）、刪除 snapshot 與直接存檔設定會在後續版本加入，屆時需
-再次輸入密碼確認。
 
 ```bash
 sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
@@ -100,6 +119,26 @@ allow_remote: false      # 非 loopback 位址需 true 並設定 TLS，或明確
 tls_cert_file: ""
 tls_key_file: ""
 trusted_hosts: []        # 瀏覽器使用的其他主機名稱或 IP（反向代理、0.0.0.0 時必填）；其他 Host 一律回 421
+trusted_proxies: []      # 反向代理的 IP 或 CIDR，例如 [127.0.0.1]
+```
+
+TLS 憑證檔案更新（例如自動續期）後會自動重新載入，不必重啟服務；新憑證無法載入時沿用
+舊的並記錄在 journal。
+
+放在反向代理（Caddy、Traefik、Nginx 等）後面時，`listen` 維持 `127.0.0.1:8765`，把對外
+的主機名稱加到 `trusted_hosts`，代理的位址加到 `trusted_proxies`。只有來自這些位址的
+請求才會採信 `X-Forwarded-For`（登入節流與稽核紀錄用最右邊不屬於代理的位址）與
+`X-Forwarded-Proto`（為 `https` 時 cookie 加上 `Secure` 並送出 HSTS）。例如 Caddy：
+
+```
+backup.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+```yaml
+trusted_hosts: [backup.example.com]
+trusted_proxies: [127.0.0.1]
 ```
 
 管理員密碼等同 root 權限（服務的 hooks 以 root 執行），請勿把網頁直接暴露在網路上。
