@@ -12,6 +12,8 @@ export class ApiError extends Error {
     readonly problems: string[] = [],
     /** The ETag header (412: the file's current version). */
     readonly etag: string | null = null,
+    /** The other fields of the JSON error body (e.g. reauth_required). */
+    readonly details: Readonly<Record<string, unknown>> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -74,10 +76,15 @@ async function send(path: string, options: RequestOptions, accept: string): Prom
   if (!response.ok) {
     let message = `HTTP ${response.status}`
     let problems: string[] = []
+    let details: Record<string, unknown> = {}
     try {
       const data = (await response.json()) as { error?: unknown; problems?: unknown }
       if (typeof data.error === 'string' && data.error) message = data.error
       if (Array.isArray(data.problems)) problems = data.problems.filter((p): p is string => typeof p === 'string')
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        const { error: _error, problems: _problems, ...rest } = data as Record<string, unknown>
+        details = rest
+      }
     } catch {
       // not JSON; keep the status line
     }
@@ -88,6 +95,7 @@ async function send(path: string, options: RequestOptions, accept: string): Prom
       Number.isFinite(retry) && retry > 0 ? retry : null,
       problems,
       unquoteETag(response.headers.get('ETag')),
+      details,
     )
   }
   return response

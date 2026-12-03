@@ -286,3 +286,88 @@ export interface UnitLog {
   unit: string
   log: string
 }
+
+/** POST /api/login when the authenticator app is on: the second step. */
+export interface SecondFactorAnswer {
+  second_factor: 'totp'
+  ticket: string
+}
+
+/** GET /api/login/methods (before signing in). */
+export interface LoginMethods {
+  passkey: boolean
+}
+
+/** Why passkeys cannot work at this address ("" when they can). */
+export type PasskeyProblem = '' | 'ip-address' | 'insecure'
+
+export interface PasskeyInfo {
+  id: string
+  name: string
+  rp_id: string
+  created: string
+  last_used: string | null
+}
+
+/** GET /api/mfa. */
+export interface MFAStatus {
+  totp: boolean
+  totp_enabled_at: string | null
+  passkeys: PasskeyInfo[]
+  /** The host name passkeys created here belong to ("" on an IP address). */
+  rp_id: string
+  passkey_problem: PasskeyProblem
+}
+
+/** POST /api/mfa/totp/setup. */
+export interface TOTPSetup {
+  secret: string
+  /** otpauth://totp/… for the QR code. */
+  uri: string
+}
+
+/** POST /api/login/passkey/options: for navigator.credentials.get. */
+export interface PasskeyRequestOptionsJSON {
+  challenge: string
+  rpId: string
+  timeout: number
+  userVerification: UserVerificationRequirement
+}
+
+/** POST /api/mfa/passkeys/options: for navigator.credentials.create (binary fields base64url). */
+export interface PasskeyCreationOptionsJSON {
+  challenge: string
+  rp: { id: string; name: string }
+  user: { id: string; name: string; displayName: string }
+  pubKeyCredParams: { type: 'public-key'; alg: number }[]
+  timeout: number
+  attestation: AttestationConveyancePreference
+  excludeCredentials: { type: 'public-key'; id: string }[]
+  authenticatorSelection: { residentKey: ResidentKeyRequirement; userVerification: UserVerificationRequirement }
+}
+
+/** POST /api/login/passkey (all base64url). */
+export interface PasskeyLoginBody {
+  challenge: string
+  id: string
+  client_data_json: string
+  authenticator_data: string
+  signature: string
+}
+
+/** POST /api/mfa/passkeys without the name (all base64url). */
+export interface PasskeyRegistrationBody {
+  challenge: string
+  id: string
+  client_data_json: string
+  authenticator_data: string
+  public_key: string
+  public_key_algorithm: number
+}
+
+/** POST /api/mfa/passkeys. */
+export interface PasskeyAdded {
+  id: string
+  name: string
+  rp_id: string
+}

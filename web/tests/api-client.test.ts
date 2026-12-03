@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, apiRequest, configureClient } from '../src/api/client'
+import { reauthRequired } from '../src/domain/mfa'
 import { installFakeApi } from './helpers/fakeApi'
 
 afterEach(() => {
@@ -56,6 +57,17 @@ describe('apiRequest', () => {
     expect(error.status).toBe(429)
     expect(error.retryAfter).toBe(30)
     expect(error.message).toContain('try again in 30 seconds')
+  })
+
+  it('keeps the other fields of an error body (reauth_required)', async () => {
+    installFakeApi({
+      'POST /api/mfa/totp/disable': () => ({ status: 403, body: { error: 'confirm your password first', reauth_required: true } }),
+    })
+    const error = (await apiRequest('/api/mfa/totp/disable', { method: 'POST', body: {} }).catch((e: unknown) => e)) as ApiError
+    expect(error.message).toBe('confirm your password first')
+    expect(error.details).toEqual({ reauth_required: true })
+    expect(reauthRequired(error)).toBe(true)
+    expect(reauthRequired(new ApiError(403, 'wrong password'))).toBe(false)
   })
 
   it('returns nothing for 204', async () => {

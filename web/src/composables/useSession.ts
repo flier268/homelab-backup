@@ -12,7 +12,8 @@
 
 import { reactive, readonly } from 'vue'
 import { ApiError, apiRequest, configureClient, type RequestOptions } from '../api/client'
-import type { SessionInfo } from '../api/types'
+import type { PasskeyLoginBody, PasskeyRequestOptionsJSON, SecondFactorAnswer, SessionInfo } from '../api/types'
+import { getPasskey } from '../domain/webauthn'
 
 export type SessionStatus = 'unknown' | 'signed-in' | 'signed-out'
 
@@ -35,7 +36,12 @@ export interface SessionDeps {
   setInterval: (fn: () => void, ms: number) => unknown
   clearInterval: (handle: unknown) => void
   events: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>
+  /** Signs with a passkey in the browser (navigator.credentials.get). */
+  passkey?: (options: PasskeyRequestOptionsJSON) => Promise<PasskeyLoginBody>
 }
+
+/** What a correct password leads to: signed in, or the authenticator app's code next. */
+export type LoginResult = { secondFactor: null } | { secondFactor: 'totp'; ticket: string }
 
 export const EXPIRED_NOTICE = '登入已逾時，請重新登入'
 export const WARNING_SECONDS = 60
@@ -169,14 +175,52 @@ export function createSession(deps: SessionDeps) {
     }
   }
 
-  async function login(password: string): Promise<void> {
-    const info = await deps.request<SessionInfo>('/api/login', {
+  function started(info: SessionInfo): void {
+    signedIn(info)
+    startWatching()
+  }
+
+  /**
+   * Signs in with the password. With the authenticator app on, the server
+   * answers with a ticket for loginTOTP instead, and this stays signed out.
+   */
+  async function login(password: string): Promise<LoginResult> {
+    const answer = await deps.request<SessionInfo | SecondFactorAnswer>('/api/login', {
       method: 'POST',
       body: { password },
       allowUnauthorized: true,
     })
-    signedIn(info)
-    startWatching()
+    if ('second_factor' in answer) {
+      if (answer.second_factor !== 'totp') throw new Error(`unsupported sign-in step: ${String(answer.second_factor)}`)
+      return { secondFactor: 'totp', ticket: answer.ticket }
+    }
+    started(answer)
+    return { secondFactor: null }
+  }
+
+  /** The second step: the ticket from login and a code from the authenticator app. */
+  async function loginTOTP(ticket: string, code: string): Promise<void> {
+    const info = await deps.request<SessionInfo>('/api/login/totp', {
+      method: 'POST',
+      body: { ticket, code: code.replace(/\D/g, '') },
+      allowUnauthorized: true,
+    })
+    started(info)
+  }
+
+  /** Signs in with a passkey (no password). */
+  async function loginPasskey(): Promise<void> {
+    const options = await deps.request<PasskeyRequestOptionsJSON>('/api/login/passkey/options', {
+      method: 'POST',
+      allowUnauthorized: true,
+    })
+    const body = await (deps.passkey ?? getPasskey)(options)
+    const info = await deps.request<SessionInfo>('/api/login/passkey', {
+      method: 'POST',
+      body,
+      allowUnauthorized: true,
+    })
+    started(info)
   }
 
   async function logout(): Promise<void> {
@@ -204,13 +248,14 @@ export function createSession(deps: SessionDeps) {
   }
 
   /**
-   * Changes the administrator password. The server ends every session and
-   * returns a new one for this browser (the cookie is replaced).
+   * Changes the administrator password, after POST /api/reauth confirmed
+   * the current one. The server ends every session and returns a new one
+   * for this browser (the cookie is replaced).
    */
-  async function changePassword(current: string, next: string): Promise<void> {
+  async function changePassword(next: string): Promise<void> {
     const info = await deps.request<SessionInfo>('/api/password', {
       method: 'POST',
-      body: { current, new: next },
+      body: { new: next },
     })
     signedIn(info)
     startWatching()
@@ -224,6 +269,8 @@ export function createSession(deps: SessionDeps) {
   return {
     state: readonly(state) as Readonly<SessionState>,
     login,
+    loginTOTP,
+    loginPasskey,
     logout,
     restore,
     refresh,

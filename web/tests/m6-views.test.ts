@@ -23,6 +23,36 @@ function button(text: string) {
   return found
 }
 
+function setInput(label: string, value: string): void {
+  const input = document.body.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+}
+
+async function submitAround(label: string): Promise<void> {
+  document.body.querySelector(`input[aria-label="${label}"]`)!.closest('form')!.dispatchEvent(new Event('submit'))
+  await flushPromises()
+}
+
+/** Opens 變更密碼 and confirms the current password (step 1). */
+async function confirmCurrent(current: string): Promise<void> {
+  button('變更密碼').click()
+  await flushPromises()
+  setInput('確認身分的管理員密碼', current)
+  await flushPromises()
+  await submitAround('確認身分的管理員密碼')
+}
+
+/** Step 2: the new password twice. */
+async function submitNew(next = 'a brand new password'): Promise<void> {
+  setInput('新密碼', next)
+  setInput('再輸入一次新密碼', next)
+  await flushPromises()
+  await submitAround('新密碼')
+}
+
+const reauthOK = { 'POST /api/reauth': () => ({ status: 200, body: { reauth_expires_at: '2026-12-03T12:05:00Z' } }) }
+
 beforeEach(() => resetSessionForTests())
 afterEach(() => {
   wrapper?.unmount()
@@ -111,35 +141,43 @@ describe('M6 views', () => {
     expect(put.body).toEqual({ set: { AWS_DEFAULT_REGION: 'eu-west-1' }, remove: [] })
   })
 
-  it('a wrong current password does not sign the user out', async () => {
-    signedInApi({ 'POST /api/password': () => ({ status: 403, body: { error: 'wrong password' } }) })
+  it('a wrong current password does not sign the user out and shows no other field', async () => {
+    signedInApi({ 'POST /api/reauth': () => ({ status: 403, body: { error: 'wrong password' } }) })
     await mountApp('#/settings')
-    const inputs = wrapper!.findAll('input[type="password"]')
-    await inputs[0].setValue('not my password')
-    await inputs[1].setValue('a brand new password')
-    await inputs[2].setValue('a brand new password')
-    await wrapper!.find('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper!.text()).toContain('目前的密碼錯誤')
+    expect(document.body.querySelector('.settings-view form')).toBeNull()
+    await confirmCurrent('not my password')
+    expect(document.body.textContent).toContain('管理員密碼錯誤')
+    expect(document.body.querySelector('input[aria-label="新密碼"]')).toBeNull()
     expect(window.location.hash).toBe('#/settings')
   })
 
   it('adopts the new session after a password change', async () => {
     const { requests } = signedInApi({
+      ...reauthOK,
       'POST /api/password': () => ({ status: 200, body: sessionInfo({ csrf: 'after-change' }) }),
       'POST /api/session/refresh': () => ({ status: 200, body: sessionInfo({ csrf: 'after-change' }) }),
     })
     await mountApp('#/settings')
-    const inputs = wrapper!.findAll('input[type="password"]')
-    await inputs[0].setValue('correct horse battery')
-    await inputs[1].setValue('a brand new password')
-    await inputs[2].setValue('a brand new password')
-    await wrapper!.find('form').trigger('submit')
-    await flushPromises()
-    expect(requests.find((r) => r.path === '/api/password')!.body).toEqual({ current: 'correct horse battery', new: 'a brand new password' })
+    await confirmCurrent('correct horse battery')
+    expect(requests.find((r) => r.path === '/api/reauth')!.body).toEqual({ password: 'correct horse battery' })
+    await submitNew()
+    expect(requests.find((r) => r.path === '/api/password')!.body).toEqual({ new: 'a brand new password' })
     button('登出').click()
     await flushPromises()
     expect(requests.find((r) => r.path === '/api/logout')!.headers['X-CSRF-Token']).toBe('after-change')
+  })
+
+  it('asks the current password again when the confirmation has expired', async () => {
+    signedInApi({
+      ...reauthOK,
+      'POST /api/password': () => ({ status: 403, body: { error: 'confirm your password first', reauth_required: true } }),
+    })
+    await mountApp('#/settings')
+    await confirmCurrent('correct horse battery')
+    await submitNew()
+    expect(document.body.textContent).toContain('確認已逾時，請重新輸入密碼')
+    expect(document.body.querySelector('input[aria-label="確認身分的管理員密碼"]')).not.toBeNull()
+    expect(window.location.hash).toBe('#/settings')
   })
 
   it('opens the first-run wizard on a host without config.yaml', async () => {

@@ -841,6 +841,36 @@ footer {
   gap: 0.75rem;
 }
 
+.login-form .el-button + .el-button {
+  margin-left: 0;
+}
+
+.login-step {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.login-step h3,
+.login-step p {
+  margin: 0;
+}
+
+.login-step h3 {
+  font-size: 1.05rem;
+}
+
+/* Spaced monospace digits; the placeholder 000000 matches them, dimmed. */
+.otp-input input {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.3em;
+}
+
+.otp-input input::placeholder {
+  color: var(--el-text-color-placeholder);
+}
+
 .view-heading {
   display: flex;
   align-items: flex-end;
@@ -1033,8 +1063,86 @@ footer {
   word-break: break-all;
 }
 
-.password-form {
-  max-width: 28rem;
+.settings-card {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.settings-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.settings-card h3,
+.settings-card__desc,
+.settings-card__note {
+  margin: 0;
+}
+
+.settings-card__actions {
+  margin-top: 0.25rem;
+}
+
+.dialog-intro {
+  margin: 0 0 1rem;
+  line-height: 1.6;
+}
+
+.dialog-notice {
+  margin-bottom: 1rem;
+}
+
+.dialog-loading {
+  min-height: 4rem;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+
+.dialog-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.totp-steps {
+  margin-bottom: 1rem;
+}
+
+.mfa-qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin: 0.5rem 0;
+  image-rendering: pixelated;
+}
+
+.mfa-secret {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  word-break: break-all;
+}
+
+.passkey-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.passkey-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.passkey-list .el-tag {
+  margin-left: 0.5rem;
 }
 
 .setup-steps .el-step {

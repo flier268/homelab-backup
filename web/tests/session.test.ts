@@ -216,3 +216,93 @@ describe('session', () => {
     expect(h.ticking).toBe(false)
   })
 })
+
+describe('session sign-in factors', () => {
+  function deps(answers: Record<string, () => unknown>, passkey?: SessionDeps['passkey']) {
+    const calls: { path: string; body: unknown }[] = []
+    const request = vi.fn(async (path: string, options?: { body?: unknown }) => {
+      calls.push({ path, body: options?.body })
+      const answer = answers[path]
+      if (!answer) throw new ApiError(404, 'no such API endpoint')
+      return answer()
+    }) as unknown as SessionDeps['request']
+    let ticking = false
+    const d: SessionDeps = {
+      request,
+      now: () => T0,
+      setInterval: () => {
+        ticking = true
+        return 1
+      },
+      clearInterval: () => {
+        ticking = false
+      },
+      events: new EventTarget(),
+      passkey,
+    }
+    return { session: createSession(d), calls, ticking: () => ticking }
+  }
+
+  it('a password with the authenticator app on returns a ticket and stays signed out', async () => {
+    const h = deps({
+      '/api/login': () => ({ second_factor: 'totp', ticket: 'tkt' }),
+      '/api/login/totp': () => info(T0, T0),
+    })
+    expect(await h.session.login('correct horse battery')).toEqual({ secondFactor: 'totp', ticket: 'tkt' })
+    expect(h.session.state.status).not.toBe('signed-in')
+    expect(h.session.state.info).toBeNull()
+    expect(h.ticking()).toBe(false)
+
+    await h.session.loginTOTP('tkt', '123 456')
+    expect(h.calls.at(-1)).toEqual({ path: '/api/login/totp', body: { ticket: 'tkt', code: '123456' } })
+    expect(h.session.state.status).toBe('signed-in')
+    expect(h.session.csrf()).toBe('tok')
+    expect(h.ticking()).toBe(true)
+  })
+
+  it('a password without a second factor signs in as before', async () => {
+    const h = deps({ '/api/login': () => info(T0, T0) })
+    expect(await h.session.login('correct horse battery')).toEqual({ secondFactor: null })
+    expect(h.session.state.status).toBe('signed-in')
+  })
+
+  it('a wrong code leaves the browser signed out', async () => {
+    const h = deps({
+      '/api/login/totp': () => {
+        throw new ApiError(401, 'wrong code')
+      },
+    })
+    await expect(h.session.loginTOTP('tkt', '000000')).rejects.toMatchObject({ status: 401 })
+    expect(h.session.state.status).not.toBe('signed-in')
+  })
+
+  it('signs in with a passkey: options, the browser ceremony, then the assertion', async () => {
+    const body = { challenge: 'chal', id: 'cred', client_data_json: 'c', authenticator_data: 'a', signature: 's' }
+    const passkey = vi.fn(async () => body)
+    const h = deps(
+      {
+        '/api/login/passkey/options': () => ({ challenge: 'chal', rpId: 'localhost', timeout: 120000, userVerification: 'required' }),
+        '/api/login/passkey': () => info(T0, T0),
+      },
+      passkey,
+    )
+    await h.session.loginPasskey()
+    expect(passkey).toHaveBeenCalledWith({ challenge: 'chal', rpId: 'localhost', timeout: 120000, userVerification: 'required' })
+    expect(h.calls.map((c) => c.path)).toEqual(['/api/login/passkey/options', '/api/login/passkey'])
+    expect(h.calls[1]!.body).toEqual(body)
+    expect(h.session.state.status).toBe('signed-in')
+    expect(h.ticking()).toBe(true)
+  })
+
+  it('a cancelled passkey ceremony does not sign in', async () => {
+    const h = deps(
+      { '/api/login/passkey/options': () => ({ challenge: 'chal', rpId: 'localhost', timeout: 1, userVerification: 'required' }) },
+      async () => {
+        throw new Error('cancelled')
+      },
+    )
+    await expect(h.session.loginPasskey()).rejects.toThrow('cancelled')
+    expect(h.calls.map((c) => c.path)).toEqual(['/api/login/passkey/options'])
+    expect(h.session.state.status).not.toBe('signed-in')
+  })
+})

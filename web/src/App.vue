@@ -111,7 +111,13 @@ onMounted(() => {
       <p class="muted">載入中…</p>
     </main>
 
-    <LoginView v-else-if="!signedIn" :notice="state.notice" :login="session.login" />
+    <LoginView
+      v-else-if="!signedIn"
+      :notice="state.notice"
+      :login="session.login"
+      :login-totp="session.loginTOTP"
+      :login-passkey="session.loginPasskey"
+    />
 
     <template v-else>
       <DashboardView v-if="route.view === 'dashboard' || route.view === 'login'" />
