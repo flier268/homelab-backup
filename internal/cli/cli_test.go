@@ -554,3 +554,18 @@ func TestGroupWordAloneListsItsCommands(t *testing.T) {
 		t.Fatalf("exit %d, %q", code, errOut.String())
 	}
 }
+
+// A service whose ID is a group's command word is reached with "--".
+func TestDoubleDashReachesAServiceNamedLikeACommand(t *testing.T) {
+	a := mustParse(t, "snapshots", "--", "delete")
+	if a.cmd != "snapshots" || a.one("service") != "delete" {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "restore", "--", "apply", "clean")
+	if a.cmd != "restore" || !reflect.DeepEqual(a.list("services"), []string{"apply", "clean"}) {
+		t.Fatalf("%+v", a)
+	}
+	if a = mustParse(t, "restore", "apply", "svc", "dir"); a.cmd != "restore apply" {
+		t.Fatalf("%+v", a)
+	}
+}
