@@ -319,6 +319,13 @@ func (s *Server) handleWizardStart(w http.ResponseWriter, r *http.Request, _ str
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	if out.State == "" && out.Option == nil && out.Error == "" {
+		// rclone before 1.56 ignores the non-interactive questions and
+		// creates the remote at once, without asking anything.
+		z.end()
+		writeError(w, http.StatusServiceUnavailable, "this rclone does not ask configuration questions (it needs rclone 1.56 or later); update rclone or paste the remote's configuration instead")
+		return
+	}
 	z.timer = time.AfterFunc(wizardIdle, s.endWizard)
 	s.wiz = z
 	s.audit.Record(clientAddress(r), "rclone-wizard.start", req.Name+" ("+req.Backend+")")

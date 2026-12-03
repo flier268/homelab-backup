@@ -204,6 +204,13 @@ func TestRcloneWizardCancelAndRestart(t *testing.T) {
 	if got := s.call("DELETE", "/api/rclone/wizard", "", nil); got.Code != 204 || !fake.stopped {
 		t.Fatalf("cancel: %+v", got)
 	}
+	// rclone before 1.56 creates the remote without asking anything.
+	s.server.startRcd = func(dir string) (rcCall, func(), error) {
+		return func(string, any, any) error { return nil }, func() {}, nil
+	}
+	if got := s.call("POST", "/api/rclone/wizard", "", wizardStart{Name: "od", Backend: "onedrive"}); got.Code != 503 || !strings.Contains(got.Error, "1.56") {
+		t.Fatalf("old rclone: %+v", got)
+	}
 	s.server.startRcd = func(string) (rcCall, func(), error) { return nil, nil, errors.New("no rclone") }
 	if got := s.call("POST", "/api/rclone/wizard", "", wizardStart{Name: "od", Backend: "onedrive"}); got.Code != 503 {
 		t.Fatalf("no rclone: %+v", got)
@@ -278,7 +285,14 @@ func TestExtractToken(t *testing.T) {
 			t.Errorf("%q: %q", out, got)
 		}
 	}
-	if got := localAuthURL.FindString(`NOTICE: Please go to the following link: http://127.0.0.1:53682/auth?state=Ab_-1`); got != "http://127.0.0.1:53682/auth?state=Ab_-1" {
-		t.Errorf("%q", got)
+	for line, want := range map[string]string{
+		`NOTICE: Please go to the following link: http://127.0.0.1:53682/auth?state=Ab_-1`: "http://127.0.0.1:53682/auth?state=Ab_-1",
+		// rclone 1.76 logs the bare redirect first; it is not the link.
+		`NOTICE: Make sure your Redirect URL is set to "http://localhost:53682/" in your custom config.`: "",
+		`go to http://localhost:41000/login?x=1&state=Q9`:                                                "http://localhost:41000/login?x=1&state=Q9",
+	} {
+		if got := localAuthURL.FindString(line); got != want {
+			t.Errorf("%q: %q", line, got)
+		}
 	}
 }

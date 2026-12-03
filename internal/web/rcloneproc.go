@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -49,42 +51,88 @@ func stopGroup(cmd *exec.Cmd, done <-chan struct{}) {
 	}
 }
 
-// startRcd runs "rclone rcd" on dir/rc.sock (dir is 0700, so only root
-// can connect) without authentication.
+// startRcd runs "rclone rcd" without a command-line secret: on
+// dir/rc.sock (dir is 0700, so only root can connect, rclone 1.61 and
+// later) or, for older rclone, on a free 127.0.0.1 port with a random
+// user and password passed in the environment (which other users cannot
+// read, unlike the command line).
 func startRcd(dir string) (rcCall, func(), error) {
 	sock := filepath.Join(dir, "rc.sock")
-	cmd := exec.Command("rclone", "rcd", "--rc-addr", "unix://"+sock, "--rc-no-auth")
-	cmd.Env = rcloneEnv(dir, "rclone.conf")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := startGroup(cmd); err != nil {
+	stop, err := runRcd(dir, []string{"--rc-addr", "unix://" + sock, "--rc-no-auth"}, nil, func() bool {
+		info, err := os.Lstat(sock)
+		return err == nil && info.Mode()&os.ModeSocket != 0
+	})
+	if err == nil {
+		return rcClient(&http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		}}, "http://rclone/", "", ""), stop, nil
+	}
+	l, lerr := net.Listen("tcp", "127.0.0.1:0")
+	if lerr != nil {
 		return nil, nil, err
+	}
+	addr := l.Addr().String()
+	l.Close()
+	user, pass := randomHex(12), randomHex(24)
+	stop, err2 := runRcd(dir, []string{"--rc-addr", addr}, []string{"RCLONE_RC_USER=" + user, "RCLONE_RC_PASS=" + pass}, func() bool {
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	})
+	if err2 != nil {
+		return nil, nil, errs.Failedf("%v; %v", err, err2)
+	}
+	return rcClient(&http.Transport{}, "http://"+addr+"/", user, pass), stop, nil
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// runRcd starts "rclone rcd ARGS" and waits until ready() or it exits.
+func runRcd(dir string, args, env []string, ready func() bool) (func(), error) {
+	cmd := exec.Command("rclone", append([]string{"rcd"}, args...)...)
+	cmd.Env = append(rcloneEnv(dir, "rclone.conf"), env...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &lockedWriter{&sync.Mutex{}, &stderr}
+	if err := startGroup(cmd); err != nil {
+		return nil, err
 	}
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 	stop := func() { stopGroup(cmd, done) }
-	for deadline := time.Now().Add(10 * time.Second); ; {
-		if info, err := os.Lstat(sock); err == nil && info.Mode()&os.ModeSocket != 0 {
-			break
-		}
+	for deadline := time.Now().Add(10 * time.Second); !ready(); {
 		select {
 		case <-done:
-			return nil, nil, errs.Failedf("rclone rcd exited: %s", strings.TrimSpace(stderr.String()))
+			return nil, errs.Failedf("rclone rcd exited: %s", rcloneFatal(stderr.String()))
 		case <-time.After(100 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
 			stop()
-			return nil, nil, errs.Failedf("rclone rcd did not open %s (rclone too old?)", sock)
+			return nil, errs.Failedf("rclone rcd did not start")
 		}
 	}
-	client := &http.Client{Timeout: 2 * time.Minute, Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
-		},
-	}}
-	call := func(path string, in, out any) error {
+	return stop, nil
+}
+
+// rcClient posts JSON to the rc API at base.
+func rcClient(transport *http.Transport, base, user, pass string) rcCall {
+	client := &http.Client{Timeout: 2 * time.Minute, Transport: transport}
+	return func(path string, in, out any) error {
 		body, _ := json.Marshal(in)
-		res, err := client.Post("http://rclone/"+path, "application/json", bytes.NewReader(body))
+		req, err := http.NewRequest(http.MethodPost, base+path, bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if user != "" {
+			req.SetBasicAuth(user, pass)
+		}
+		res, err := client.Do(req)
 		if err != nil {
 			return err
 		}
@@ -101,12 +149,12 @@ func startRcd(dir string) (rcCall, func(), error) {
 		}
 		return json.Unmarshal(data, out)
 	}
-	return call, stop, nil
 }
 
 // localAuthURL finds the address "rclone authorize" listens on in its
-// log ("Please go to the following link: http://127.0.0.1:53682/auth?...").
-var localAuthURL = regexp.MustCompile(`http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]+/[^\s"']*`)
+// log ("Please go to the following link: http://127.0.0.1:53682/auth?state=...").
+// It must carry a state: rclone also logs the bare redirect URL.
+var localAuthURL = regexp.MustCompile(`http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]+/[^\s"'?]*\?[^\s"']*state=[^\s"'&]+`)
 
 var pasteBlock = regexp.MustCompile(`(?s)--->\s*(.*?)\s*<---End paste`)
 
