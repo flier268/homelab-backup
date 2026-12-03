@@ -1,7 +1,7 @@
 {
-  // Go has no local toolchain on the dev Mac: every Go task runs in Docker
-  // through scripts/go-test.sh (works the same on Linux). The web tasks use
-  // the local Node and pnpm in web/.
+  // Go tests run on Linux only: on macOS they go through scripts/go-test.sh
+  // (Docker). Builds and vet run with the local Go as GOOS=linux. The web
+  // tasks use the local Node and pnpm in web/.
   "version": "2.0.0",
   "tasks": [
     {
@@ -27,24 +27,59 @@
       "problemMatcher": []
     },
     {
+      "label": "go: vet (local)",
+      "type": "shell",
+      "command": "GOOS=linux go vet ./...",
+      "problemMatcher": {
+        "owner": "go",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(?:vet: )?(.+?\\.go):(\\d+):(\\d+):\\s+(.*)$",
+          "file": 1, "line": 2, "column": 3, "message": 4
+        }
+      }
+    },
+    {
       "label": "go: gofmt -w",
       "type": "shell",
-      "command": "scripts/go-test.sh fmt",
+      "command": "gofmt -l -w *.go cmd internal",
       "problemMatcher": []
     },
     {
-      "label": "go: build (dist/)",
-      "detail": "linux/amd64 and arm64; embeds webui/dist if built, else the placeholder",
+      "label": "go: build linux/amd64 (local)",
+      "detail": "dist/backupctl-linux-amd64, as the release build does it",
+      "type": "shell",
+      "command": "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o dist/backupctl-linux-amd64 ./cmd/backupctl",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "go: build linux/amd64 for debugging (local)",
+      "detail": "dist/backupctl-linux-amd64-debug: no optimisation, source paths kept",
+      "type": "shell",
+      "command": "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -gcflags='all=-N -l' -o dist/backupctl-linux-amd64-debug ./cmd/backupctl",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "go: install Delve for linux/amd64",
+      "type": "shell",
+      "command": "[ -x \"$(go env GOPATH)/bin/linux_amd64/dlv\" ] || GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go install github.com/go-delve/delve/cmd/dlv@latest",
+      "problemMatcher": []
+    },
+    {
+      "label": "go: build amd64 + arm64 (Docker)",
+      "detail": "scripts/go-test.sh build, the pinned CI toolchain",
       "type": "shell",
       "command": "scripts/go-test.sh build",
-      "group": { "kind": "build", "isDefault": true },
+      "group": "build",
       "problemMatcher": []
     },
     {
       "label": "release: build with web UI",
       "type": "shell",
       "command": "HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build",
-      "dependsOn": ["web: build"],
+      "dependsOn": ["web: build (webui/dist)"],
       "group": "build",
       "problemMatcher": []
     },
@@ -65,11 +100,7 @@
       "problemMatcher": {
         "owner": "vite",
         "pattern": { "regexp": "^__never_matches__$" },
-        "background": {
-          "activesBegin": "VITE v",
-          "beginsPattern": "VITE v",
-          "endsPattern": "ready in"
-        }
+        "background": { "activesBegin": "VITE v", "beginsPattern": "VITE v", "endsPattern": "ready in" }
       }
     },
     {
@@ -103,32 +134,53 @@
       "problemMatcher": []
     },
     {
+      "label": "dev: tunnel to remote Docker host",
+      "detail": "Forwards 8765 and 2345 when the Docker context is ssh://; does nothing with a local Docker",
+      "type": "shell",
+      "command": "scripts/dev-tunnel.sh",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "tunnel",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activesBegin": "^", "beginsPattern": "^(forwarding|Docker is not)", "endsPattern": "^(forwarding|Docker is not)" }
+      }
+    },
+    {
       "label": "dev: backend in Docker",
-      "detail": "Throwaway Linux container on 127.0.0.1:8765 of the Docker host (remote host: ssh -N -L 8765:127.0.0.1:8765 first); password: dev password 123",
+      "detail": "Throwaway container on 127.0.0.1:8765 of the Docker host; password: dev password 123",
       "type": "shell",
       "command": "scripts/dev-backend.sh",
-      "dependsOn": ["go: build (dist/)"],
+      "dependsOn": ["go: build linux/amd64 (local)"],
       "isBackground": true,
       "problemMatcher": {
         "owner": "backupctl",
         "pattern": { "regexp": "^__never_matches__$" },
-        "background": {
-          "activesBegin": "setting up the container",
-          "beginsPattern": "setting up the container",
-          "endsPattern": "listening on"
-        }
+        "background": { "activesBegin": "setting up the container", "beginsPattern": "setting up the container", "endsPattern": "listening on \\[" }
+      }
+    },
+    {
+      "label": "dev: backend in Docker under Delve",
+      "detail": "As above, plus Delve on 127.0.0.1:2345 of the Docker host",
+      "type": "shell",
+      "command": "HB_DEV_DLV=\"$(go env GOPATH)/bin/linux_amd64/dlv\" scripts/dev-backend.sh dist/backupctl-linux-amd64-debug",
+      "dependsOn": ["go: build linux/amd64 for debugging (local)", "go: install Delve for linux/amd64"],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "backupctl",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activesBegin": "setting up the container", "beginsPattern": "setting up the container", "endsPattern": "listening on \\[" }
       }
     },
     {
       "label": "dev: backend + web dev server",
-      "dependsOn": ["dev: backend in Docker", "web: dev server"],
+      "dependsOn": ["dev: tunnel to remote Docker host", "dev: backend in Docker", "web: dev server"],
       "problemMatcher": []
     },
     {
       "label": "parity: verify",
       "type": "shell",
       "command": "parity/run.sh verify --binary dist/backupctl-linux-amd64",
-      "dependsOn": ["go: build (dist/)"],
+      "dependsOn": ["go: build linux/amd64 (local)"],
       "group": "test",
       "problemMatcher": []
     },
@@ -136,7 +188,7 @@
       "label": "rclone: compatibility check",
       "type": "shell",
       "command": "scripts/rclone-compat.sh dist/backupctl-linux-amd64 ${input:rcloneImage}",
-      "dependsOn": ["go: build (dist/)"],
+      "dependsOn": ["go: build linux/amd64 (local)"],
       "problemMatcher": []
     },
     {

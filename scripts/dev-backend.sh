@@ -15,6 +15,12 @@
 # With a remote Docker host, forward that port first, e.g.
 #   ssh -N -L 8765:127.0.0.1:8765 user@docker-host
 #
+# HB_DEV_DLV=PATH runs the server under that Delve binary (linux/amd64,
+# GOOS=linux GOARCH=amd64 go install github.com/go-delve/delve/cmd/dlv@latest)
+# listening on 127.0.0.1:HB_DEV_DLV_PORT (default 2345) of the Docker host;
+# use a binary built with -gcflags='all=-N -l' and without -trimpath so the
+# source paths match this checkout. Forward that port too with a remote host.
+#
 # Development only: the server inside listens on 0.0.0.0 with
 # allow_remote: insecure so that Docker can publish the port.
 set -euo pipefail
@@ -22,6 +28,8 @@ set -euo pipefail
 binary=${1:-dist/backupctl-linux-amd64}
 port=${HB_DEV_PORT:-8765}
 password=${HB_DEV_PASSWORD:-dev password 123}
+dlv=${HB_DEV_DLV:-}
+dlv_port=${HB_DEV_DLV_PORT:-2345}
 name=hb-dev-backend
 
 [[ -f "$binary" ]] || {
@@ -29,8 +37,17 @@ name=hb-dev-backend
   exit 1
 }
 
+[[ -z "$dlv" || -f "$dlv" ]] || {
+  echo "ERROR: HB_DEV_DLV=$dlv not found" >&2
+  exit 1
+}
+
+publish=(-p "127.0.0.1:$port:8765")
+if [[ -n "$dlv" ]]; then
+  publish+=(-p "127.0.0.1:$dlv_port:2345" --cap-add SYS_PTRACE)
+fi
 docker rm -f "$name" >/dev/null 2>&1 || true
-docker run -d --name "$name" -p "127.0.0.1:$port:8765" debian:12-slim sleep infinity >/dev/null
+docker run -d --name "$name" "${publish[@]}" debian:12-slim sleep infinity >/dev/null
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT INT TERM
 docker cp "$binary" "$name:/usr/local/sbin/backupctl"
 
@@ -87,4 +104,11 @@ cat <<EOF
 backend ready: http://127.0.0.1:$port (Docker host), password: $password
 in web/: pnpm run dev, then open http://localhost:5173
 EOF
-docker exec "$name" backupctl web serve --task-backend=child
+if [[ -n "$dlv" ]]; then
+  docker cp "$dlv" "$name:/usr/local/bin/dlv"
+  echo "Delve on 127.0.0.1:$dlv_port (Docker host); attach a debugger, the server keeps running"
+  docker exec "$name" dlv exec /usr/local/sbin/backupctl --headless --listen=:2345 \
+    --api-version=2 --accept-multiclient --continue -- web serve --task-backend=child
+else
+  docker exec "$name" backupctl web serve --task-backend=child
+fi

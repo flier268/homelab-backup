@@ -1,0 +1,10 @@
+{
+  // backupctl only builds for Linux: the editor's Go tools type-check as
+  // GOOS=linux. Go tests cannot run on macOS, so the in-editor test runners
+  // are off; use the "go: test" tasks (Docker) instead.
+  "go.toolsEnvVars": { "GOOS": "linux" },
+  "gopls": { "build.env": { "GOOS": "linux" } },
+  "go.testExplorer.enable": false,
+  "go.enableCodeLens": { "runtest": false },
+  "files.exclude": { "dist": true, "webui/dist": true }
+}
