@@ -192,6 +192,31 @@ web_smoke() {
     "curl -fsS -b '$jar' http://127.0.0.1:8765/api/dashboard | tee '$base.dashboard' | grep -q '\"service\":'"
   expect "the snapshot list works inside the web service's sandbox" bash -c \
     "curl -fsS -b '$jar' http://127.0.0.1:8765/api/snapshots | tee '$base.snapshots' | grep -q '\"snapshots\":'"
+  # Tasks run as transient units outside the web service's sandbox.
+  local csrf task status=""
+  csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' "$base.login")"
+  web_post() {
+    curl -sS -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$2" \
+      -o "$base.post" -w '%{http_code}' "http://127.0.0.1:8765$1"
+  }
+  expect "a web backup task starts" test "$(web_post /api/tasks '{"kind":"backup"}')" = 201
+  task="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$base.post")"
+  for _ in $(seq 1 600); do
+    status="$(curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task" | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')"
+    [[ "$status" == starting || "$status" == running ]] || break
+    sleep 1
+  done
+  curl -fsS -b "$jar" "http://127.0.0.1:8765/api/tasks/$task/log?offset=0" >"$base.task-log" || true
+  expect "the web backup task $task succeeded (status $status)" test "$status" = succeeded
+  expect "the task's transient unit was collected" bash -c \
+    "! systemctl list-units --all --no-legend 'homelab-backup-task-$task.service' | grep -q ."
+  local check_was_enabled=0
+  systemctl is-enabled --quiet homelab-backup-check.timer && check_was_enabled=1
+  expect "the web UI enables the check timer" test "$(web_post /api/timers/homelab-backup-check.timer '{"enabled":true}')" = 204
+  expect "the check timer is enabled" systemctl is-enabled --quiet homelab-backup-check.timer
+  expect "the web UI disables the check timer" test "$(web_post /api/timers/homelab-backup-check.timer '{"enabled":false}')" = 204
+  expect "the check timer is disabled again" bash -c "! systemctl is-enabled --quiet homelab-backup-check.timer"
+  ((check_was_enabled)) && systemctl enable --now homelab-backup-check.timer >/dev/null 2>&1
   systemctl stop homelab-backup-web.service
   rm -f "$jar"
 }
