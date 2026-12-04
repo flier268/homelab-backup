@@ -27,6 +27,7 @@ func TestComposeRunUsesOnlyExplicitProtectedControls(t *testing.T) {
 	t.Setenv("COMPOSE_FILE", "/tmp/evil.yaml")
 	t.Setenv("COMPOSE_ENV_FILES", "/tmp/evil.env")
 	t.Setenv("UNTRUSTED_VALUE", "evil")
+	t.Setenv("PATH", "/untrusted-bin:"+os.Getenv("PATH"))
 	fake := runnertest.Install(t, &run)
 	if _, err := ComposeRun(m, []string{"config"}, runner.Options{Capture: true}, nil); err != nil {
 		t.Fatal(err)
@@ -41,6 +42,11 @@ func TestComposeRunUsesOnlyExplicitProtectedControls(t *testing.T) {
 	}
 	if call.Opts.Dir != dir || !call.Opts.Capture || !reflect.DeepEqual(call.Opts.Env, ComposeEnv()) {
 		t.Errorf("options %+v", call.Opts)
+	}
+	path := filepath.SplitList(call.Opts.Env["PATH"])
+	if len(path) < 2 || !reflect.DeepEqual(path[len(path)-2:], []string{"/snap/bin", "/var/lib/snapd/snap/bin"}) ||
+		strings.Contains(call.Opts.Env["PATH"], "/untrusted-bin") {
+		t.Errorf("Compose PATH should include system Snap launchers without inheriting the caller's PATH: %v", path)
 	}
 	for k := range call.Opts.Env {
 		if strings.HasPrefix(k, "COMPOSE_") || k == "UNTRUSTED_VALUE" {
