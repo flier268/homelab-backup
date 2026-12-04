@@ -34,7 +34,7 @@ var ageBinary = "age"
 // requireAge fails when age is not installed.
 func requireAge() error {
 	if _, err := exec.LookPath(ageBinary); err != nil {
-		return die("age is required; run backupctl install first.")
+		return die("age is required for config export and import; install the age CLI and make it available on PATH.")
 	}
 	return nil
 }

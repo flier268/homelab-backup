@@ -24,7 +24,14 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 
 ## 全新安裝
 
-主機需要使用 APT 與 systemd 的 Linux（如 Debian 或 Ubuntu）及 `sudo` 權限。
+主機需要使用 systemd 的 Linux 及 `sudo` 權限。安裝器依序尋找 `apt-get`、`dnf`、`zypper`、
+`pacman`，先補裝必需的 `rsync` 和 `restic`，再逐一安裝缺少的建議工具
+（`rclone`、`age`、`btrfs`、`findmnt`、`runuser`）。有使用套件管理工具時，
+也會嘗試安裝 `ca-certificates`。所有指令都已在 `PATH` 上時，直接略過套件安裝。
+建議套件無法安裝時，安裝器會繼續並列出需要手動補裝的工具和對應功能。
+若套件庫未提供所需套件，可啟用適用的套件庫（例如 RHEL 系列的 EPEL）。
+`pacman` 的同步資料庫若過舊，請自行執行 `sudo pacman -Syu` 再重試。
+
 純檔案備份可直接安裝使用。Compose／volume 模式需使用本機 rootful Docker 或 Podman。
 `config.yaml` 的 `docker_command` 預設為 `docker`，也可設為 `/snap/bin/docker` 或
 `podman`。使用 Podman 管理 Compose 服務時，請為 `podman compose` 選用 Docker Compose provider。
@@ -34,7 +41,7 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 [GitHub Releases](https://github.com/flier268/homelab-backup/releases/latest) 的
 `backupctl` 是靜態執行檔，已內建 Web UI、systemd units、設定範例和 helper Dockerfile。
 在備份主機執行以下指令，會依 CPU 架構下載對應執行檔與校驗檔。若尚未安裝
-`curl`，先執行 `sudo apt update` 和 `sudo apt install curl ca-certificates`。
+`curl`，可先用發行版的套件管理工具安裝，或直接從 Releases 頁面下載。
 
 ```bash
 (
@@ -367,7 +374,7 @@ staging、restore workspace 與 cache 都不再需要，可明確要求清除：
 sudo backupctl uninstall --purge
 ```
 
-兩種模式都不會移除安裝器透過 APT 安裝的共用系統套件、遠端 Restic repository，
+兩種模式都不會移除安裝器安裝的共用系統套件、遠端 Restic repository，
 也不會刪除 `/srv/stacks` 或 `/srv/data`。執行中的手動 `backupctl` 程序仍在使用
 release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在執行時，會列出它們的 unit 名稱。
 
@@ -658,8 +665,7 @@ Release 另附 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`，供 `backupct
 
 `backupctl install` 會：
 
-1. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`
-   （與先前的 `install.sh` 相同）；
+1. 確認 `systemctl` 可用，再用支援的套件管理工具補裝缺少的必需與建議工具；
 2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
    複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
    Dockerfile 和 per-release helper image 標籤（`volume-helper-image`）。

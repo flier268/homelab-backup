@@ -16,12 +16,6 @@ import (
 	"github.com/flier268/homelab-backup/internal/version"
 )
 
-// Packages are the APT packages install installs before anything else.
-var Packages = []string{
-	"rsync", "restic", "rclone", "age", "ca-certificates", "curl", "openssl",
-	"btrfs-progs", "util-linux",
-}
-
 // asset returns an embedded repository file.
 func asset(name string) ([]byte, error) {
 	return homelabbackup.Files.ReadFile(name)
@@ -43,10 +37,7 @@ type installer struct {
 
 // Install installs this binary as a new release and makes it current. See the package comment.
 func Install() (err error) {
-	if err := quiet("apt-get", "update"); err != nil {
-		return err
-	}
-	if err := quiet(append([]string{"apt-get", "install", "-y"}, Packages...)...); err != nil {
+	if err := installPackages(); err != nil {
 		return err
 	}
 	for _, dir := range []string{libRoot, releasesRoot} {
