@@ -41,7 +41,12 @@ export interface ServiceStatus {
   error: string | null
 }
 
-export interface ManifestError {
+export interface ManifestRemediation {
+  suggested_command?: string
+  suggested_action?: string
+}
+
+export interface ManifestError extends ManifestRemediation {
   path: string
   error: string
 }
@@ -165,7 +170,7 @@ export interface FileDoc {
   is_example?: boolean
 }
 
-export interface ManifestFile {
+export interface ManifestFile extends ManifestRemediation {
   dir: string
   path: string
   exists: boolean

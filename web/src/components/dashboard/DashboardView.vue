@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ManifestFix from '../shared/ManifestFix.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
@@ -166,11 +167,13 @@ function unitActive(u: UnitStatus): boolean {
         v-for="m in data.manifest_errors"
         :key="m.path"
         :title="`無法載入 ${m.path}`"
-        :description="m.error"
         type="warning"
         show-icon
         :closable="false"
-      />
+      >
+        <p>{{ m.error }}</p>
+        <ManifestFix :remediation="m" />
+      </el-alert>
 
       <div class="dashboard-cards">
         <section class="panel dashboard-card">

@@ -9,9 +9,11 @@ import (
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/backupstate"
 	"github.com/flier268/homelab-backup/internal/config"
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/schedule"
 	"github.com/flier268/homelab-backup/internal/security"
+	"github.com/flier268/homelab-backup/internal/shlex"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/units"
 	"github.com/flier268/homelab-backup/internal/version"
@@ -56,6 +58,23 @@ type LockInfo struct {
 type ManifestProblem struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
+	ManifestRemediation
+}
+
+// ManifestRemediation exposes the validation guidance to both manifest views.
+type ManifestRemediation struct {
+	SuggestedCommand string `json:"suggested_command,omitempty"`
+	SuggestedAction  string `json:"suggested_action,omitempty"`
+}
+
+func manifestRemediation(err error) ManifestRemediation {
+	if r := errs.Remediation(err); r != nil {
+		return ManifestRemediation{
+			SuggestedCommand: shlex.Join(r.SuggestedCommand),
+			SuggestedAction:  r.SuggestedAction,
+		}
+	}
+	return ManifestRemediation{}
 }
 
 // ServiceStatus is one service's schedule and last result.
@@ -103,10 +122,10 @@ func (s *Server) dashboard(now time.Time) Dashboard {
 		d.Lock = &LockInfo{PID: holder.PID, Started: holder.Started}
 	}
 	ms, err := s.manifests(c, true, func(path string, err error) {
-		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: path, Error: err.Error()})
+		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: path, Error: err.Error(), ManifestRemediation: manifestRemediation(err)})
 	})
 	if err != nil {
-		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: str(c["services_root"]), Error: err.Error()})
+		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: str(c["services_root"]), Error: err.Error(), ManifestRemediation: manifestRemediation(err)})
 	}
 	local := now.In(schedule.LocalTimezone())
 	for _, m := range ms {

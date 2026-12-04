@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +53,8 @@ func statusHarness(t *testing.T) (*harness, string, *runnertest.Fake) {
 		if !includeDisabled {
 			t.Error("disabled services must be listed")
 		}
-		onError("/srv/stacks/broken/backup.yaml", errors.New("broken: invalid"))
+		path := "/srv/stacks/Caddy Proxy/backup.yaml"
+		onError(path, errs.NewRemediableCommand("control file is not owned by root: "+path, "sudo", "chown", "root", "--", path))
 		return []types.ServiceManifest{
 			{"service": "web", "name": "Web site", "_path": "/srv/stacks/web/backup.yaml", "schedule": map[string]any{"cron": "0 3 * * *"}},
 			{"service": "db", "_path": "/srv/stacks/db/backup.yaml", "schedule": map[string]any{"cron": "30 2 * * *", "enabled": false}},
@@ -110,7 +110,8 @@ func TestDashboard(t *testing.T) {
 	if d.Lock == nil || d.Lock.PID != 42 {
 		t.Errorf("lock %+v", d.Lock)
 	}
-	if len(d.ManifestErrors) != 1 || d.ManifestErrors[0].Path != "/srv/stacks/broken/backup.yaml" {
+	if len(d.ManifestErrors) != 1 || d.ManifestErrors[0].Path != "/srv/stacks/Caddy Proxy/backup.yaml" ||
+		d.ManifestErrors[0].SuggestedCommand != "sudo chown root -- '/srv/stacks/Caddy Proxy/backup.yaml'" {
 		t.Errorf("manifest errors %+v", d.ManifestErrors)
 	}
 	if d.UnitsError != nil || len(d.Units) != 2 || d.Units[0].NextRun != "Fri 2026-12-04 03:00:00 UTC" ||

@@ -200,6 +200,20 @@ describe('M6 views', () => {
     expect(wrapper!.text()).toContain('寫入 config.yaml')
   })
 
+  it('shows a shell command for manifest permission errors in schedules', async () => {
+    const path = '/srv/stacks/Caddy/backup.yaml'
+    const command = `sudo chown root -- ${path}`
+    signedInApi({
+      'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
+        { dir: 'Caddy', path, exists: true, service: null, error: 'control file is not owned by root', suggested_command: command },
+      ] } }),
+    })
+    await mountApp('#/schedules')
+    expect(wrapper!.text()).toContain(command)
+    expect(wrapper!.text()).not.toContain('用設定編輯器修正')
+    expect(wrapper!.text()).not.toContain('建立第一個服務')
+  })
+
   it('edits a schedule and previews the next runs', async () => {
     const manifest = 'version: 1\nservice: web\nschedule:\n  cron: "0 3 * * *"\n'
     const { requests } = signedInApi({

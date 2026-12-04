@@ -234,6 +234,7 @@ type ManifestFile struct {
 	Exists  bool    `json:"exists"`
 	Service *string `json:"service"`
 	Error   *string `json:"error"`
+	ManifestRemediation
 }
 
 // handleManifestList is GET /api/manifests: every backup.yaml, plus the
@@ -250,7 +251,7 @@ func (s *Server) handleManifestList(w http.ResponseWriter, _ *http.Request, _ st
 	ms, err := s.manifests(c, true, func(path string, err error) {
 		rel, _ := filepath.Rel(root, filepath.Dir(path))
 		seen[rel] = true
-		out = append(out, ManifestFile{Dir: rel, Path: path, Exists: true, Error: ptr(err.Error())})
+		out = append(out, ManifestFile{Dir: rel, Path: path, Exists: true, Error: ptr(err.Error()), ManifestRemediation: manifestRemediation(err)})
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

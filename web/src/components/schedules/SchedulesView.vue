@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ManifestFix from '../shared/ManifestFix.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ManifestFile } from '../../api/types'
@@ -69,9 +70,11 @@ onMounted(load)
       show-icon
       :title="`${m.path}：${m.error}`"
     >
-      <a :href="routeHash('editor', 'overview')">用設定編輯器修正</a>
+      <ManifestFix :remediation="m">
+        <a :href="routeHash('editor', 'overview')">用設定編輯器修正</a>
+      </ManifestFix>
     </el-alert>
-    <p v-if="!loading && !error && !editable.length" class="muted">
+    <p v-if="!loading && !error && !editable.length && !broken.length" class="muted">
       還沒有任何服務的 backup.yaml。到 <a :href="routeHash('editor', 'overview')">設定編輯器</a> 建立第一個服務。
     </p>
     <div class="schedule-grid">
