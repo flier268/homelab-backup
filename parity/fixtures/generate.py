@@ -221,11 +221,11 @@ COMMON_META = {
 
 
 # --------------------------------------------------------------------------
-# Enforcement level (docs/go-port/PLAN.md, "Parity level: behaviour, not
-# text"). Every case is enforced as an outcome: accept/reject, plus the
+# Enforcement level (behaviour, not text; parity/README.md "Comparison
+# levels"). Every case is enforced as an outcome: accept/reject, plus the
 # returned value when accepted. Error text, error_type and the `match`
 # field are informational. A case carrying `waived` tags depends on a YAML
-# 1.1 resolution that the plan leaves to the Go library and is not enforced.
+# 1.1 resolution that is left to the Go library and is not enforced.
 
 ENFORCEMENT = {
     'level': 'outcome',

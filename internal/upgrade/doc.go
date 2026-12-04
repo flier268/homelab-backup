@@ -1,10 +1,11 @@
 // Package upgrade implements the self-upgrade from the latest stable
-// release: SHA256SUMS names the archive and its digest, the archive is
-// downloaded and verified, unpacked by a short strict extractor
-// (extract.go) and handed to the install.sh it contains (the entry point
-// every release archive provides, which releases up to 1.1.0 also run when
-// upgrading). UpgradeFailed is errs.NewKind("UpgradeError",
-// errs.Failed).
+// release: VERSION names the release, SHA256SUMS holds the digests of the
+// bare binaries, and the binary for this architecture is downloaded,
+// verified, checked against VERSION with --version and run as
+// `backupctl install`, which installs itself. Releases up to 1.3.1 upgraded
+// through a tar.gz archive that is no longer published, so their upgrade
+// fails and they are reinstalled from the bare binary. UpgradeFailed is
+// errs.NewKind("UpgradeError", errs.Failed).
 //
 // Allowed internal imports: errs, runner, shlex, stdio, version.
 package upgrade

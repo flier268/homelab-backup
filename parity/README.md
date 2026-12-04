@@ -93,8 +93,7 @@ The golden file is plain text with these parts:
 
 ## Comparison levels
 
-The harness checks behaviour, not text (`docs/go-port/PLAN.md`, "Parity
-level: behaviour, not text"). Each part of the output is reduced to the form
+The harness checks behaviour, not text. Each part of the output is reduced to the form
 below before the golden is written. Verify compares that form exactly, so
 every rule here is either "exact" or a documented reduction.
 

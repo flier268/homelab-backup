@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -30,35 +31,71 @@ const (
 // currentVersion is the running version; tests replace it.
 var currentVersion = version.Version
 
-// checksumRE matches the whole SHA256SUMS content, so both ends are
-// anchored (in Go "$" without (?m) matches only at the end of the text).
-var checksumRE = regexp.MustCompile(
-	`^([0-9a-f]{64})  (homelab-backup-(\d+)\.(\d+)\.(\d+))\.tar\.gz\n?$`)
+// versionRE matches the whole VERSION asset.
+var versionRE = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)\n?$`)
+
+// checksumLineRE matches one SHA256SUMS record.
+var checksumLineRE = regexp.MustCompile(`^([0-9a-f]{64})  (\S+)$`)
+
+// goarch is the architecture whose binary is installed; tests replace it.
+var goarch = runtime.GOARCH
 
 func upgradeError(format string, args ...any) error {
 	return errs.Errorf(UpgradeFailed, format, args...)
 }
 
-// latestRelease reads SHA256SUMS and returns the latest release. The version is returned as digit
-// strings (they can exceed any integer width), not yet normalised.
-func latestRelease() (ver [3]string, rootName, digest string, err error) {
-	response, err := openAsset("SHA256SUMS")
+// readSmall reads a small text asset, at most limit bytes of it.
+func readSmall(name string, limit int64) (string, error) {
+	response, err := openAsset(name)
 	if err != nil {
-		return ver, "", "", err
+		return "", err
 	}
 	defer response.Close()
-	// SHA256SUMS holds one record; read at most 4096 bytes of it.
-	raw, err := io.ReadAll(io.LimitReader(response, 4096))
+	raw, err := io.ReadAll(io.LimitReader(response, limit))
 	if err != nil {
-		return ver, "", "", err
+		return "", err
 	}
-	match := checksumRE.FindStringSubmatch(string(raw))
+	return string(raw), nil
+}
+
+// latestVersion reads VERSION. The version is returned as digit strings
+// (they can exceed any integer width), not yet normalised.
+func latestVersion() (ver [3]string, err error) {
+	raw, err := readSmall("VERSION", 64)
+	if err != nil {
+		return ver, err
+	}
+	match := versionRE.FindStringSubmatch(raw)
 	if match == nil {
-		return ver, "", "", upgradeError(
-			"release SHA256SUMS is not a single homelab-backup archive record")
+		return ver, upgradeError("release VERSION is not an X.Y.Z version")
 	}
-	copy(ver[:], match[3:6])
-	return ver, match[2], match[1], nil
+	copy(ver[:], match[1:4])
+	return ver, nil
+}
+
+// binaryDigest reads SHA256SUMS and returns the digest recorded for name.
+func binaryDigest(name string) (string, error) {
+	raw, err := readSmall("SHA256SUMS", 4096)
+	if err != nil {
+		return "", err
+	}
+	digest := ""
+	for _, line := range strings.Split(strings.TrimSuffix(raw, "\n"), "\n") {
+		match := checksumLineRE.FindStringSubmatch(line)
+		if match == nil {
+			return "", upgradeError("release SHA256SUMS has a malformed line: %q", line)
+		}
+		if match[2] == name {
+			if digest != "" {
+				return "", upgradeError("release SHA256SUMS lists %s twice", name)
+			}
+			digest = match[1]
+		}
+	}
+	if digest == "" {
+		return "", upgradeError("release SHA256SUMS has no record for %s", name)
+	}
+	return digest, nil
 }
 
 // download fetches the asset name into destination and verifies its
@@ -69,8 +106,7 @@ func download(name, expectedDigest, destination string) (err error) {
 		return err
 	}
 	defer response.Close()
-	// destination.open('xb')
-	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return errs.FromOS(err)
 	}
@@ -98,29 +134,16 @@ func download(name, expectedDigest, destination string) (err error) {
 	}
 	if got := hex.EncodeToString(digest.Sum(nil)); got != expectedDigest {
 		return upgradeError(
-			"release archive SHA-256 mismatch: expected %s, got %s", expectedDigest, got)
+			"release binary SHA-256 mismatch: expected %s, got %s", expectedDigest, got)
 	}
 	return nil
-}
-
-// extract unpacks the archive into destination; it returns the unpacked release root.
-func extract(archivePath, destination, rootName string) (string, error) {
-	if err := extractAll(archivePath, destination); err != nil {
-		return "", err
-	}
-	sourceRoot := filepath.Join(destination, rootName)
-	// os.Stat follows symlinks.
-	if info, err := os.Stat(filepath.Join(sourceRoot, "install.sh")); err != nil || !info.Mode().IsRegular() {
-		return "", upgradeError("release archive has no %s/install.sh", rootName)
-	}
-	return sourceRoot, nil
 }
 
 // Upgrade upgrades to the latest release.
 func Upgrade() error {
 	err := upgrade()
-	// Network, file, archive and installer-start failures are reported as
-	// upgrade failures; UpgradeErrors already carry their own message.
+	// Network, file and installer-start failures are reported as upgrade
+	// failures; UpgradeErrors already carry their own message.
 	if err != nil && errs.Is(err, errs.Recoverable) && !errs.Is(err, UpgradeFailed) {
 		return upgradeError("upgrade failed: %w", err)
 	}
@@ -129,7 +152,7 @@ func Upgrade() error {
 
 func upgrade() (err error) {
 	current := strings.Split(currentVersion, ".")
-	latest, rootName, digest, err := latestRelease()
+	latest, err := latestVersion()
 	if err != nil {
 		return err
 	}
@@ -142,6 +165,14 @@ func upgrade() (err error) {
 			currentVersion, latestVersion)
 		return nil
 	}
+	if goarch != "amd64" && goarch != "arm64" {
+		return upgradeError("unsupported architecture %s (homelab-backup ships linux/amd64 and linux/arm64 only)", goarch)
+	}
+	binaryName := "backupctl-linux-" + goarch
+	digest, err := binaryDigest(binaryName)
+	if err != nil {
+		return err
+	}
 	temporary, err := makeTempDir()
 	if err != nil {
 		return err
@@ -149,21 +180,28 @@ func upgrade() (err error) {
 	// TemporaryDirectory cleanup on every path.
 	defer os.RemoveAll(temporary)
 
-	archiveName := rootName + ".tar.gz"
-	archivePath := filepath.Join(temporary, archiveName)
+	binary := filepath.Join(temporary, binaryName)
 	fmt.Fprintf(stdio.Out, "Downloading homelab-backup %s...\n", latestVersion)
-	if err := download(archiveName, digest, archivePath); err != nil {
+	if err := download(binaryName, digest, binary); err != nil {
 		return err
 	}
-	sourceRoot, err := extract(archivePath, temporary, rootName)
+	if err := os.Chmod(binary, 0o700); err != nil {
+		return errs.FromOS(err)
+	}
+	// The binary must be the release VERSION names.
+	reported, err := run([]string{binary, "--version"},
+		runner.Options{Dir: temporary, NoCheck: true, Quiet: true, Capture: true})
 	if err != nil {
 		return err
 	}
+	if want := "backupctl " + latestVersion; reported.ReturnCode != 0 || strings.TrimSpace(reported.Stdout) != want {
+		return upgradeError("downloaded binary reports %q, not %q", strings.TrimSpace(reported.Stdout), want)
+	}
 	fmt.Fprintf(stdio.Out, "Installing homelab-backup %s...\n", latestVersion)
-	// The installer runs in the release root; no "+" echo line, and a
-	// failing exit status is reported below.
-	result, err := run([]string{"/bin/bash", "install.sh"},
-		runner.Options{Dir: sourceRoot, NoCheck: true, Quiet: true})
+	// The new binary installs itself; no "+" echo line, and a failing exit
+	// status is reported below.
+	result, err := run([]string{binary, "install"},
+		runner.Options{Dir: temporary, NoCheck: true, Quiet: true})
 	if err != nil {
 		return err
 	}

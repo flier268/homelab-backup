@@ -11,7 +11,7 @@ import (
 func TestInterruptIsNotAnUpgradeError(t *testing.T) {
 	errs.Interrupt()
 	ki := errs.TakeInterrupt()
-	result := runUpgrade(t, map[string]any{"SHA256SUMS": ki}, 0)
+	result := runUpgrade(t, map[string]any{"VERSION": ki}, nil)
 	if result.err != ki {
 		t.Fatalf("got %v (%s)", result.err, errs.KindOf(result.err).Name())
 	}

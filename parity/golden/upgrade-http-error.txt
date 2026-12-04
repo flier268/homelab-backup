@@ -1,12 +1,12 @@
 scenario: upgrade-http-error
-description: an HTTP 404 for SHA256SUMS is an upgrade failure
+description: an HTTP 404 for VERSION is an upgrade failure
 command: backupctl upgrade
 exit: 1
 
 == calls ==
 
 == http ==
-GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
+GET https://github.com/flier268/homelab-backup/releases/latest/download/VERSION content-type=None
     body: (empty)
 
 == stdout (selected lines) ==

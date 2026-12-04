@@ -8,9 +8,7 @@
 `repository.env`，先封裝為 ZIP，再以 `age` 加密。明文設定不會寫入此目錄。
 不含 `rclone.conf` 的 archive 無法由 1.2.x 以前的版本還原（preflight 會在安裝任何檔案前失敗）。
 
-指令會先確認 `/run` 是 tmpfs 才建立明文暫存檔。本專案沒有舊明文設定或舊
-archive 的遷移流程；全域設定、服務 manifest 與 snapshot inventory 都使用目前
-唯一的 `version: 1`，不處理升級或舊版 fallback。
+指令會先確認 `/run` 是 tmpfs 才建立明文暫存檔。操作步驟見主 README 的[災難復原必要設定](../README.md#災難復原必要設定)。
 
 功能邊界：只支援貼入 `ssh-ed25519` 或 `ssh-rsa` 公鑰；age 私鑰於還原或換 KEY
 時從標準輸入直接交給 `age`，本專案不管理 SSH agent、金鑰生命週期或遠端

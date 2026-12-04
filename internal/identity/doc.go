@@ -9,7 +9,7 @@
 // (CGO_ENABLED=0), so os/user reads /etc/passwd only. A user that exists
 // only in a network or homed database is "local user does not exist"
 // here. The numeric "UID:GID" form never consults a user database and
-// works everywhere. See docs/go-port/NOTES.md.
+// works everywhere.
 //
 // Allowed internal imports: errs.
 package identity

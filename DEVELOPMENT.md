@@ -1,10 +1,8 @@
 # Development conventions
 
 How the Go code in `cmd/backupctl` and `internal/` is organised and tested.
-`TESTING.md` (Traditional Chinese) covers running the test suites, the parity
-harness and the VM end-to-end tests. `docs/go-port/` is the historical record
-of the Python-to-Go port; this page is the current version of the conventions
-that remain true.
+`TESTING.md` (Traditional Chinese) covers the test suites, the parity
+harness and the VM end-to-end tests.
 
 ## Running tests and builds
 
@@ -121,7 +119,7 @@ identifiers freely, never those strings; `TestExternalNames` in
 
 `cli.Main` turns the returned error into an exit status:
 
-- `docs` and `upgrade` errors print `ERROR: <message>` and exit 1.
+- `upgrade` errors print `ERROR: <message>` and exit 1.
 - An unreported `runner.CommandError` gets the full failure report and exits
   with its return code (1 if that is 0).
 - SIGINT prints `ERROR: interrupted by user` and exits 130.
@@ -156,3 +154,18 @@ tests run the unit tests as real root and as an unprivileged user.
   deliberate behaviour change (`parity/README.md`).
 - Assert on the error kind, the outcome and the subject a message names, not
   on its full sentence, unless the exact text is part of the behaviour.
+
+## Releases
+
+`internal/version/version.go` (`Version`) is the single source of truth. To
+release, change it, merge once CI is green, then push a `vX.Y.Z` tag equal to
+`Version`. The `release` job of `.github/workflows/ci-release.yml` runs only
+for tags and only after every other job passed. It refuses a tag that differs
+from `Version` or from the built binary's `--version`, builds the two static
+binaries with the tested web app embedded, and publishes a GitHub Release with
+generated notes and these assets: `backupctl-linux-amd64`,
+`backupctl-linux-arm64`, `SHA256SUMS` (both binaries) and `VERSION` (the
+version number, read by `backupctl upgrade`). Ordinary pushes and pull
+requests run CI only. Each binary is a complete installer
+(`sudo ./backupctl-linux-amd64 install`); the user-facing steps are in
+`README.md`.

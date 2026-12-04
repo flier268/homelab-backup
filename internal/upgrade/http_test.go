@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/errs"
-	"github.com/flier268/homelab-backup/internal/runner"
-	"github.com/flier268/homelab-backup/internal/runner/runnertest"
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
@@ -22,10 +20,8 @@ func httpUpgrade(t *testing.T, baseURL string) (string, error) {
 	previousVersion, previousBase := currentVersion, releaseBaseURL
 	currentVersion, releaseBaseURL = "1.2.3", baseURL
 	t.Cleanup(func() { currentVersion, releaseBaseURL = previousVersion, previousBase })
-	fake := runnertest.Install(t, &run)
-	fake.Handler = func(argv []string, opts runner.Options) (runner.Result, error) {
-		return runner.Result{Argv: argv}, nil
-	}
+	useTestArch(t)
+	installFakeRunner(t)
 	var out bytes.Buffer
 	restore := stdio.Swap(&out, nil)
 	defer restore()
@@ -34,8 +30,8 @@ func httpUpgrade(t *testing.T, baseURL string) (string, error) {
 }
 
 func TestHTTPRequestsCarryUserAgentAndFollowRedirects(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	sums := checksums(archive, "9.9.9")
+	binary := fakeBinary("9.9.9")
+	sums := checksums(binary)
 
 	var mu sync.Mutex
 	type seen struct{ path, agent, encoding string }
@@ -48,10 +44,12 @@ func TestHTTPRequestsCarryUserAgentAndFollowRedirects(t *testing.T) {
 	objects := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		switch r.URL.Path {
+		case "/object/version":
+			w.Write([]byte("9.9.9\n"))
 		case "/object/sums":
 			w.Write(sums)
-		case "/object/archive":
-			w.Write(archive)
+		case "/object/binary":
+			w.Write(binary)
 		default:
 			http.NotFound(w, r)
 		}
@@ -61,10 +59,12 @@ func TestHTTPRequestsCarryUserAgentAndFollowRedirects(t *testing.T) {
 	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		switch r.URL.Path {
+		case "/dl/VERSION":
+			http.Redirect(w, r, objects.URL+"/object/version", http.StatusFound)
 		case "/dl/SHA256SUMS":
 			http.Redirect(w, r, objects.URL+"/object/sums", http.StatusFound)
-		case "/dl/homelab-backup-9.9.9.tar.gz":
-			http.Redirect(w, r, objects.URL+"/object/archive", http.StatusMovedPermanently)
+		case "/dl/" + testBinary:
+			http.Redirect(w, r, objects.URL+"/object/binary", http.StatusMovedPermanently)
 		default:
 			http.NotFound(w, r)
 		}
@@ -78,7 +78,10 @@ func TestHTTPRequestsCarryUserAgentAndFollowRedirects(t *testing.T) {
 	if !strings.HasSuffix(out, "Upgraded homelab-backup 1.2.3 -> 9.9.9.\n") {
 		t.Fatalf("stdout %q", out)
 	}
-	wantPaths := []string{"/dl/SHA256SUMS", "/object/sums", "/dl/homelab-backup-9.9.9.tar.gz", "/object/archive"}
+	wantPaths := []string{
+		"/dl/VERSION", "/object/version", "/dl/SHA256SUMS", "/object/sums",
+		"/dl/" + testBinary, "/object/binary",
+	}
 	if len(requests) != len(wantPaths) {
 		t.Fatalf("requests %v", requests)
 	}
@@ -97,10 +100,10 @@ func TestHTTPRequestsCarryUserAgentAndFollowRedirects(t *testing.T) {
 
 func TestHTTPErrorStatusText(t *testing.T) {
 	for status, want := range map[int]string{
-		404: "upgrade failed: download of SHA256SUMS failed: HTTP 404 Not Found",
-		500: "upgrade failed: download of SHA256SUMS failed: HTTP 500 Internal Server Error",
-		304: "upgrade failed: download of SHA256SUMS failed: HTTP 304 Not Modified",
-		403: "upgrade failed: download of SHA256SUMS failed: HTTP 403 Forbidden",
+		404: "upgrade failed: download of VERSION failed: HTTP 404 Not Found",
+		500: "upgrade failed: download of VERSION failed: HTTP 500 Internal Server Error",
+		304: "upgrade failed: download of VERSION failed: HTTP 304 Not Modified",
+		403: "upgrade failed: download of VERSION failed: HTTP 403 Forbidden",
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(status)
@@ -112,14 +115,13 @@ func TestHTTPErrorStatusText(t *testing.T) {
 }
 
 func TestHTTPBodyIsHashedAsSentNotDecoded(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
+	binary := fakeBinary("9.9.9")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "SHA256SUMS") {
-			w.Write(checksums(archive, "9.9.9"))
+		if serveSmall(w, r, binary) {
 			return
 		}
 		w.Header().Set("Content-Encoding", "gzip") // a hostile or confused server
-		w.Write(archive)
+		w.Write(binary)
 	}))
 	defer server.Close()
 	if _, err := httpUpgrade(t, server.URL); err != nil {
@@ -128,14 +130,13 @@ func TestHTTPBodyIsHashedAsSentNotDecoded(t *testing.T) {
 }
 
 func TestHTTPTruncatedBodyIsADigestMismatch(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
+	binary := fakeBinary("9.9.9")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "SHA256SUMS") {
-			w.Write(checksums(archive, "9.9.9"))
+		if serveSmall(w, r, binary) {
 			return
 		}
 		w.Header().Set("Content-Length", "100000")
-		w.Write(archive[:20])
+		w.Write(binary[:5])
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler)
 	}))
@@ -149,22 +150,18 @@ func TestHTTPTimeoutAppliesToEachOperationNotTheWholeTransfer(t *testing.T) {
 	requestTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { requestTimeout = previous })
 
-	archive := releaseArchive(t, "9.9.9", []entry{
-		file("homelab-backup-9.9.9/install.sh", "#!/bin/bash\n"),
-		file("homelab-backup-9.9.9/pad", strings.Repeat("0123456789", 4000)),
-	})
+	binary := []byte("fake backupctl 9.9.9\n" + strings.Repeat("0123456789", 4000))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "SHA256SUMS") {
-			w.Write(checksums(archive, "9.9.9"))
+		if serveSmall(w, r, binary) {
 			return
 		}
 		// Five pauses of 150 ms: longer than the timeout in total, each
 		// shorter than it.
 		const parts = 6
-		size := (len(archive) + parts - 1) / parts
-		for i := 0; i < len(archive); i += size {
-			end := min(i+size, len(archive))
-			w.Write(archive[i:end])
+		size := (len(binary) + parts - 1) / parts
+		for i := 0; i < len(binary); i += size {
+			end := min(i+size, len(binary))
+			w.Write(binary[i:end])
 			w.(http.Flusher).Flush()
 			time.Sleep(150 * time.Millisecond)
 		}
@@ -198,15 +195,14 @@ func TestHTTPTimeoutWhileReadingTheBody(t *testing.T) {
 	previous := requestTimeout
 	requestTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { requestTimeout = previous })
-	archive := releaseArchive(t, "9.9.9", nil)
+	binary := fakeBinary("9.9.9")
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "SHA256SUMS") {
-			w.Write(checksums(archive, "9.9.9"))
+		if serveSmall(w, r, binary) {
 			return
 		}
 		w.Header().Set("Content-Length", "100000")
-		w.Write(archive[:10])
+		w.Write(binary[:5])
 		w.(http.Flusher).Flush()
 		<-release
 	}))
@@ -233,4 +229,18 @@ func TestHTTPUntrustedCertificate(t *testing.T) {
 	_, err := httpUpgrade(t, server.URL)
 	assertUpgradeError(t, err,
 		`^upgrade failed: .*certificate`)
+}
+
+// serveSmall answers VERSION (9.9.9) and SHA256SUMS (for binary); it
+// reports whether it did.
+func serveSmall(w http.ResponseWriter, r *http.Request, binary []byte) bool {
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/VERSION"):
+		w.Write([]byte("9.9.9\n"))
+	case strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
+		w.Write(checksums(binary))
+	default:
+		return false
+	}
+	return true
 }

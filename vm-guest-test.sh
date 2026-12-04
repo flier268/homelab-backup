@@ -13,8 +13,7 @@ HELPER_IMAGE=homelab/volume-rsync:1
 GO_VERSION="$(sed -n 's/^GO_IMAGE=golang:\([0-9.]*\)-.*/\1/p' "$ROOT_DIR/scripts/go-test.sh")"
 GO_ROOT=/opt/homelab-backup-test-go
 SCRIPTS=(
-  "$ROOT_DIR/install.sh"
-  "$ROOT_DIR/scripts/build-release-archive.sh"
+  "$ROOT_DIR/scripts/build-release-assets.sh"
   "$ROOT_DIR/scripts/go-test.sh"
 )
 # Tests that must run (not skip) as root.

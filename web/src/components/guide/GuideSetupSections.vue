@@ -36,7 +36,7 @@ Restic repository（本機、sftp、S3、rclone remote…）</div>
     <ul>
       <li>新增或匯入全域 <code>config.yaml</code> 與服務 <code>backup.yaml</code>。</li>
       <li>編輯排程、保留策略、來源、一致性模式與 backup／restore 五階段 actions。</li>
-      <li>在服務根目錄執行 <code>backupctl inventory</code>（不需要 root 或 Python），將輸出貼入或匯入編輯器；舊版 <code>python3</code> 清單命令產生的同格式 JSON Lines 仍可匯入。將項目標成備份、排除或不納入，再整理成 source 群組。</li>
+      <li>在服務根目錄執行 <code>backupctl inventory</code>（不需要 root），將輸出貼入或匯入編輯器，把項目標成備份、排除或不納入，再整理成 source 群組。</li>
       <li>清單只有相對路徑及類型，不讀取檔案內容，也不跟隨 symlink；檔名含非 UTF-8 位元組時命令會中止並指出該名稱。</li>
     </ul>
     <div class="box warn">
@@ -48,9 +48,9 @@ Restic repository（本機、sftp、S3、rclone remote…）</div>
   <section id="requirements">
     <h2>2. 前置條件</h2>
     <ul>
-      <li>Debian、Ubuntu 或 Linux Mint 類型系統。</li>
+      <li>使用 systemd 的 Linux（x86_64 或 aarch64）。安裝器可用 apt-get、dnf、zypper 或 pacman 補裝 rsync、restic 等相依工具。</li>
       <li>目前登入帳號具備 <code>sudo</code> 權限。</li>
-      <li>在每台需要備份的主機各自安裝。安裝器需要本機 rootful Docker 建置 helper image。</li>
+      <li>在每台需要備份的主機各自安裝。Compose／volume 模式需要本機 rootful Docker 或 Podman；純檔案備份（<code>files</code> 模式）不需要。</li>
       <li>一個備份目的地：本機磁碟、NAS、sftp 主機、S3 相容儲存，或 rclone 支援的雲端空間。</li>
       <li>服務可以短暫停止，或能透過 hook 產生一致性快照。</li>
     </ul>
@@ -61,11 +61,16 @@ sudo -v</code></pre>
   </section>
 
   <section id="docker">
-    <h2>3. 安裝或確認 Docker Compose</h2>
+    <h2>3. 安裝或確認容器引擎</h2>
     <p>先檢查：</p>
     <pre v-pre><code>docker --version
 docker compose version</code></pre>
-    <p>若兩者都能正常輸出，可以直接前往下一章。Ubuntu／Linux Mint 可安裝 Docker 官方套件：</p>
+    <p>
+      若兩者都能正常輸出，可以直接前往下一章。只備份主機檔案（<code>files</code> 模式）時可跳過本章。
+      Snap Docker 或 rootful Podman 請在 <code>config.yaml</code> 設定 <code>docker_command</code>
+      （例如 <code>/snap/bin/docker</code> 或 <code>podman</code>）；Podman 管理 Compose 服務時，請為 <code>podman compose</code> 選用 Docker Compose provider。
+      Debian／Ubuntu／Linux Mint 可安裝 Docker 官方套件：
+    </p>
     <pre v-pre><code>sudo apt update
 sudo apt install -y ca-certificates curl
 sudo install -m 0755 -d /etc/apt/keyrings
@@ -133,14 +138,13 @@ sudo chmod 0600 "/srv/stacks/Minecraft/Advent of Ascension Plus-2026/backup.yaml
   </section>
 
   <section id="install">
-    <h2>6. 全新安裝</h2>
-    <h3>下載、驗證並安裝</h3>
-    <p>確認 APT、systemd 與本機 Docker 可用。從 <a href="https://github.com/flier268/homelab-backup/releases/latest">GitHub Releases</a> 下載同一版本的執行檔與 <code>backupctl-SHA256SUMS</code>。執行檔已內建網頁介面、systemd units 和設定範例。</p>
-    <pre v-pre><code># x86_64 使用 amd64，aarch64 改用 arm64
-asset=backupctl-linux-amd64
-sha256sum --check --ignore-missing backupctl-SHA256SUMS &amp;&amp; \
-  chmod 0755 "$asset" &amp;&amp; \
-  sudo "./$asset" install</code></pre>
+    <h2>6. 首次設定</h2>
+    <p>
+      安裝與升級步驟（下載 <code>backupctl-linux-amd64</code> 或 <code>backupctl-linux-arm64</code>、
+      核對 <code>SHA256SUMS</code>、執行 <code>sudo ./backupctl-linux-amd64 install</code>）請見
+      <a href="https://github.com/flier268/homelab-backup#全新安裝">README 的「全新安裝」</a>。
+      執行檔已內建網頁介面、systemd units 和設定範例。
+    </p>
     <h3>啟動並開啟網頁</h3>
     <pre v-pre><code>sudo backupctl web passwd
 sudo systemctl enable --now homelab-backup-web.service

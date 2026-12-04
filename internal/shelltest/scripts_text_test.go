@@ -8,64 +8,24 @@ import (
 	"testing"
 )
 
-// ---- DeploymentScriptTests (text cases)
-
-func TestReleaseArchiveUsesFixedUmaskAndExportIgnores(t *testing.T) {
+func TestReleasePublishesBareBinariesWithChecksumsAndVersion(t *testing.T) {
 	workflow := readRepo(t, ".github/workflows/ci-release.yml")
-	builder := readRepo(t, "scripts/build-release-archive.sh")
-	attributes := strings.Split(strings.TrimSuffix(readRepo(t, ".gitattributes"), "\n"), "\n")
-
-	assertContains(t, workflow, "scripts/build-release-archive.sh")
-	assertContains(t, builder, "git -c tar.umask=0022 archive")
+	builder := readRepo(t, "scripts/build-release-assets.sh")
+	assertContains(t, workflow, "scripts/build-release-assets.sh")
 	assertNotContains(t, strings.ToLower(splitAfter(t, workflow, "  release:")), "python")
-	want := []string{
-		"/.codegraph export-ignore",
-		"/.github export-ignore",
-		"/.gitignore export-ignore",
-	}
-	if strings.Join(attributes, "\n") != strings.Join(want, "\n") {
-		t.Errorf(".gitattributes = %q, want %q", attributes, want)
-	}
-}
-
-// The release publishes the archive with its single-record SHA256SUMS
-// (what the upgrader of 1.1.0 accepts), plus the bare binaries, built with
-// the tested web app embedded, and their own checksum file. Every archive
-// keeps install.sh, which that upgrader runs.
-func TestReleasePublishesArchiveAndBareBinaries(t *testing.T) {
-	workflow := readRepo(t, ".github/workflows/ci-release.yml")
-	builder := readRepo(t, "scripts/build-release-archive.sh")
 	publish := splitAfter(t, workflow, "gh release create")
 	for _, asset := range []string{
-		"dist/homelab-backup-*.tar.gz", "dist/SHA256SUMS", "dist/backupctl-linux-amd64",
-		"dist/backupctl-linux-arm64", "dist/backupctl-SHA256SUMS",
+		"dist/backupctl-linux-amd64", "dist/backupctl-linux-arm64", "dist/SHA256SUMS", "dist/VERSION",
 	} {
 		assertContains(t, publish, asset)
 	}
+	assertNotContains(t, publish, "tar.gz")
 	assertContains(t, workflow, "HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build")
 	assertContains(t, workflow, "This build embeds the web UI.")
-	assertContains(t, builder, `sha256sum "$root.tar.gz" > SHA256SUMS`)
-	assertContains(t, builder, "sha256sum backupctl-linux-amd64 backupctl-linux-arm64 > backupctl-SHA256SUMS")
-	assertContains(t, builder, `git cat-file -e "$rev:install.sh"`)
+	// The names and format internal/upgrade reads.
+	assertContains(t, builder, "sha256sum backupctl-linux-amd64 backupctl-linux-arm64 > SHA256SUMS")
+	assertContains(t, builder, `printf '%s\n' "$version" > "$out_dir/VERSION"`)
 	assertContains(t, builder, "This build embeds the web UI.")
-}
-
-func TestShippedScriptsNeedNoPython(t *testing.T) {
-	for _, name := range []string{
-		"install.sh",
-	} {
-		t.Run(name, func(t *testing.T) {
-			var code []string
-			for _, line := range strings.Split(readRepo(t, name), "\n") {
-				if !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
-					code = append(code, line)
-				}
-			}
-			text := strings.Join(code, "\n")
-			assertNotContains(t, strings.ToLower(text), "python")
-			assertNotContains(t, text, "<<'PY'")
-		})
-	}
 }
 
 func TestVolumeHelperDependenciesArePinned(t *testing.T) {
