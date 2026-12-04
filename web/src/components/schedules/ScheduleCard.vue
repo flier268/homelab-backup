@@ -135,6 +135,7 @@ async function save(): Promise<void> {
         儲存排程
       </el-button>
       <el-button :disabled="!changed && !failure" @click="load">重新載入</el-button>
+      <slot name="actions" />
       <span class="muted small">只改寫 schedule 區塊，檔案其他內容（包含註解）保持不變。</span>
     </div>
   </section>

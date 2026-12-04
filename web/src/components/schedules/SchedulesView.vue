@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ManifestFile } from '../../api/types'
 import { listManifests } from '../../domain/files'
+import { useBackupNow } from '../../composables/useBackupNow'
 import { routeHash } from '../../composables/useHashNavigation'
 import ScheduleCard from './ScheduleCard.vue'
 
@@ -11,9 +12,11 @@ const manifests = ref<ManifestFile[]>([])
 const dashboard = ref<Dashboard | null>(null)
 const error = ref('')
 const loading = ref(false)
+const { starting, backupNow } = useBackupNow()
 
 const editable = computed(() => manifests.value.filter((m) => m.exists && !m.error))
 const broken = computed(() => manifests.value.filter((m) => m.exists && m.error))
+const disabledServices = computed(() => new Set(dashboard.value?.services.filter((s) => !s.enabled).map((s) => s.service)))
 const backupTimer = computed(() => dashboard.value?.units.find((u) => u.unit === 'homelab-backup.timer'))
 
 async function load(): Promise<void> {
@@ -78,7 +81,18 @@ onMounted(load)
       還沒有任何服務的 backup.yaml。到 <a :href="routeHash('editor', 'overview')">設定編輯器</a> 建立第一個服務。
     </p>
     <div class="schedule-grid">
-      <ScheduleCard v-for="m in editable" :key="m.path" :manifest="m" />
+      <ScheduleCard v-for="m in editable" :key="m.path" :manifest="m">
+        <template #actions>
+          <el-button
+            v-if="m.service"
+            :disabled="!!starting || disabledServices.has(m.service)"
+            :loading="starting === m.service"
+            @click="backupNow(m.service)"
+          >
+            立即執行
+          </el-button>
+        </template>
+      </ScheduleCard>
     </div>
   </main>
 </template>

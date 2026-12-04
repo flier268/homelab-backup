@@ -214,6 +214,31 @@ describe('M6 views', () => {
     expect(wrapper!.text()).not.toContain('建立第一個服務')
   })
 
+  it('runs a service immediately with its schedule and the backup timer disabled', async () => {
+    const path = '/srv/stacks/nextcloud/backup.yaml'
+    const { requests } = signedInApi({
+      'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
+        { dir: 'nextcloud', path, exists: true, service: 'nextcloud', error: null },
+      ] } }),
+      'GET /api/manifest': () => ({ status: 200, body: {
+        path, exists: true, content: 'service: nextcloud\nschedule:\n  enabled: false\n', etag: 'm1',
+      } }),
+      'POST /api/tasks': () => ({ status: 201, body: { id: 'manual-backup' } }),
+    })
+    await mountApp('#/schedules')
+    expect(wrapper!.text()).toContain('目前停用')
+    expect(wrapper!.find('[role="switch"]').attributes('aria-checked')).toBe('false')
+    button('立即執行').click()
+    await flushPromises()
+    expect(requests.some((r) => r.method === 'POST')).toBe(false)
+    button('開始備份').click()
+    await flushPromises()
+    expect(requests.filter((r) => r.method !== 'GET')).toMatchObject([
+      { method: 'POST', path: '/api/tasks', body: { kind: 'backup', services: ['nextcloud'] } },
+    ])
+    expect(window.location.hash).toBe('#/tasks/manual-backup')
+  })
+
   it('edits a schedule and previews the next runs', async () => {
     const manifest = 'version: 1\nservice: web\nschedule:\n  cron: "0 3 * * *"\n'
     const { requests } = signedInApi({
