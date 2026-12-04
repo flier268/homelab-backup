@@ -133,48 +133,63 @@ async function importYamlFile(event: Event): Promise<void> {
 
 <template>
   <main class="editor-main">
-    <div class="editor-toolbar">
-      <el-radio-group :model-value="mode" aria-label="編輯方式" @change="setMode">
-        <el-radio-button value="server">編輯伺服器設定</el-radio-button>
-        <el-radio-button value="local">本機 YAML 編輯器</el-radio-button>
-      </el-radio-group>
-      <div v-if="mode === 'local'" class="header-actions">
-        <input
-          ref="yamlInput"
-          class="visually-hidden"
-          type="file"
-          accept=".yaml,.yml,application/yaml,text/yaml,text/plain"
-          @change="importYamlFile"
-        />
-        <el-button @click="yamlInput?.click()">匯入 YAML</el-button>
-        <el-dropdown trigger="click" @command="newDocument">
-          <el-button type="primary">建立新設定</el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="service">服務 backup.yaml</el-dropdown-item>
-              <el-dropdown-item command="global">全域 config.yaml</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-      </div>
-    </div>
+    <section class="editor-workspace" aria-labelledby="editor-title">
+      <header class="editor-workspace__header">
+        <h2 id="editor-title">設定編輯器</h2>
+        <div class="editor-mode" role="radiogroup" aria-label="編輯方式">
+          <label>
+            <input class="visually-hidden" type="radio" name="editor-mode" value="server"
+              :checked="mode === 'server'" @change="setMode('server')" />
+            <span>伺服器設定</span>
+          </label>
+          <label>
+            <input class="visually-hidden" type="radio" name="editor-mode" value="local"
+              :checked="mode === 'local'" @change="setMode('local')" />
+            <span>本機 YAML</span>
+          </label>
+        </div>
+      </header>
 
-    <ServerFileBar
-      v-if="mode === 'server'"
-      :active="active"
-      :source="source"
-      :dirty="dirty"
-      @open="openServerFile"
-    />
+      <div class="editor-workspace__body">
+        <ServerFileBar
+          v-if="mode === 'server'"
+          :active="active"
+          :source="source"
+          :dirty="dirty"
+          @open="openServerFile"
+          @open-guide="emit('openGuide', guideSection)"
+        />
+
+        <div v-else class="editor-local">
+          <div class="editor-local__document">
+            <strong><code>{{ document.kind === 'global' ? 'config.yaml' : 'backup.yaml' }}</code></strong>
+            <span>本機草稿，可下載為 YAML</span>
+          </div>
+          <div class="editor-local__actions">
+            <input
+              ref="yamlInput"
+              class="visually-hidden"
+              type="file"
+              accept=".yaml,.yml,application/yaml,text/yaml,text/plain"
+              @change="importYamlFile"
+            />
+            <el-button @click="yamlInput?.click()">匯入 YAML</el-button>
+            <el-dropdown trigger="click" @command="newDocument">
+              <el-button type="primary">建立新設定</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="service">服務 backup.yaml</el-dropdown-item>
+                  <el-dropdown-item command="global">全域 config.yaml</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-button class="editor-guide" text @click="emit('openGuide', guideSection)">查看本頁指南</el-button>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <template v-if="mode === 'local' || source">
-      <div class="context-guide-bar">
-        <span>需要欄位規則、風險與完整範例？</span>
-        <el-button type="primary" text @click="emit('openGuide', guideSection)">
-          查看本頁指南
-        </el-button>
-      </div>
-
       <el-alert
         v-if="importError"
         class="page-alert"

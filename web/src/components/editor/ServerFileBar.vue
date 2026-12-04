@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [target: FileTarget, doc: FileDoc]
+  openGuide: []
 }>()
 
 const manifests = ref<ManifestFile[]>([])
@@ -82,22 +83,30 @@ async function open(): Promise<void> {
 </script>
 
 <template>
-  <section class="panel server-file-bar">
-    <div class="inline-row">
-      <el-select v-model="selected" class="server-file-select" filterable :loading="listing" aria-label="伺服器上的設定檔">
+  <div class="server-file-bar">
+    <div class="server-file-bar__controls">
+      <el-select
+        v-model="selected"
+        filterable
+        :loading="listing"
+        aria-label="伺服器上的設定檔"
+      >
         <el-option v-for="o in options" :key="o.value" :value="o.value" :label="o.label" />
       </el-select>
       <el-button type="primary" :loading="loading" @click="open">從伺服器開啟</el-button>
-      <el-button text :loading="listing" @click="refresh">重新列出</el-button>
+      <el-button :loading="listing" @click="refresh">重新列出</el-button>
     </div>
-    <p class="muted small">
-      <template v-if="source">
-        正在編輯伺服器上的 <strong>{{ targetLabel(source.target) }}</strong>
-        <template v-if="!source.exists">（尚不存在，儲存後建立）</template>
-        <el-tag v-if="dirty" size="small" type="warning">未儲存</el-tag>
-      </template>
-      <template v-else>選擇要在伺服器上編輯的設定檔。</template>
-    </p>
+    <div class="server-file-bar__footer">
+      <p class="server-file-bar__status">
+        <template v-if="source">
+          <span>正在編輯伺服器上的 <strong><code>{{ targetLabel(source.target) }}</code></strong></span>
+          <span v-if="!source.exists">（儲存後建立）</span>
+          <el-tag v-if="dirty" size="small" type="warning">未儲存</el-tag>
+        </template>
+        <template v-else>選擇要在伺服器上編輯的設定檔。</template>
+      </p>
+      <el-button v-if="source" class="editor-guide" text @click="emit('openGuide')">查看本頁指南</el-button>
+    </div>
     <el-alert v-if="listError" :title="listError" type="warning" :closable="false" show-icon />
-  </section>
+  </div>
 </template>
