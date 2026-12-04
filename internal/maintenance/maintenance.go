@@ -591,22 +591,30 @@ func CmdRunDue(c types.GlobalConfig) error {
 }
 
 // SnapshotsArgs are the arguments of "backupctl snapshots"; Service may be "".
-type SnapshotsArgs struct{ Service string }
+type SnapshotsArgs struct{ Service, FromHost string }
 
-// CmdSnapshots lists restic snapshots for this host, plus a
-// retention preview (forget --dry-run) for one service. A CommandError from
+// CmdSnapshots lists restic snapshots for the selected host. For a local host
+// and one service, it also shows a retention preview. A CommandError from
 // restic is returned as is (the CLI exits with its status).
 func CmdSnapshots(c types.GlobalConfig, args SnapshotsArgs) error {
 	env, err := resticEnv(c)
 	if err != nil {
 		return err
 	}
-	cmd := []string{"restic", "snapshots", "--host", str(c["host_id"])}
+	localHost := str(c["host_id"])
+	host := args.FromHost
+	if host == "" {
+		host = localHost
+	}
+	cmd := []string{"restic", "snapshots", "--host", host}
 	if args.Service != "" {
 		cmd = append(cmd, "--tag", "service:"+args.Service)
 	}
 	if _, err := run(cmd, runner.Options{Env: env}); err != nil {
 		return err
+	}
+	if host != localHost {
+		return nil
 	}
 	if args.Service == "" {
 		printf("\nSpecify a service to include retention reasons: backupctl snapshots SERVICE\n")

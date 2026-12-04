@@ -97,7 +97,8 @@ var parserCommands = []command{
 			{name: "allow-low-space", help: "continue even if staging would leave less than 1 GiB free"},
 		}},
 	{name: "snapshots", help: "list the snapshots in the repository, with retention reasons for one service",
-		positionals: []positional{{name: "service", nargs: "?"}}},
+		positionals: []positional{{name: "service", nargs: "?"}},
+		options:     []option{{name: "from-host", value: true, metavar: "HOST", help: "list snapshots written by HOST (default: this host's host_id)"}}},
 	{name: "snapshots delete", help: "delete one snapshot of a service",
 		positionals: []positional{
 			{name: "service", nargs: "1"},
@@ -112,6 +113,7 @@ var parserCommands = []command{
 		options: []option{
 			{name: "all", help: "restore all services without the selector"},
 			{name: "snapshot", value: true, metavar: "SNAPSHOT", help: "latest, or one snapshot ID when restoring exactly one service"},
+			{name: "from-host", value: true, metavar: "HOST", help: "read snapshots written by HOST (default: this host's host_id)"},
 			{name: "apply", help: "apply restored data after downloading it"},
 			{name: "start", help: "start selected Compose stacks after apply"},
 			{name: "yes", help: "confirm restore; required whenever stdin is not a TTY"},

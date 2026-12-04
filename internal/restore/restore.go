@@ -85,7 +85,7 @@ type RestoreArgs struct {
 	All, Yes, Apply, Start        bool
 	RestoreManifest, KeepManifest bool
 	AllowLowSpace                 bool
-	Snapshot                      string
+	Snapshot, FromHost            string
 }
 
 // ApplyArgs are the arguments of "backupctl restore apply".
@@ -165,14 +165,14 @@ func PromptYesNo(question string, def bool) (bool, error) {
 	}
 }
 
-// repositorySnapshots lists this host's restic snapshots, optionally
+// repositorySnapshots lists the requested host's restic snapshots, optionally
 // narrowed by the extra restic arguments in filters.
-func repositorySnapshots(c types.GlobalConfig, filters ...string) ([]map[string]any, error) {
+func repositorySnapshots(c types.GlobalConfig, host string, filters ...string) ([]map[string]any, error) {
 	env, err := resticEnv(c)
 	if err != nil {
 		return nil, err
 	}
-	result, err := run(append([]string{"restic", "snapshots", "--json", "--host", str(c["host_id"])}, filters...),
+	result, err := run(append([]string{"restic", "snapshots", "--json", "--host", host}, filters...),
 		runner.Options{Env: env, Capture: true})
 	if err != nil {
 		return nil, err
@@ -205,10 +205,9 @@ func tags(snapshot map[string]any) []any {
 	return items
 }
 
-// RepositoryServices returns the service names in this
-// host's snapshot tags, sorted.
-func RepositoryServices(c types.GlobalConfig) ([]string, error) {
-	snapshots, err := repositorySnapshots(c)
+// RepositoryServices returns the sorted service names in the host's snapshot tags.
+func RepositoryServices(c types.GlobalConfig, host string) ([]string, error) {
+	snapshots, err := repositorySnapshots(c, host)
 	if err != nil {
 		return nil, err
 	}
@@ -230,20 +229,20 @@ func RepositoryServices(c types.GlobalConfig) ([]string, error) {
 }
 
 // ResolveExplicitSnapshot returns the full ID of
-// the one snapshot of service on this host that starts with selector.
-func ResolveExplicitSnapshot(c types.GlobalConfig, service, selector string) (string, error) {
+// the one snapshot of service on host that starts with selector.
+func ResolveExplicitSnapshot(c types.GlobalConfig, host, service, selector string) (string, error) {
 	if !snapshotIDRE.MatchString(selector) {
 		return "", errs.Die("snapshot ID must be an 8-64 character lowercase hexadecimal ID")
 	}
 	expectedTag := "service:" + service
-	snapshots, err := repositorySnapshots(c, "--tag", expectedTag)
+	snapshots, err := repositorySnapshots(c, host, "--tag", expectedTag)
 	if err != nil {
 		return "", err
 	}
 	var matches []string
 	for _, snapshot := range snapshots {
 		id, ok := snapshot["id"].(string)
-		if !ok || !strings.HasPrefix(id, selector) || snapshot["hostname"] != c["host_id"] ||
+		if !ok || !strings.HasPrefix(id, selector) || snapshot["hostname"] != host ||
 			!slices.Contains(tags(snapshot), any(expectedTag)) {
 			continue
 		}
@@ -251,9 +250,9 @@ func ResolveExplicitSnapshot(c types.GlobalConfig, service, selector string) (st
 	}
 	switch {
 	case len(matches) == 0:
-		return "", errs.Die(fmt.Sprintf("snapshot %s does not belong to service %s on this host", errs.Quote(selector), errs.Quote(service)))
+		return "", errs.Die(fmt.Sprintf("snapshot %s does not belong to service %s on host %s", errs.Quote(selector), errs.Quote(service), errs.Quote(host)))
 	case len(matches) > 1:
-		return "", errs.Die(fmt.Sprintf("snapshot prefix %s is ambiguous for service %s", errs.Quote(selector), errs.Quote(service)))
+		return "", errs.Die(fmt.Sprintf("snapshot prefix %s is ambiguous for service %s on host %s", errs.Quote(selector), errs.Quote(service), errs.Quote(host)))
 	}
 	return matches[0], nil
 }
@@ -263,7 +262,7 @@ func CmdDeleteSnapshot(c types.GlobalConfig, args DeleteSnapshotArgs) error {
 	if !manifest.ValidServiceName(args.Service) {
 		return errs.Die("invalid service name: " + errs.Quote(args.Service))
 	}
-	snapshot, err := ResolveExplicitSnapshot(c, args.Service, args.Snapshot)
+	snapshot, err := ResolveExplicitSnapshot(c, str(c["host_id"]), args.Service, args.Snapshot)
 	if err != nil {
 		return err
 	}
@@ -306,13 +305,13 @@ func CmdDeleteSnapshot(c types.GlobalConfig, args DeleteSnapshotArgs) error {
 
 // EstimateRestoreSize returns restic's expanded size
 // of one service snapshot.
-func EstimateRestoreSize(c types.GlobalConfig, service, snapshot string) (int64, error) {
+func EstimateRestoreSize(c types.GlobalConfig, host, service, snapshot string) (int64, error) {
 	env, err := resticEnv(c)
 	if err != nil {
 		return 0, err
 	}
 	result, err := run([]string{"restic", "stats", "--json", "--mode", "restore-size",
-		"--host", str(c["host_id"]), "--tag", "service:" + service, snapshot}, runner.Options{Env: env, Capture: true})
+		"--host", host, "--tag", "service:" + service, snapshot}, runner.Options{Env: env, Capture: true})
 	if err != nil {
 		return 0, err
 	}
@@ -334,12 +333,12 @@ func EstimateRestoreSize(c types.GlobalConfig, service, snapshot string) (int64,
 // CheckRestoreSpace requires that the restore leaves
 // MinRestoreFreeBytes free on restore_root unless allowLowSpace is set or
 // the operator confirms on a TTY.
-func CheckRestoreSpace(c types.GlobalConfig, service, snapshot string, allowLowSpace bool) error {
+func CheckRestoreSpace(c types.GlobalConfig, host, service, snapshot string, allowLowSpace bool) error {
 	restoreRoot, err := ensurePrivateDirectory(str(c["restore_root"]))
 	if err != nil {
 		return err
 	}
-	size, err := EstimateRestoreSize(c, service, snapshot)
+	size, err := EstimateRestoreSize(c, host, service, snapshot)
 	if err != nil {
 		return err
 	}
@@ -524,11 +523,11 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 // RestoreOne downloads one service snapshot into a new restore directory
 // under restore_root and prepares its manifest. It returns the manifest and
 // the directory.
-func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLowSpace bool) (types.ServiceManifest, string, error) {
+func RestoreOne(c types.GlobalConfig, host, service, snapshot, policy string, allowLowSpace bool) (types.ServiceManifest, string, error) {
 	if !manifest.ValidServiceName(service) {
 		return nil, "", errs.Invalidf("invalid service name from repository: %s", errs.Quote(service))
 	}
-	if err := checkRestoreSpaceFn(c, service, snapshot, allowLowSpace); err != nil {
+	if err := checkRestoreSpaceFn(c, host, service, snapshot, allowLowSpace); err != nil {
 		return nil, "", err
 	}
 	restoreRoot, err := ensurePrivateDirectory(str(c["restore_root"]))
@@ -547,7 +546,7 @@ func RestoreOne(c types.GlobalConfig, service, snapshot, policy string, allowLow
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := run([]string{"restic", "restore", snapshot, "--host", str(c["host_id"]),
+	if _, err := run([]string{"restic", "restore", snapshot, "--host", host,
 		"--tag", "service:" + service, "--target", root}, runner.Options{Env: env}); err != nil {
 		return nil, "", err
 	}
@@ -703,12 +702,16 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	if len(args.Services) > 0 && args.All {
 		return errs.Die("specify services or --all, but not both")
 	}
-	available, err := repositoryServicesFn(c)
+	host := args.FromHost
+	if host == "" {
+		host = str(c["host_id"])
+	}
+	available, err := repositoryServicesFn(c, host)
 	if err != nil {
 		return err
 	}
 	if len(available) == 0 {
-		return errs.Die(fmt.Sprintf("no service snapshots found for host %s", reprAny(c["host_id"])))
+		return errs.Die(fmt.Sprintf("no service snapshots found for host %s", errs.Quote(host)))
 	}
 	var selected []string
 	switch {
@@ -721,7 +724,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 		}
 		if len(unknown) > 0 {
 			slices.Sort(unknown)
-			return errs.Die("services not found in repository: " + strings.Join(slices.Compact(unknown), ", "))
+			return errs.Die(fmt.Sprintf("services not found on host %s: %s", errs.Quote(host), strings.Join(slices.Compact(unknown), ", ")))
 		}
 		selected = unique(args.Services)
 	case args.All:
@@ -775,7 +778,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	}
 	snapshot := args.Snapshot
 	if snapshot != "latest" {
-		if snapshot, err = ResolveExplicitSnapshot(c, selected[0], snapshot); err != nil {
+		if snapshot, err = ResolveExplicitSnapshot(c, host, selected[0], snapshot); err != nil {
 			return err
 		}
 	}
@@ -787,7 +790,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	}
 	var restored []restoredItem
 	var failures runner.FailureSummary
-	if err := restoreSelected(c, args, selected, snapshot, policy, &restored, &failures); err != nil {
+	if err := restoreSelected(c, args, selected, host, snapshot, policy, &restored, &failures); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdio.Out, "\nRESTORE SUMMARY")
@@ -800,7 +803,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 // restoreSelected is the locked part of CmdRestore. Failures of one
 // service are recorded in failures; it returns only errors outside
 // errs.Recoverable, which end the command.
-func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, snapshot, policy string,
+func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, host, snapshot, policy string,
 	restored *[]restoredItem, failures *runner.FailureSummary) error {
 	l, err := acquire(c)
 	if err != nil {
@@ -811,7 +814,7 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 	for _, service := range selected {
 		fmt.Fprintf(stdio.Out, "\n== Restore: %s ==\n", service)
 		err := func() error {
-			m, root, err := restoreOneFn(c, service, snapshot, policy, args.AllowLowSpace)
+			m, root, err := restoreOneFn(c, host, service, snapshot, policy, args.AllowLowSpace)
 			if err != nil {
 				return err
 			}

@@ -62,7 +62,7 @@ var commands = map[string]commandFunc{
 	},
 	"run-due": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdRunDue(c) },
 	"snapshots": func(c types.GlobalConfig, a *args) error {
-		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service")})
+		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service"), FromHost: a.value("from-host", "")})
 	},
 	"snapshots delete": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
@@ -75,6 +75,7 @@ var commands = map[string]commandFunc{
 			Apply: a.flag("apply"), Start: a.flag("start"),
 			RestoreManifest: a.flag("restore-manifest"), KeepManifest: a.flag("keep-manifest"),
 			AllowLowSpace: a.flag("allow-low-space"), Snapshot: a.value("snapshot", "latest"),
+			FromHost: a.value("from-host", ""),
 		})
 	},
 	"restore clean": func(c types.GlobalConfig, a *args) error {

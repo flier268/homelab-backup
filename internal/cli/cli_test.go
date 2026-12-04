@@ -462,6 +462,22 @@ func TestCommandsGetTheirArguments(t *testing.T) {
 	}
 }
 
+func TestSnapshotHostArguments(t *testing.T) {
+	a := mustParse(t, "snapshots", "--from-host", "OLD")
+	if a.cmd != "snapshots" || a.value("from-host", "") != "OLD" {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "restore", "demo", "--from-host", "OLD", "--yes")
+	if a.cmd != "restore" || a.value("from-host", "") != "OLD" || !a.flag("yes") ||
+		!reflect.DeepEqual(a.list("services"), []string{"demo"}) {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "repo", "unlock")
+	if a.cmd != "repo unlock" {
+		t.Fatalf("%+v", a)
+	}
+}
+
 func TestArchiveArguments(t *testing.T) {
 	a := mustParse(t, "archive", "create", "/mnt/photos", "/home/me/notes.txt", "-o", "photos.tar.gz.age")
 	if a.cmd != "archive create" || a.value("output", "") != "photos.tar.gz.age" ||

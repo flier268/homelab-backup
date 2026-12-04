@@ -399,6 +399,19 @@ release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在
 註解中的預設值。注意：省略這些欄位的設定檔無法被 1.2.x 以前的版本讀取，
 回滾到舊版前請先補回。
 
+### 搬移或共用 repository
+
+repository 的位置由 `config.yaml` 的 `repository` 決定。搬移本機 repository 時，先暫停使用它的備份與維護作業，再將整個目錄用 `tar` 打包、複製到新位置並解開。將 `repository` 改成新路徑，沿用原本的 repository 密碼。只有確認有殘留的舊鎖時，才執行 `sudo backupctl repo unlock`。
+
+在新主機上安裝 backupctl，將 `repository` 指向同一個 repository，讓 `password_file` 指向存有原密碼的檔案，並設定新主機自己的 `host_id`。下列指令中的 `OLD` 是舊主機的 `host_id`，`SERVICE` 是要還原的服務名稱。
+
+```bash
+sudo backupctl snapshots --from-host OLD
+sudo backupctl restore SERVICE --from-host OLD --yes
+```
+
+下載後依原本的還原流程檢查服務設定再套用。套用時會保留原有權限與數字 UID、GID，不會依新主機的帳號重新對應。
+
 ## 災難復原必要設定
 
 封存內容為 `restic-password`、`config.yaml`，以及存在時的 `rclone/rclone.conf` 與
