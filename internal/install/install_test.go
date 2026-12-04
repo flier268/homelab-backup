@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -279,12 +280,17 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	if !reflect.DeepEqual(got[:2], wantPrefix) {
 		t.Fatalf("first commands = %q", got[:2])
 	}
-	build := got[2]
-	if len(build) != 7 || filepath.Dir(build[6]) != h.path(libRoot) {
-		t.Fatalf("docker build = %q, want an empty private build context", build)
+	// The Dockerfile goes in on stdin with no build context: a snap docker
+	// CLI cannot see paths under /usr/local/lib.
+	stdin, err := io.ReadAll(h.fake.Calls[2].Opts.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := os.ReadFile(dockerfile); len(want) == 0 || !bytes.Equal(stdin, want) {
+		t.Errorf("docker build stdin = %q, want the bundled Dockerfile", stdin)
 	}
 	wantRest := [][]string{
-		{"docker", "build", "-t", tagOf(release), "-f", dockerfile, build[6]},
+		{"docker", "build", "-t", tagOf(release), "-"},
 		{"docker", "image", "inspect", "--format", "{{.Id}}", tagOf(release)},
 		{"docker", "run", "--rm", "--network", "none", fmt.Sprintf("sha256:%064x", 1), "rsync", "--version"},
 		{filepath.Join(release, "backupctl"), "--version"},
@@ -293,9 +299,6 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	}
 	if len(got) != 2+len(wantRest) || !reflect.DeepEqual(got[2:], wantRest) {
 		t.Errorf("commands = %q\nwant %q", got[2:], wantRest)
-	}
-	if exists(wantRest[0][6]) {
-		t.Error("the empty build context was left behind")
 	}
 	if entries := h.libEntries(); !reflect.DeepEqual(entries, []string{"current", "install.lock", "releases"}) {
 		t.Errorf("library root holds %v", entries)

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -111,12 +112,14 @@ func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 			"from the homelab-backup source or run `backupctl install` again", image, image)
 	}
 	fmt.Fprintf(stdio.Err, "WARNING: Docker helper image %s is missing; rebuilding it from %s\n", image, dockerfile)
-	ctx, err := os.MkdirTemp("", "homelab-backup-helper-")
+	content, err := os.ReadFile(dockerfile)
 	if err != nil {
-		return "", err
+		return "", errs.FromOS(err)
 	}
-	defer os.RemoveAll(ctx)
-	if _, err := run([]string{"docker", "build", "--tag", image, "--file", dockerfile, ctx}, runner.Options{}); err != nil {
+	// On stdin with no build context: a confined docker CLI (the snap)
+	// cannot see the release directory or the host's /tmp.
+	if _, err := run([]string{"docker", "build", "--tag", image, "-"},
+		runner.Options{Stdin: bytes.NewReader(content)}); err != nil {
 		return "", err
 	}
 	return image, nil

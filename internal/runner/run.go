@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -37,6 +38,8 @@ type Options struct {
 	PassFDs []int
 	// Quiet suppresses the "+ cmd" line.
 	Quiet bool
+	// Stdin nil inherits os.Stdin; otherwise the child reads from it.
+	Stdin io.Reader
 	// Timeout of 0 means none. When it expires the child is killed and a
 	// TimedOut error is returned.
 	Timeout time.Duration
@@ -90,6 +93,9 @@ func Run(argv []string, opts Options) (Result, error) {
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin = os.Stdin
+	if opts.Stdin != nil {
+		cmd.Stdin = opts.Stdin
+	}
 	if mustCapture {
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	} else {

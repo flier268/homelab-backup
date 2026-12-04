@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -426,14 +427,12 @@ func TestMissingImageIsRebuiltFromBundledDockerfile(t *testing.T) {
 	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag})
 	must(t, err)
 	build := fake.Argvs()[1]
-	if len(fake.Calls) != 2 || !reflect.DeepEqual(build[:6], []string{"docker", "build", "--tag", helperTag, "--file", dockerfile}) {
+	if len(fake.Calls) != 2 || !reflect.DeepEqual(build, []string{"docker", "build", "--tag", helperTag, "-"}) {
 		t.Fatal(fake.Argvs())
 	}
-	if !strings.HasPrefix(filepath.Base(build[6]), "homelab-backup-helper-") {
-		t.Fatal(build[6])
-	}
-	if _, err := os.Stat(build[6]); !os.IsNotExist(err) {
-		t.Fatal("build context was not removed")
+	// On stdin with no build context: a snap docker CLI cannot see it.
+	if stdin, err := io.ReadAll(fake.Calls[1].Opts.Stdin); err != nil || string(stdin) != "FROM scratch\n" {
+		t.Fatal(string(stdin), err)
 	}
 	if !strings.HasPrefix(errOut.String(), "WARNING: ") || !strings.Contains(errOut.String(), "rebuilding") {
 		t.Fatal(errOut.String())

@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	homelabbackup "github.com/flier268/homelab-backup"
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/stdio"
 	"github.com/flier268/homelab-backup/internal/version"
 )
@@ -253,13 +255,11 @@ func (in *installer) buildHelper() error {
 	if err := writeFile(dockerfile, content, 0o644); err != nil {
 		return errs.FromOS(err)
 	}
-	// The Dockerfile copies nothing in, so the build context is empty.
-	context, err := os.MkdirTemp(at(libRoot), ".helper-context.")
-	if err != nil {
-		return errs.FromOS(err)
-	}
-	defer os.RemoveAll(context)
-	if err := quiet("docker", "build", "-t", in.helperImage, "-f", dockerfile, context); err != nil {
+	// The Dockerfile copies nothing in, so it goes in on stdin with no
+	// build context: a confined docker CLI (the snap) cannot see paths
+	// under /usr/local/lib or the host's /tmp.
+	if _, err := run([]string{"docker", "build", "-t", in.helperImage, "-"},
+		runner.Options{Quiet: true, Stdin: bytes.NewReader(content)}); err != nil {
 		return err
 	}
 	id, err := capture("docker", "image", "inspect", "--format", "{{.Id}}", in.helperImage)

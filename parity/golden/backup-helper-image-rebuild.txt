@@ -29,7 +29,7 @@ exit: 0
 [6] docker image inspect homelab/volume-rsync:parity
     cwd: /
     id: 0:0
-[7] docker build --tag homelab/volume-rsync:parity --file /srv/parity/release/Dockerfile.volume-rsync /tmp/homelab-backup-helper-<RAND>
+[7] docker build --tag homelab/volume-rsync:parity -
     cwd: /
     id: 0:0
 [8] docker ps -q
@@ -120,7 +120,7 @@ exit: 0
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
 + docker volume inspect vol_db
 + docker image inspect homelab/volume-rsync:parity
-+ docker build --tag homelab/volume-rsync:parity --file /srv/parity/release/Dockerfile.volume-rsync /tmp/homelab-backup-helper-<RAND>
++ docker build --tag homelab/volume-rsync:parity -
 + docker ps -q
 + docker volume inspect vol_db
 + docker run --rm --network none --mount type=volume,src=vol_db,dst=/src,readonly homelab/volume-rsync:parity du -s -B1 -x /src
