@@ -47,7 +47,7 @@ const Usage = `usage: backupctl web serve [--task-backend=auto|systemd|child]
   url      print the address to open in a browser
 
 Settings: ` + "/etc/homelab-backup-web/web.yaml" + ` (listen, idle_timeout, session_max_age,
-allow_remote, tls_cert_file, tls_key_file, trusted_hosts). The default
+allow_remote, tls_cert_file, tls_key_file, trusted_hosts, trusted_proxies). The default
 listen address is ` + DefaultListen + `; from another computer use an SSH tunnel:
   ssh -L 8765:127.0.0.1:8765 root@server
 `

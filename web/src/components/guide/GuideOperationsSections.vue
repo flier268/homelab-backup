@@ -11,8 +11,9 @@ sudo backupctl validate</code></pre>
       <li>Cron、retention、consistency、helper image、Restic、rsync，以及 rclone repository 需要的 rclone。</li>
     </ul>
     <h3>第一次建立 repository</h3>
-    <pre v-pre><code>sudo backupctl repo init</code></pre>
-    <div class="box warn"><code>init</code> 只在 repository 尚不存在時執行；重建主機並連回既有 repository 時不要執行。</div>
+    <pre v-pre><code>sudo backupctl repo test   # exit 10 表示位置可連線但尚未初始化
+sudo backupctl repo init</code></pre>
+    <div class="box warn"><code>repo init</code> 只在 repository 尚不存在時執行；重建主機並連回既有 repository 時不要執行。</div>
   </section>
 
   <section id="first-backup">
@@ -54,6 +55,10 @@ sudo backupctl status</code></pre>
 sudo backupctl restore --all --apply --start --yes
 sudo backupctl restore minecraft ghost --apply
 sudo backupctl restore minecraft --snapshot 01234567 --apply</code></pre>
+    <p>
+      還原其他主機寫入的快照：<code>sudo backupctl snapshots --from-host OLD</code> 與
+      <code>sudo backupctl restore SERVICE --from-host OLD --yes</code>（<code>OLD</code> 是舊主機的 <code>host_id</code>）。
+    </p>
     <p>非 TTY 的所有 restore 都必須明確加入 <code>--yes</code>；空間不足則需另加 <code>--allow-low-space</code>。</p>
     <h3><code>backup.yaml</code> 還原規則</h3>
     <ul>
@@ -146,7 +151,7 @@ sudo backupctl repo check</code></pre>
     <table>
       <thead><tr><th>材料</th><th>用途</th></tr></thead>
       <tbody>
-        <tr><td>本專案程式碼</td><td>重新 clone 安裝。</td></tr>
+        <tr><td><code>backupctl</code> 執行檔</td><td>從 GitHub Releases 重新下載安裝。</td></tr>
         <tr><td><code>homelab-backup-configs.zip.age</code></td><td>加密保存 Restic 密碼、全域設定，以及有使用時的 rclone 設定與 backend 憑證。</td></tr>
         <tr><td>對應 SSH 私鑰</td><td>解密設定 archive；保存在 Bitwarden 或離線媒體。</td></tr>
         <tr><td>Restic repository（備份目的地）</td><td>保存服務資料、快照、Compose、manifest 與目錄 metadata。</td></tr>
@@ -154,13 +159,18 @@ sudo backupctl repo check</code></pre>
     </table>
     <div class="box ok">不必另外備份整個 <code>/srv/stacks</code>；private Git 只是額外版本管理。</div>
     <div class="box warn">遺失 Restic 密碼後，即使 repository 還在也無法解密。</div>
+    <h3>單檔加密備份（不需設定檔）</h3>
+    <p>
+      <code>backupctl archive create/extract/list</code> 以通關密語把檔案或目錄封成單一加密 tar.gz，
+      不需安裝或設定檔，適合臨時搬移或另存一份。用法與限制見 README 的「單檔加密備份」。
+    </p>
   </section>
 
   <section id="disaster">
     <h2>22. 主機全毀後的最短重建流程</h2>
-    <h3>1. 重新取得專案並安裝</h3>
-    <p>依第 6 章從 GitHub Releases 下載並驗證 <code>backupctl</code>，再安裝：</p>
-    <pre v-pre><code>sudo ./backupctl install</code></pre>
+    <h3>1. 重新下載並安裝</h3>
+    <p>依 README 的「全新安裝」從 GitHub Releases 下載並驗證 <code>backupctl</code>，再安裝：</p>
+    <pre v-pre><code>sudo ./backupctl-linux-amd64 install   # aarch64 改用 backupctl-linux-arm64</code></pre>
     <h3>2. 放回必要設定</h3>
     <p>準備加密設定 archive（例如 clone 保存它的 private repository）與 Bitwarden 中的 SSH 私鑰，在該目錄執行：</p>
     <pre v-pre><code>cd ~/Apps/homelab-backup-private

@@ -67,8 +67,7 @@ RULES = (
 
 
 # --------------------------------------------------------------------------
-# Behaviour-level rendering (docs/go-port/PLAN.md "Parity level: behaviour,
-# not text"). These run on the raw output *before* normalize_text and turn
+# Behaviour-level rendering (behaviour, not text). These run on the raw output *before* normalize_text and turn
 # free-form text into the structure that is compared. README.md lists them.
 
 PREFIX_RE = re.compile(r'^(ALERT|SKIP|WARNING|ERROR):')

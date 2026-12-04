@@ -6,9 +6,8 @@
 > names below refer to the Python tree of that time.
 
 The parity goldens record what Python does today, including the items below.
-Whether the port has to reproduce an item depends on the parity level in
-`docs/go-port/PLAN.md` ("Parity level: behaviour, not text") and on the
-comparison rules in `README.md`. Behaviour is compared: exit codes, external
+Whether the port has to reproduce an item depends on the comparison rules
+in `README.md` ("Comparison levels"). Behaviour is compared: exit codes, external
 commands, accept/reject, on-disk data. Message wording is not. Fixing an item
 is a separate change, made to both implementations or after cutover.
 

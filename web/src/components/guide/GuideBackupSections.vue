@@ -81,6 +81,11 @@ sources:
       每個 action 都要設定 <code>run_as</code>，可用本機帳號或 <code>"UID:GID"</code>。
       相對 executable 會被拒絕；root action 的程式及父目錄必須由 root 擁有且不可由他人寫入。
     </p>
+    <p>
+      <code>actions.backup</code> 的 action 可加 <code>skip_if_not_running: &lt;容器名稱&gt;</code>（或名稱清單）：
+      只有確定容器不存在或未執行時才略過並記錄警告，備份照常進行但標記為 <code>best-effort</code>；
+      無法判斷容器狀態時仍會執行。<code>actions.restore</code> 不接受此欄位。
+    </p>
     <div class="box warn">
       Restic 成功後，required on-success action 即使失敗也無法撤回已提交的 snapshot。
       restore.after 失敗時應用維持停止。密碼與 token 不要放入 argv，應使用

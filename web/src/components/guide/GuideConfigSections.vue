@@ -14,6 +14,9 @@ check:
 rclone_config: /etc/homelab-backup/rclone/rclone.conf
 rclone:
   bwlimit: ""</code></pre>
+    <p>
+      Snap Docker 或 rootful Podman：設定 <code>docker_command</code>（例如 <code>/snap/bin/docker</code> 或 <code>podman</code>）；預設為 <code>docker</code>。
+    </p>
     <p>全域設定只接受文件列出的欄位；錯誤型別會在載入時停止，不會延後到正式備份。設定完成後以 <code>sudo backupctl repo test</code> 測試連線（exit 10 表示尚未 <code>repo init</code>）。</p>
     <h3>第二台主機</h3>
     <pre v-pre><code>host_id: server-b
@@ -27,7 +30,7 @@ repository: /mnt/backup/restic/server-b</code></pre>
     <pre v-pre><code>cd ~/Apps/homelab-backup-private
 sudo backupctl config export</code></pre>
     <p>
-      指令只允許 root 執行，並在 <code>/run</code> 的 root 專用 tmpfs 目錄封裝三個必要設定；
+      指令只允許 root 執行，並在 <code>/run</code> 的 root 專用 tmpfs 目錄封裝 <code>restic-password</code>、<code>config.yaml</code>，以及存在時的 <code>rclone/rclone.conf</code> 與 <code>repository.env</code>；
       離開暫存目錄前會以貼入的 SSH 公鑰透過 <code>age</code> 加密。
     </p>
     <ol>

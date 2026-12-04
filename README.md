@@ -39,8 +39,9 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 ### 1. 下載、驗證並安裝
 
 [GitHub Releases](https://github.com/flier268/homelab-backup/releases/latest) 的
-`backupctl` 是靜態執行檔，已內建 Web UI、systemd units、設定範例和 helper Dockerfile。
-在備份主機執行以下指令，會依 CPU 架構下載對應執行檔與校驗檔。若尚未安裝
+的 `backupctl-linux-amd64` 與 `backupctl-linux-arm64` 是靜態執行檔，各自就是完整安裝器，
+已內建 Web UI、systemd units、設定範例和 helper Dockerfile；`SHA256SUMS` 記錄兩個執行檔的
+SHA-256。在備份主機執行以下指令，會依 CPU 架構下載對應執行檔與校驗檔。若尚未安裝
 `curl`，可先用發行版的套件管理工具安裝，或直接從 Releases 頁面下載。
 
 ```bash
@@ -57,8 +58,8 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
   cd "$download_dir"
   release=https://github.com/flier268/homelab-backup/releases/latest/download
   curl -fLO "$release/$asset"
-  curl -fLO "$release/backupctl-SHA256SUMS"
-  sha256sum --check --ignore-missing backupctl-SHA256SUMS
+  curl -fLO "$release/SHA256SUMS"
+  sha256sum --check --ignore-missing SHA256SUMS
   chmod 0755 "$asset"
   sudo "./$asset" install
 )
@@ -119,8 +120,8 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 ## 設定檔編輯器
 
 [網頁介面](#網頁介面)內含 Vue 3 + Element Plus 的設定檔編輯器，可建立或匯入全域
-`config.yaml` 與服務 `backup.yaml`。服務編輯器包含 Cron、retention、五種
-一致性模式、path／volume sources，以及統一的 backup／restore 五階段
+`config.yaml` 與服務 `backup.yaml`。服務編輯器包含 Cron、retention、六種
+一致性模式（`stop`、`hooks`、`external`、`live`、`snapshot`、`files`）、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
 
 「編輯伺服器設定」會在進入頁面時載入檔案清單。開啟服務的 `backup.yaml` 後，
@@ -264,6 +265,7 @@ sudo backupctl web passwd   # 只用 Passkey 而 Passkey 遺失時
 |---|---|
 | `list` | `services` |
 | `init` | `repo init` |
+| `repo-test` | `repo test` |
 | `check` | `repo check` |
 | `maintenance` | `repo maintain` |
 | `unlock` | `repo unlock` |
@@ -286,26 +288,16 @@ sudo backupctl web passwd   # 只用 Passkey 而 Passkey 遺失時
 sudo backupctl upgrade
 ```
 
-指令會下載最新 Release 的 `SHA256SUMS`，版本高於目前版本時才下載對應的
-`homelab-backup-X.Y.Z.tar.gz`，核對 SHA-256 後解壓並執行其中的 `install.sh`
-（它再執行 archive 內新版 binary 的 `install`）；
-已是最新版或 Release 較舊時不做任何事，不會降版。checksum 與 archive 都透過
-GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨立簽章信任根。
-任一步驟失敗時暫存內容都會清除，目前版本維持不變。
+指令讀取 Release 的 `VERSION` 判斷最新版本；版本高於目前版本時，下載對應架構的執行檔，
+依 `SHA256SUMS` 核對後執行其 `install`。已是最新版或 Release 較舊時不做任何事，不會降版。
+校驗檔與執行檔都透過 GitHub HTTPS 下載，不另外提供獨立簽章信任根。
+任一步驟失敗時暫存內容都會清除，目前版本維持不變。安裝器只有在 binary、helper Dockerfile、
+launcher 與 systemd units 全部準備完成後才原子切換 `current`；失敗時目前版本仍維持啟用。
 
-1.1.0 也以同樣方式升級：它的 `upgrade` 只認得 archive 與單筆 `SHA256SUMS`，而每個
-新版 archive 都保留 `install.sh`。
-
-也可以依[下載、驗證並安裝](#1-下載驗證並安裝)的步驟手動升級。自行建置的版本可依
+**1.3.1 及更早的版本無法用 `upgrade` 升級到這個版本**（舊版 `upgrade` 只認得舊格式的發行檔）。
+請依[下載、驗證並安裝](#1-下載驗證並安裝)的步驟，用 Release 的執行檔手動重新安裝一次；
+設定、state 與 repository 都沿用。自行建置的版本可依
 [開發文件](webui/README.md#開發與建置)重新建置後安裝。
-
-舊版（Python）安裝可用同樣的方式直接升級：安裝器會把 Python launcher
-換成指向 Go binary 的 symlink，timers、`/etc/homelab-backup`、state 與 repository
-都沿用；舊的 Python release 先保留為 `previous`，下一次安裝時清除（含 venv 與其
-helper image）。
-
-安裝器只有在 binary、helper Dockerfile 與標籤、launcher 和 systemd units 全部準備完成後才
-原子切換 `current`；失敗時目前版本仍維持啟用。
 
 ### 回到前一版
 
@@ -403,8 +395,7 @@ release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在
 
 `services_root`、`password_file`、`staging_root`、`restore_root`、`state_root`、
 `cache_root`、`lock_file` 與 `volume_helper_image` 省略時使用 `config.yaml.example`
-註解中的預設值。注意：省略這些欄位的設定檔無法被 1.2.x 以前的版本讀取，
-回滾到舊版前請先補回。
+註解中的預設值（回滾到 1.2.x 以前版本的注意事項見[回到前一版](#回到前一版)）。
 
 ### 搬移或共用 repository
 
@@ -444,15 +435,10 @@ configs/homelab-backup-configs.zip.age
 加密，並先確認 `/run` 確實位於 tmpfs。Git 模式只提交密文，另一模式會產生
 timestamped 密文。
 
-`backupctl config export` 與 `backupctl config import` 是 binary 內建的子指令（1.1.0
-之前的 release 以 `backup-configs.sh` 與 `restore-configs.sh` 提供，選項、提示與 exit
-code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使用者身分執行的步驟（讀取、
-發布、移除 archive）則以 `runuser` 執行同一個 binary；發布狀態不確定時 exit code 為
-75。指令執行期間持有該 release 的 lease，主機不需要 Python。
-
-邊界：這是全新專案，只支援目前的加密 archive，不包含舊明文設定或舊 archive
-遷移流程。全域設定、`backup.yaml` 與 snapshot inventory 都使用目前唯一的
-`version: 1`；不處理升級或舊版 fallback。
+`config export` 與 `config import` 是 binary 內建的子指令，主機不需要 Python。ZIP 封裝與驗證在同一程序內完成，
+需以輸出使用者身分執行的步驟（讀取、發布、移除 archive）則以 `runuser` 執行同一個 binary；
+發布狀態不確定時 exit code 為 75。全域設定、`backup.yaml` 與 snapshot inventory 目前都只有
+`version: 1`。更細的限制見 [configs/README.md](configs/README.md)。
 
 從預設加密檔（目前目錄的 `configs/homelab-backup-configs.zip.age`）放回系統，依提示
 貼入 SSH 私鑰並解密：
@@ -549,34 +535,8 @@ Palworld 零停機範例可參考 `examples/palworld.backup.yaml`。若其中宣
 本身是 Btrfs subvolume，`snapshot` 會從唯讀 filesystem snapshot staging；若只是
 普通目錄，仍會直接 staging，偵測到 writer 時整份備份會標為 `best-effort`。
 
-非 Docker 服務或一般主機檔案可使用明確的純檔案模式；完整範例見
-`examples/files.backup.yaml`：
-
-```yaml
-consistency:
-  mode: files
-
-actions:
-  backup:
-    before:
-      - name: quiesce-service
-        command: [/usr/local/sbin/example-backup-quiesce]
-        timeout: 60
-        required: true
-        run_as: root
-    finally:
-      - name: resume-service
-        command: [/usr/local/sbin/example-backup-resume]
-        timeout: 60
-        required: true
-        run_as: root
-
-sources:
-  paths:
-    - id: data
-      path: /srv/example
-  volumes: []
-```
+非 Docker 服務或一般主機檔案可使用明確的純檔案模式（`consistency.mode: files`，
+完整範例見 `examples/files.backup.yaml`）。
 
 `files` 禁止 `compose` 與 Docker volume，不執行 Docker writer 偵測。Actions
 仍依各自的 backup／restore 生命週期執行，但 inventory 一律保守標示為
@@ -656,12 +616,12 @@ rollback，因此不支援由這個流程直接覆寫；請將它視為獨立管
 存在的混合狀態一律拒絕。歷史 snapshot、刪除與 restore workspace 清理方式請見
 網頁介面的指南。災難復原所需的步驟都寫在本 README，主機無法開啟網頁時也能照做。
 
-## 安裝器與 Release 發布
+## 安裝器
 
-Release 另附 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`，供 `backupctl upgrade`
-使用。手動使用 archive 時，先在下載目錄執行 `sha256sum --check SHA256SUMS`，
-解壓後進入 `homelab-backup-X.Y.Z`，再執行 `sudo ./install.sh`。此腳本會依主機架構
-選擇 archive 內的 binary 並執行 `install`。從 Git checkout 安裝請走[開發與建置](webui/README.md#開發與建置)流程。
+Release 附有 `backupctl-linux-amd64`、`backupctl-linux-arm64`、`SHA256SUMS`（兩個執行檔的校驗和）
+與 `VERSION`（最新版本號，供 `backupctl upgrade` 判斷）。每個執行檔都是完整安裝器。
+從 Git checkout 安裝請走[開發與建置](webui/README.md#開發與建置)流程；Release 的建置與發布流程見
+[DEVELOPMENT.md](DEVELOPMENT.md#releases)。
 
 `backupctl install` 會：
 
@@ -679,15 +639,4 @@ Release 另附 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`，供 `backupct
 `backupctl` 從 release 目錄執行時會自行對該 release 的 `.lease` 取得 shared
 `flock`，並使用該 release 的 helper image 標籤與 Dockerfile；helper image 被
 `docker image prune -a` 清掉時會自動重建。因此升級途中已在執行的 `backupctl`
-（包含舊版 Python 實作）不受影響，其 release 會保留到它結束後的下一次安裝。
-
-維護者推送與 `internal/version/version.go` 的 `Version` 相同的 `vX.Y.Z` 標籤後，
-GitHub Actions 會在 CI 全數通過時建置兩種架構的 binary、以
-`scripts/build-release-archive.sh` 組出 archive，自動建立 Release、產生 release
-notes，並附上 archive 與 `SHA256SUMS`、兩個 binary 與 `backupctl-SHA256SUMS`。
-binary 的 checksum 另放一個檔案，因為 1.1.0 的 `backupctl upgrade` 只接受恰好一筆
-archive 記錄的 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
-
-升版時修改 `internal/version/version.go` 的 `Version`。提交並確認 CI
-通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；Release workflow 會拒絕 tag 與
-`Version` 或 binary `--version` 不一致的發布。
+不受影響，其 release 會保留到它結束後的下一次安裝。

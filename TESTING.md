@@ -3,13 +3,11 @@
 ## Go 測試與建置
 
 macOS 開發機不需安裝 Go；所有 Go 指令都經 `scripts/go-test.sh` 在固定版本的
-`golang` container 內以非 root 執行：
+`golang` container 內以非 root 執行。指令清單（`go-test.sh`、`fmt`、`build`、任意 `go test` 參數）見 `DEVELOPMENT.md`。另有：
 
 ```bash
-scripts/go-test.sh          # gofmt 檢查、go vet ./...、go test ./...
-scripts/go-test.sh build    # dist/backupctl-linux-{amd64,arm64}，靜態連結
 scripts/go-test.sh deps     # go get -u ./... && go mod tidy，更新 go.mod／go.sum
-parity/run.sh verify --binary dist/backupctl-linux-amd64
+parity/run.sh verify --binary dist/backupctl-linux-amd64   # parity harness，見 parity/README.md
 ```
 
 開發時可直接執行 `dist/backupctl-linux-amd64`（或在 Linux 上 `go run ./cmd/backupctl`）。
@@ -18,9 +16,8 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 使用 release 的 helper image；其他位置一律視為開發執行，不讀
 `current`、不改環境變數。
 
-`go test ./...` 也包含 `internal/shelltest`：仍保留的 shell（`install.sh` shim 與
-`scripts/*.sh`）、systemd units、helper Dockerfile、CI workflow 與文件 app 的
-repository 合約；shim 的案例以假的 binary 在 bash 中執行 `install.sh`。
+`go test ./...` 也包含 `internal/shelltest`：`scripts/*.sh`、systemd units、
+helper Dockerfile、CI workflow 與文件 app 的 repository 合約。
 `backupctl install`／`uninstall` 的測試在 `internal/install`（以 fake runner 取代
 apt-get、docker、systemctl，於暫存 root 下執行完整安裝、rollback、pruning 與 lease
 檢查），`backupctl config export`／`import` 的測試在 `internal/configops`（真實的
@@ -39,8 +36,15 @@ sudo HOMELAB_BACKUP_INTEGRATION=1 \
 未設定時會安全跳過；Btrfs 測試只在明確指定的 Btrfs root 下建立並刪除測試
 subvolume。`./vm-test.sh test` 與 `./vm-test.sh e2e gounit` 會以 root 執行它們。
 
-Release archive 與 workflow 使用同一支 `scripts/build-release-archive.sh VERSION REV
-BIN_DIR OUT_DIR`（需 GNU tar 與 git）。
+Release workflow 以 `scripts/build-release-assets.sh VERSION REV BIN_DIR OUT_DIR`
+產生 release assets（兩個 binary、`SHA256SUMS` 與 `VERSION`）。`backupctl upgrade`
+的下載、驗證與安裝流程由 `internal/upgrade` 的單元測試與 parity 的 `upgrade-*`
+情境涵蓋。
+
+## rclone 相容性
+
+Web UI 的 rclone 精靈依賴 rclone 的內部行為。`.github/workflows/rclone-compat.yml` 每年 1、7 月
+（及手動觸發）以 `scripts/rclone-compat.sh` 對最新與最舊支援的 rclone 版本驗證。
 
 ## 靜態檢查
 
@@ -118,8 +122,7 @@ git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed
 ### 端對端測試
 
 先以 `scripts/go-test.sh build` 產生 `dist/backupctl-linux-amd64`（有
-`webui/dist` 時會嵌入網頁介面），或以 `HOMELAB_VM_RELEASE_ARCHIVE` 指定
-`scripts/build-release-archive.sh` 產生的 release archive，再執行：
+`webui/dist` 時會嵌入網頁介面），再執行：
 
 ```bash
 ./vm-test.sh e2e-clean                 # 全新 VM、全部 phase，最後關機
@@ -127,19 +130,13 @@ git ignored 的 `.vm-test/`；`reset` 只移除 writable disks 與產生的 seed
 ./vm-test.sh e2e crossrestore rebuild  # 只跑指定 phase
 ./vm-test.sh e2e gounit                # Go 單元測試：真 root 與 tester 各跑一次
 
-HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz ./vm-test.sh e2e-clean
 HOMELAB_VM_OLD_TREE=/path/old-tree.tar.gz \
-  HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz \
   ./vm-test.sh e2e-clean upgrade                       # 從 Python 版安裝升級
-HOMELAB_VM_OLD_TREE=/path/homelab-backup-1.1.0.tar.gz \
-  HOMELAB_VM_RELEASE_ARCHIVE=/path/homelab-backup-X.Y.Z.tar.gz \
-  ./vm-test.sh e2e-clean upgradego                     # 以 1.1.0 的 backupctl upgrade 升級
 ```
 
-`vm-guest-e2e.sh` 在 guest 內安裝 Go 版：沒有 release archive 時，把
-`dist/backupctl-linux-amd64` 單獨複製到空目錄，以 `./backupctl install` 安裝
-（單檔安裝，並確認目錄內只有該 binary）；有 release archive 時從解開的 archive
-執行其 `install.sh` shim。接著檢查 release 目錄、`/usr/local/sbin/backupctl`
+`vm-guest-e2e.sh` 在 guest 內安裝 Go 版：把 `dist/backupctl-linux-amd64` 單獨
+複製到空目錄，以 `./backupctl install` 安裝（單檔安裝，並確認目錄內只有該
+binary）。接著檢查 release 目錄、`/usr/local/sbin/backupctl`
 symlink、lease、helper image 標籤、網頁介面服務 unit，以及 units 與 helper
 Dockerfile 和 `systemd/`、`Dockerfile.volume-rsync` 完全相同。安裝與之後的每個
 Go 指令都在 PATH 最前面放一組 `python3` tripwire：呼叫會被記錄，phase 結束時若有
@@ -168,18 +165,8 @@ repository）。
 
 `upgrade` phase 不在預設清單：它先以 `HOMELAB_VM_OLD_TREE`（例如
 `git archive 64a1cda^`，即 install.sh 改為安裝 Go binary 之前的最後一個 commit；之後的 commit 已不再安裝 Python 版）安裝舊的 Python 版並備份，在舊版 `backupctl` 執行中
-以新 archive 執行 `install.sh`，確認舊程序正常結束、timers 與 state 沿用、Go 版
+以單檔方式安裝新版，確認舊程序正常結束、timers 與 state 沿用、Go 版
 能讀取並還原舊版的 snapshot。
-
-`upgradego` phase 同樣不在預設清單：它以 `HOMELAB_VM_OLD_TREE` 指定的已發布 Go
-版 archive（1.1.0）執行其 `install.sh`、備份並以舊版 config 腳本建立加密設定，
-再讓 guest 的 `github.com` 指向本機的 `openssl s_server`（以一次性 CA 簽發的
-憑證，只有該次 `backupctl upgrade` 透過 `SSL_CERT_FILE` 信任），提供
-`HOMELAB_VM_RELEASE_ARCHIVE` 與單筆 `SHA256SUMS`，在舊版 `backupctl` 執行中執行
-1.1.0 的 `backupctl upgrade`。接著確認舊程序正常結束、舊 release 保留為
-`previous`、timers 與 state 沿用、新版能讀取並還原舊 snapshot、舊 archive 能以
-`backupctl config import` 還原、新版 `upgrade` 回報已是最新，最後再以 archive 的
-`install.sh` 安裝一次並清除舊 release 與其 helper image。
 
 每項斷言印出 `PASS`／`FAIL`（另有不影響結果的 `NOTE`）。
 結果累積在 guest 的 `/var/tmp/e2e/results.txt`，任何 `FAIL` 都會讓腳本以非零結束。
