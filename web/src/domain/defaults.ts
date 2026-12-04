@@ -43,7 +43,6 @@ export function createServiceManifest(): ServiceManifest {
     },
     compose: {
       files: ['compose.yaml'],
-      env_file: '.env',
     },
     consistency: {
       mode: 'stop',

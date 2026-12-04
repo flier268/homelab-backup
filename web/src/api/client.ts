@@ -23,6 +23,7 @@ export class ApiError extends Error {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
+  signal?: AbortSignal
   /** A background refresh: sent with X-HB-Poll: 1. */
   poll?: boolean
   /** Do not report a 401 as an ended session (the sign-in request itself). */
@@ -66,7 +67,7 @@ async function send(path: string, options: RequestOptions, accept: string): Prom
 
   let response: Response
   try {
-    response = await fetch(path, { method, headers, body, credentials: 'same-origin' })
+    response = await fetch(path, { method, headers, body, credentials: 'same-origin', signal: options.signal })
   } catch {
     throw new ApiError(0, '無法連線到伺服器')
   }

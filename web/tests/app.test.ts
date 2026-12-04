@@ -22,6 +22,11 @@ async function mountApp(): Promise<VueWrapper> {
   return wrapper
 }
 
+async function openLocalEditor(): Promise<void> {
+  await wrapper!.find('input[type="radio"][value="local"]').setValue(true)
+  await nextTick()
+}
+
 beforeEach(() => {
   resetSessionForTests()
   signedInApi()
@@ -38,15 +43,12 @@ describe('App', () => {
   it('mounts the service editor and switches to the global editor', async () => {
     window.location.hash = '#/editor/overview'
     wrapper = await mountApp()
+    await openLocalEditor()
 
     expect(wrapper.text()).toContain('基本資料與排程')
     expect(wrapper.text()).toContain('服務識別')
 
-    const globalButton = wrapper.findAll('button').find(
-      (button) => button.text().includes('全域設定'),
-    )
-    expect(globalButton).toBeDefined()
-    await globalButton!.trigger('click')
+    wrapper.findComponent({ name: 'ElDropdown' }).vm.$emit('command', 'global')
     await nextTick()
 
     expect(wrapper.text()).toContain('主機與服務位置')
@@ -57,6 +59,7 @@ describe('App', () => {
   it('switches between the integrated editor and guide', async () => {
     window.location.hash = '#/editor/overview'
     wrapper = await mountApp()
+    await openLocalEditor()
 
     const guideButton = wrapper.findAll('button').find(
       (button) => button.text() === '指南',
@@ -81,6 +84,7 @@ describe('App', () => {
   it('preserves unsaved editor state while viewing the guide', async () => {
     window.location.hash = '#/editor/overview'
     wrapper = await mountApp()
+    await openLocalEditor()
 
     const serviceInput = wrapper.find('input[placeholder="minecraft"]')
     await serviceInput.setValue('custom-service')
@@ -132,7 +136,8 @@ describe('App', () => {
     await nextTick()
 
     expect(window.location.hash).toBe('#/editor/sources')
-    expect(wrapper.text()).toContain('從檔案清單建立來源群組')
+    await openLocalEditor()
+    expect(wrapper.text()).toContain('從檔案清單分組')
   })
 
   it('defaults to the dashboard and creates stable hashes', () => {

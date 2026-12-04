@@ -428,7 +428,7 @@ trusted_data_roots:
     expect(serializeEditorDocument(parsed)).not.toContain('trusted_data_roots')
   })
 
-  it('rejects empty compose env files and hook commands', () => {
+  it('omits a blank optional Compose env file and rejects empty hook commands', () => {
     const value = createServiceManifest()
     value.compose!.env_file = ''
     value.consistency = {
@@ -438,9 +438,8 @@ trusted_data_roots:
     }
 
     const issues = validateDocument({ kind: 'service', value })
-    expect(issues).toContainEqual(expect.objectContaining({
-      path: 'compose.env_file',
-    }))
+    expect(issues).not.toContainEqual(expect.objectContaining({ path: 'compose.env_file' }))
+    expect(serializeEditorDocument({ kind: 'service', value })).not.toContain('env_file:')
     expect(issues).toContainEqual(expect.objectContaining({
       path: 'consistency.before',
     }))

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
-import { ApiError, apiText } from '../../api/client'
-import { INVENTORY_DIR } from '../../composables/inventoryDir'
-import { ElMessage } from 'element-plus'
+import { computed, ref, watch } from 'vue'
+import { useOpenServiceInventory } from '../../composables/useServiceInventory'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   buildPathSources,
+  groupPathSources,
+  inventoryPath,
+  relativeToRoot,
   INVENTORY_COMMAND,
   parseInventory,
 } from '../../domain/inventory'
@@ -14,6 +16,14 @@ import type {
   PathSource,
   SourceGroup,
 } from '../../domain/types'
+
+const props = defineProps<{
+  server: boolean
+  directory?: string
+  sources: PathSource[]
+  controls: string[]
+  reservedIds: string[]
+}>()
 
 const emit = defineEmits<{
   apply: [sources: PathSource[]]
@@ -27,26 +37,41 @@ interface TreeNode extends InventoryEntry {
 const inventoryText = ref('')
 const entries = ref<InventoryEntry[]>([])
 const groups = ref<SourceGroup[]>([])
-const choices = ref<Record<string, InventoryChoice>>({})
+const choices = ref<Record<string, InventoryChoice>>(Object.create(null))
 const parseError = ref('')
 const fileInput = ref<HTMLInputElement>()
-const serverDir = inject(INVENTORY_DIR, computed(() => null))
-const scanning = ref(false)
+const { entries: serverEntries, error: serverError, loading: scanning, refresh } = useOpenServiceInventory()
+const hasListing = ref(false)
+const baseline = ref('')
+const assignment = computed(() => JSON.stringify([groups.value, choices.value]))
 
-/** Lists the open service's directory on the server (GET /api/inventory). */
+function loadListing(listing: InventoryEntry[]): void {
+  // Reopening the drawer projects the current manifest, including any
+  // edits made directly in the Path sources form.
+  const projected = groupPathSources(props.sources, listing, props.directory)
+  entries.value = listing
+  groups.value = projected.groups
+  choices.value = projected.choices
+  hasListing.value = true
+  baseline.value = assignment.value
+}
+
+watch(serverEntries, (listing) => {
+  if (props.server && listing) loadListing(listing)
+}, { immediate: true })
+
 async function scanServer(): Promise<void> {
-  if (!serverDir.value) return
-  scanning.value = true
-  try {
-    inventoryText.value = await apiText(`/api/inventory?dir=${encodeURIComponent(serverDir.value)}`)
-    parse()
-  } catch (e) {
-    if (!(e instanceof ApiError && e.status === 401)) {
-      parseError.value = e instanceof Error ? e.message : String(e)
+  if (hasListing.value && assignment.value !== baseline.value) {
+    try {
+      await ElMessageBox.confirm('重新掃描會以目前的 Path sources 重建分組。要捨棄尚未套用的分組變更嗎？', '重新掃描', {
+        confirmButtonText: '捨棄並重新掃描',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
     }
-  } finally {
-    scanning.value = false
   }
+  await refresh?.()
 }
 
 function createTree(items: InventoryEntry[]): TreeNode[] {
@@ -82,13 +107,7 @@ async function copyCommand(): Promise<void> {
 function parse(): void {
   parseError.value = ''
   try {
-    entries.value = parseInventory(inventoryText.value)
-    choices.value = Object.fromEntries(
-      entries.value.map((entry) => [
-        entry.path,
-        choices.value[entry.path] ?? { state: 'unassigned' },
-      ]),
-    )
+    loadListing(parseInventory(inventoryText.value))
     ElMessage.success(`已載入 ${entries.value.length} 個項目`)
   } catch (error) {
     parseError.value = error instanceof Error ? error.message : String(error)
@@ -105,7 +124,9 @@ async function importFile(event: Event): Promise<void> {
 }
 
 function addGroup(): void {
-  const ordinal = groups.value.length + 1
+  const used = new Set([...groups.value.map((group) => group.id), ...props.reservedIds])
+  let ordinal = 1
+  while (used.has(`data-${ordinal}`)) ordinal += 1
   groups.value.push({
     key: crypto.randomUUID(),
     id: `data-${ordinal}`,
@@ -124,49 +145,41 @@ function removeGroup(key: string): void {
   })
 }
 
+function compatibleGroups(path: string): SourceGroup[] {
+  return groups.value.filter((group) => relativeToRoot(path, inventoryPath(group.root, props.directory ?? '')) !== null)
+}
+
 function updateChoice(path: string, state: InventoryChoice['state']): void {
-  const choice = choices.value[path] ?? { state: 'unassigned' }
-  choice.state = state
-  if (state === 'unassigned') choice.groupKey = undefined
-  choices.value[path] = choice
+  const possible = compatibleGroups(path)
+  const currentGroup = choices.value[path]?.groupKey
+  const groupKey = state === 'unassigned' ? undefined
+    : possible.find((group) => group.key === currentGroup)?.key
+      ?? (possible.length === 1 ? possible[0].key : undefined)
+  choices.value[path] = { state, groupKey }
 }
 
 function apply(): void {
-  if (!groups.value.length) {
-    ElMessage.warning('請先建立至少一個來源群組')
+  if (!groups.value.length || !hasListing.value) return
+  if (groups.value.some((group) => !group.root.trim())) {
+    ElMessage.warning('請填寫來源 root；服務目錄本身可用 . 表示')
     return
   }
-  const missingGroup = Object.values(choices.value).some(
-    (choice) => choice.state !== 'unassigned' && !choice.groupKey,
-  )
-  if (missingGroup) {
-    ElMessage.warning('每個備份或排除項目都必須指定群組')
+  const invalid = Object.entries(choices.value).some(([path, choice]) =>
+    choice.state !== 'unassigned' && !compatibleGroups(path).some((group) => group.key === choice.groupKey))
+  if (invalid) {
+    ElMessage.warning('每個備份或排除項目都必須指定涵蓋該路徑的來源群組')
     return
   }
-  const incompatible = Object.entries(choices.value).some(([path, choice]) => {
-    if (choice.state === 'unassigned' || !choice.groupKey) return false
-    const group = groups.value.find((item) => item.key === choice.groupKey)
-    return !group || (
-      group.root !== '.'
-      && path !== group.root
-      && !path.startsWith(`${group.root}/`)
-    )
-  })
-  if (incompatible) {
-    ElMessage.warning('項目必須位於所選群組的來源 root 之下')
-    return
+  try {
+    emit('apply', buildPathSources(groups.value, entries.value, choices.value, {
+      controls: props.controls,
+      reservedIds: props.reservedIds,
+      directory: props.directory,
+    }))
+    ElMessage.success('已將分組套用至 path sources')
+  } catch (e) {
+    ElMessage.warning(e instanceof Error ? e.message : String(e))
   }
-  const groupWithoutInclude = groups.value.some((group) => (
-    !Object.values(choices.value).some(
-      (choice) => choice.groupKey === group.key && choice.state === 'include',
-    )
-  ))
-  if (groupWithoutInclude) {
-    ElMessage.warning('每個群組至少要指定一個備份項目；選取群組 root 代表全部備份')
-    return
-  }
-  emit('apply', buildPathSources(groups.value, entries.value, choices.value))
-  ElMessage.success('已將分組套用至 path sources')
 }
 </script>
 
@@ -179,90 +192,71 @@ function apply(): void {
       show-icon
     />
 
-    <div class="command-card">
+    <div v-if="server" class="command-card">
       <div class="command-card__heading">
         <div>
-          <strong>1. 取得服務目錄的清單</strong>
-          <p>已從伺服器開啟 backup.yaml 時，可直接在伺服器掃描該服務目錄；否則在服務目錄執行下面的命令，再把輸出貼到第 2 步。</p>
+          <strong>1. 伺服器上的服務檔案</strong>
+          <p v-if="hasListing">已載入 {{ entries.length }} 個項目。</p>
+        </div>
+        <el-button :loading="scanning" @click="scanServer">在伺服器掃描</el-button>
+      </div>
+      <el-alert v-if="serverError" :title="serverError" type="error" :closable="false" show-icon />
+    </div>
+
+    <div v-else class="command-card">
+      <div class="command-card__heading">
+        <div>
+          <strong>1. 匯入服務目錄清單</strong>
+          <p>在服務目錄執行以下指令，再貼上輸出或選取清單檔。</p>
         </div>
         <div class="button-row">
-          <el-button
-            type="primary"
-            :disabled="!serverDir"
-            :loading="scanning"
-            :title="serverDir ? '' : '先從伺服器開啟這個服務的 backup.yaml'"
-            @click="scanServer"
-          >
-            在伺服器掃描
-          </el-button>
           <el-button plain @click="copyCommand">複製命令</el-button>
+          <input
+            ref="fileInput"
+            class="visually-hidden"
+            type="file"
+            accept=".jsonl,.txt,application/json,text/plain"
+            @change="importFile"
+          />
+          <el-button @click="fileInput?.click()">選取清單檔</el-button>
         </div>
       </div>
       <pre>{{ INVENTORY_COMMAND }}</pre>
+      <el-input v-model="inventoryText" type="textarea" :rows="5" placeholder="貼上 backupctl inventory 的輸出" />
+      <el-button class="top-gap" type="primary" @click="parse">解析清單</el-button>
+      <el-alert v-if="parseError" :title="parseError" type="error" :closable="false" show-icon />
     </div>
 
-    <div class="split-grid">
-      <div>
-        <div class="subheading">
-          <strong>2. 貼上或匯入清單</strong>
-          <div>
-            <input
-              ref="fileInput"
-              class="visually-hidden"
-              type="file"
-              accept=".jsonl,.txt,application/json,text/plain"
-              @change="importFile"
-            />
-            <el-button @click="fileInput?.click()">選取清單檔</el-button>
-          </div>
-        </div>
-        <el-input
-          v-model="inventoryText"
-          type="textarea"
-          :rows="9"
-          placeholder="貼上 backupctl inventory 的輸出"
-        />
-        <el-button class="top-gap" type="primary" @click="parse">解析清單</el-button>
-        <el-alert
-          v-if="parseError"
-          class="top-gap"
-          :title="parseError"
-          type="error"
-          :closable="false"
-          show-icon
-        />
+    <div>
+      <div class="subheading">
+        <strong>2. 來源群組</strong>
+        <el-button type="primary" plain @click="addGroup">新增群組</el-button>
       </div>
-
-      <div>
-        <div class="subheading">
-          <strong>3. 建立來源群組</strong>
-          <el-button type="primary" plain @click="addGroup">新增群組</el-button>
+      <el-empty v-if="!groups.length" description="尚未建立群組" :image-size="64" />
+      <div v-for="group in groups" :key="group.key" class="group-card">
+        <div class="form-grid form-grid--compact">
+          <el-form-item label="Source ID">
+            <el-input v-model="group.id" />
+          </el-form-item>
+          <el-form-item label="來源 root">
+            <el-input v-model="group.root" placeholder="data" />
+          </el-form-item>
         </div>
-        <el-empty v-if="!groups.length" description="尚未建立群組" :image-size="64" />
-        <div v-for="group in groups" :key="group.key" class="group-card">
-          <div class="form-grid form-grid--compact">
-            <el-form-item label="Source ID">
-              <el-input v-model="group.id" />
-            </el-form-item>
-            <el-form-item label="來源 root">
-              <el-input v-model="group.root" placeholder="data" />
-            </el-form-item>
-          </div>
-          <div class="inline-row inline-row--between">
-            <el-checkbox v-model="group.required">必要來源</el-checkbox>
-            <el-button type="danger" text @click="removeGroup(group.key)">刪除群組</el-button>
-          </div>
+        <div class="inline-row inline-row--between">
+          <el-checkbox v-model="group.required">必要來源</el-checkbox>
+          <el-button type="danger" text @click="removeGroup(group.key)">刪除群組</el-button>
         </div>
       </div>
     </div>
 
-    <div v-if="entries.length" class="tree-card">
+    <div class="tree-card">
       <div class="subheading">
         <div>
-          <strong>4. 指定備份、排除或不納入</strong>
-          <p>目錄會輸出為 <code>目錄/**</code>；exclude 永遠優先。</p>
+          <strong>3. 指定備份、排除或不納入</strong>
+          <p v-if="!groups.length">請先新增來源群組。</p>
+          <p v-else>排除優先。backup.yaml 會自動保存在每份快照；選取 Compose 控制檔時會建立精確檔案來源。</p>
         </div>
-        <el-button type="primary" @click="apply">套用至來源</el-button>
+        <el-button type="primary" :disabled="!groups.length || !hasListing" @click="apply">套用至來源</el-button>
       </div>
       <el-tree
         :data="tree"
@@ -276,10 +270,12 @@ function apply(): void {
               <el-tag size="small" effect="plain">{{ data.type }}</el-tag>
               {{ data.label }}
             </span>
-            <span class="tree-node__controls" @click.stop>
+            <el-tag v-if="data.path === 'backup.yaml'" size="small" type="info">自動備份</el-tag>
+            <span v-else class="tree-node__controls" @click.stop>
               <el-select
                 :model-value="choices[data.path]?.state ?? 'unassigned'"
                 size="small"
+                :disabled="!compatibleGroups(data.path).length"
                 @update:model-value="updateChoice(data.path, $event)"
               >
                 <el-option label="未納入" value="unassigned" />
@@ -287,13 +283,13 @@ function apply(): void {
                 <el-option label="排除" value="exclude" />
               </el-select>
               <el-select
-                v-if="choices[data.path]?.state !== 'unassigned'"
+                v-if="choices[data.path] && choices[data.path].state !== 'unassigned'"
                 v-model="choices[data.path].groupKey"
                 size="small"
                 placeholder="選擇群組"
               >
                 <el-option
-                  v-for="group in groups"
+                  v-for="group in compatibleGroups(data.path)"
                   :key="group.key"
                   :label="group.id"
                   :value="group.key"

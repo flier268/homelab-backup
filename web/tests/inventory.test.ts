@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildPathSources,
+  groupPathSources,
   INVENTORY_COMMAND,
   parseInventory,
 } from '../src/domain/inventory'
@@ -119,5 +120,43 @@ describe('buildPathSources', () => {
       required: true,
       exclude: ['cache/**'],
     }])
+  })
+})
+
+describe('inventory and path sources', () => {
+  it('projects direct edits into the inventory and keeps rules the listing cannot represent', () => {
+    const entries: InventoryEntry[] = [
+      { path: 'data', type: 'directory' },
+      { path: 'data/world', type: 'directory' },
+      { path: 'data/cache', type: 'directory' },
+    ]
+    const sources = [{
+      id: 'world', path: 'data', required: false,
+      include: ['logs/*.txt', 'world/**'], exclude: ['cache/**'],
+    }]
+    const { groups, choices } = groupPathSources(sources, entries)
+    expect(choices['data/world']).toEqual({ state: 'include', groupKey: groups[0].key })
+    expect(choices['data/cache']).toEqual({ state: 'exclude', groupKey: groups[0].key })
+    expect(buildPathSources(groups, entries, choices)).toEqual(sources)
+    choices['data/cache'] = { state: 'unassigned' }
+    expect(buildPathSources(groups, entries, choices)).toEqual([{
+      id: 'world', path: 'data', required: false, include: ['logs/*.txt', 'world/**'],
+    }])
+  })
+
+  it('backs up Compose files exactly and relies on automatic backup.yaml metadata', () => {
+    const entries: InventoryEntry[] = [
+      { path: 'backup.yaml', type: 'file' },
+      { path: 'compose.yaml', type: 'file' },
+      { path: 'compose.override.yml', type: 'file' },
+    ]
+    const groups = [{ key: 'config', id: 'config', root: '.', required: true }]
+    const choices = Object.fromEntries(entries.map(({ path }) => [
+      path, { state: 'include' as const, groupKey: 'config' },
+    ]))
+    expect(buildPathSources(groups, entries, choices, { controls: entries.map((entry) => entry.path) })).toEqual([
+      { id: 'config', path: 'compose.yaml', required: true },
+      { id: 'config-2', path: 'compose.override.yml', required: true },
+    ])
   })
 })

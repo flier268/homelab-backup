@@ -134,7 +134,7 @@ func normalizeNewlines(data []byte) []byte {
 // The audit record names the previous version's file, never the content.
 func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action string, current []byte, existed bool, content []byte, validate func([]byte) error) bool {
 	if err := validate(content); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, writeProblem{Error: "the file is not valid; nothing was written", Problems: []string{err.Error()}})
+		writeJSON(w, http.StatusUnprocessableEntity, writeProblem{Error: "the file is not valid; nothing was written", Problems: []string{err.Error() + errs.Suggestion(err)}})
 		return false
 	}
 	held, err := lock.Acquire(s.lockPath(), lock.Options{NonBlocking: true})
@@ -321,32 +321,44 @@ func (s *Server) handleManifestPut(w http.ResponseWriter, r *http.Request, _ str
 		writeError(w, http.StatusUnprocessableEntity, "a new backup.yaml goes next to the service's Compose file; this directory has none")
 		return
 	}
-	s.writeEditable(w, r, path, "manifest.write", []byte(req.Content), s.manifestValidator(c, path))
-}
-
-// manifestValidator checks a backup.yaml candidate like validate does
-// (without Docker), including that its service ID is not used by another
-// manifest.
-func (s *Server) manifestValidator(c types.GlobalConfig, path string) func([]byte) error {
-	return func(data []byte) error {
-		m, err := manifest.ParseManifest(str(c["services_root"]), path, data)
+	s.writeEditable(w, r, path, "manifest.write", []byte(req.Content), func(data []byte) error {
+		m, err := s.validateManifestCandidate(c, path, data)
+		if err != nil || !manifest.RequiresDocker(m) {
+			return err
+		}
+		paths, err := manifest.ComposeControlPaths(m)
 		if err != nil {
 			return err
 		}
-		if err := manifest.ValidateManifest(m); err != nil {
-			return err
-		}
-		others, err := s.manifests(c, true, func(string, error) {})
-		if err != nil {
-			return err
-		}
-		for _, o := range others {
-			if o["service"] == m["service"] && str(o["_path"]) != path {
-				return errs.Invalidf("service ID %s is already used by %s", errs.Quote(str(m["service"])), str(o["_path"]))
+		for _, control := range paths {
+			if _, err := security.ValidateControlFile(control); err != nil {
+				return err
 			}
 		}
 		return nil
+	})
+}
+
+// validateManifestCandidate checks the manifest structure and ensures its
+// service ID is not used by another manifest.
+func (s *Server) validateManifestCandidate(c types.GlobalConfig, path string, data []byte) (types.ServiceManifest, error) {
+	m, err := manifest.ParseManifest(str(c["services_root"]), path, data)
+	if err != nil {
+		return nil, err
 	}
+	if err := manifest.ValidateManifest(m); err != nil {
+		return nil, err
+	}
+	others, err := s.manifests(c, true, func(string, error) {})
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range others {
+		if o["service"] == m["service"] && str(o["_path"]) != path {
+			return nil, errs.Invalidf("service ID %s is already used by %s", errs.Quote(str(m["service"])), str(o["_path"]))
+		}
+	}
+	return m, nil
 }
 
 // hasCompose reports whether dir holds a Compose file.

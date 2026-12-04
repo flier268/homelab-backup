@@ -11,11 +11,13 @@ import SourcesEditor from '../service/SourcesEditor.vue'
 import type { DocumentKind } from '../../domain/types'
 import type { FileDoc } from '../../api/types'
 import { loadFile, type FileTarget } from '../../domain/files'
-import { INVENTORY_DIR } from '../../composables/inventoryDir'
+import { SERVICE_INVENTORY, useServiceInventory } from '../../composables/useServiceInventory'
+import { composeInventoryIssues } from '../../domain/inventory'
 import type { EditorSection } from '../../composables/useHashNavigation'
 
 const props = defineProps<{
   section?: string
+  active: boolean
 }>()
 
 const emit = defineEmits<{
@@ -23,22 +25,42 @@ const emit = defineEmits<{
   sectionChange: [section: EditorSection]
 }>()
 
-const {
-  document, importError, importWarning, issues, yaml, source, dirty,
-  create, importYaml, loadFromServer,
-} = useEditorWorkspace()
-
-// The service directory of the open backup.yaml, for "scan on the server".
-provide(INVENTORY_DIR, computed(() => {
+const serverPath = ref('')
+const serverDirectory = computed(() => serverPath.value.slice(0, serverPath.value.lastIndexOf('/')) || undefined)
+const server = useEditorWorkspace(serverDirectory)
+const local = useEditorWorkspace()
+const mode = ref<'server' | 'local'>('server')
+const workspace = computed(() => mode.value === 'server' ? server : local)
+const document = computed(() => workspace.value.document.value)
+const importError = computed(() => workspace.value.importError.value)
+const importWarning = computed(() => workspace.value.importWarning.value)
+const yaml = computed(() => workspace.value.yaml.value)
+const source = server.source
+const dirty = server.dirty
+const serviceDir = computed(() => {
   const target = source.value?.target
-  return target?.kind === 'service' ? target.dir : null
-}))
+  return mode.value === 'server' && target?.kind === 'service' ? target.dir : null
+})
+const inventory = useServiceInventory(serviceDir)
+provide(SERVICE_INVENTORY, inventory)
+
+const composeIssues = computed(() => document.value.kind === 'service' && serviceDir.value
+  ? composeInventoryIssues(document.value.value, serverDirectory.value ?? '', inventory.entries.value)
+  : [])
+const checkingCompose = computed(() => !!serviceDir.value && document.value.kind === 'service'
+  && document.value.value.consistency?.mode !== 'files' && inventory.loading.value)
+const issues = computed(() => [...workspace.value.issues.value, ...composeIssues.value])
+
+function setMode(value: 'server' | 'local'): void {
+  mode.value = value
+  emit('sectionChange', document.value.kind === 'global' ? 'global' : activeServiceTab.value)
+}
 
 function openServerFile(target: FileTarget, doc: FileDoc): void {
   try {
-    loadFromServer(target, doc)
-    activeServiceTab.value = 'overview'
-    emit('sectionChange', target.kind === 'global' ? 'global' : 'overview')
+    server.loadFromServer(target, doc)
+    serverPath.value = doc.path
+    emit('sectionChange', target.kind === 'global' ? 'global' : activeServiceTab.value)
     ElMessage.success(doc.exists ? `已開啟 ${doc.path}` : `${doc.path} 尚不存在，已從預設值開始`)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
@@ -70,21 +92,25 @@ watch(
   () => props.section,
   (section) => {
     if (section === 'global') {
-      if (document.value.kind !== 'global') create('global')
+      if (mode.value === 'local' && document.value.kind !== 'global') local.create('global')
       return
     }
     if (section === 'overview' || section === 'sources' || section === 'actions') {
-      if (document.value.kind !== 'service') create('service')
+      if (mode.value === 'local' && document.value.kind !== 'service') local.create('service')
       activeServiceTab.value = section
     }
   },
   { immediate: true },
 )
 
-watch(activeServiceTab, (section) => emit('sectionChange', section))
+function changeServiceTab(section: string | number): void {
+  if (section !== 'overview' && section !== 'sources' && section !== 'actions') return
+  activeServiceTab.value = section
+  emit('sectionChange', section)
+}
 
 function newDocument(kind: DocumentKind): void {
-  create(kind)
+  local.create(kind)
   activeServiceTab.value = 'overview'
   emit('sectionChange', kind === 'global' ? 'global' : 'overview')
 }
@@ -94,7 +120,7 @@ async function importYamlFile(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
   try {
-    importYaml(await file.text())
+    local.importYaml(await file.text())
     emit('sectionChange', document.value.kind === 'global' ? 'global' : 'overview')
     ElMessage.success(`已匯入 ${file.name}`)
   } catch {
@@ -108,11 +134,11 @@ async function importYamlFile(event: Event): Promise<void> {
 <template>
   <main class="editor-main">
     <div class="editor-toolbar">
-      <div>
-        <strong>{{ document.kind === 'global' ? '全域 config.yaml' : '服務 backup.yaml' }}</strong>
-        <span>從伺服器開啟、編輯後寫回；也可以只下載 YAML</span>
-      </div>
-      <div class="header-actions">
+      <el-radio-group :model-value="mode" aria-label="編輯方式" @change="setMode">
+        <el-radio-button value="server">編輯伺服器設定</el-radio-button>
+        <el-radio-button value="local">本機 YAML 編輯器</el-radio-button>
+      </el-radio-group>
+      <div v-if="mode === 'local'" class="header-actions">
         <input
           ref="yamlInput"
           class="visually-hidden"
@@ -133,90 +159,77 @@ async function importYamlFile(event: Event): Promise<void> {
       </div>
     </div>
 
-    <section class="hero">
-      <div>
-        <el-tag effect="dark" round>VERSION 1</el-tag>
-        <h2>把複雜的備份規則，整理成可驗證的設定。</h2>
-        <p>
-          從服務檔案清單分組、選擇一致性策略、安排生命週期命令，
-          最後輸出可交給 backupctl 的 YAML。
-        </p>
-      </div>
-      <div class="document-switch">
-        <button
-          type="button"
-          :class="{ active: document.kind === 'service' }"
-          @click="newDocument('service')"
-        >
-          <span>服務設定</span>
-          <small>backup.yaml</small>
-        </button>
-        <button
-          type="button"
-          :class="{ active: document.kind === 'global' }"
-          @click="newDocument('global')"
-        >
-          <span>全域設定</span>
-          <small>config.yaml</small>
-        </button>
-      </div>
-    </section>
-
-    <ServerFileBar :source="source" :dirty="dirty" @open="openServerFile" />
-
-    <div class="context-guide-bar">
-      <span>需要欄位規則、風險與完整範例？</span>
-      <el-button type="primary" text @click="emit('openGuide', guideSection)">
-        查看本頁指南
-      </el-button>
-    </div>
-
-    <el-alert
-      v-if="importError"
-      class="page-alert"
-      :title="importError"
-      type="error"
-      :closable="false"
-      show-icon
-    />
-    <el-alert
-      v-if="importWarning"
-      class="page-alert"
-      :title="importWarning"
-      type="warning"
-      :closable="false"
-      show-icon
-    />
-
-    <GlobalConfigEditor
-      v-if="document.kind === 'global'"
-      v-model="document.value"
-    />
-
-    <el-tabs
-      v-else
-      v-model="activeServiceTab"
-      class="service-tabs"
-      stretch
-    >
-      <el-tab-pane label="基本資料與排程" name="overview">
-        <ServiceOverviewEditor v-model="document.value" />
-      </el-tab-pane>
-      <el-tab-pane label="備份來源與分組" name="sources">
-        <SourcesEditor v-model="document.value" />
-      </el-tab-pane>
-      <el-tab-pane label="模式與執行指令" name="actions">
-        <ConsistencyActionsEditor v-model="document.value" />
-      </el-tab-pane>
-    </el-tabs>
-
-    <SavePanel
-      v-model:source="source"
-      :kind="document.kind"
-      :yaml="yaml"
-      :issues="issues"
+    <ServerFileBar
+      v-if="mode === 'server'"
+      :active="active"
+      :source="source"
       :dirty="dirty"
-      @reload="reloadServerFile"
+      @open="openServerFile"
     />
+
+    <template v-if="mode === 'local' || source">
+      <div class="context-guide-bar">
+        <span>需要欄位規則、風險與完整範例？</span>
+        <el-button type="primary" text @click="emit('openGuide', guideSection)">
+          查看本頁指南
+        </el-button>
+      </div>
+
+      <el-alert
+        v-if="importError"
+        class="page-alert"
+        :title="importError"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-if="importWarning"
+        class="page-alert"
+        :title="importWarning"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
+
+      <GlobalConfigEditor
+        v-if="document.kind === 'global'"
+        v-model="document.value"
+      />
+
+      <el-tabs
+        v-else
+        :model-value="activeServiceTab"
+        @update:model-value="changeServiceTab"
+        class="service-tabs"
+        stretch
+      >
+        <el-tab-pane label="基本資料與排程" name="overview">
+          <ServiceOverviewEditor
+            v-model="document.value"
+            :server="!!serviceDir"
+            :file-issues="composeIssues"
+          />
+        </el-tab-pane>
+        <el-tab-pane label="備份來源與分組" name="sources">
+          <SourcesEditor v-model="document.value" :service-dir="serviceDir" :inventory-root="serviceDir ? serverDirectory : undefined" />
+        </el-tab-pane>
+        <el-tab-pane label="模式與執行指令" name="actions">
+          <ConsistencyActionsEditor v-model="document.value" />
+        </el-tab-pane>
+      </el-tabs>
+
+      <SavePanel
+        :key="mode === 'server' ? serverPath : mode"
+        :source="mode === 'server' ? source : null"
+        @update:source="source = $event"
+        :kind="document.kind"
+        :yaml="yaml"
+        :issues="issues"
+        :checking="checkingCompose"
+        :dirty="mode === 'server' && dirty"
+        @reload="reloadServerFile"
+      />
+    </template>
   </main>
 </template>

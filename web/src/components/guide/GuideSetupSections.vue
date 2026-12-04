@@ -31,7 +31,7 @@ Restic repository（本機、sftp、S3、rclone remote…）</div>
     <h2>設定檔編輯器</h2>
     <p>
       指南與設定編輯器是 <code>backupctl</code> 內建網頁介面的一部分（<code>sudo backupctl web url</code> 顯示網址）。
-      編輯器可以開啟主機上的設定檔、預覽修改差異並儲存，也可下載 YAML。
+      使用「編輯伺服器設定」可開啟主機上的設定、掃描服務目錄、預覽差異並儲存。「本機 YAML 編輯器」可獨立匯入、修改和下載 YAML。
     </p>
     <ul>
       <li>新增或匯入全域 <code>config.yaml</code> 與服務 <code>backup.yaml</code>。</li>

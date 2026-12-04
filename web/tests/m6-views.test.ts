@@ -264,8 +264,47 @@ describe('M6 views', () => {
     expect(put.body).toEqual({ cron: '15 4 * * *', enabled: true, retry_after: '', max_lateness: '' })
   })
 
+  it('lists server files on entry and blocks a missing Compose file before saving', async () => {
+    const path = '/srv/stacks/web/backup.yaml'
+    const manifest = 'version: 1\nservice: web\nschedule:\n  enabled: false\nretention:\n  keep_last: 3\n'
+      + 'compose:\n  files: [missing.yaml]\n'
+    const { requests } = signedInApi({
+      'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
+        { dir: 'web', path, exists: true, service: 'web', error: null },
+      ] } }),
+      'GET /api/manifest': () => ({ status: 200, body: { path, exists: true, content: manifest, etag: 'm1' } }),
+      'GET /api/inventory': () => ({ status: 200, text: '{"format":"homelab-backup-inventory","version":1,"root":"."}\n{"path":"compose.yaml","type":"file"}\n' }),
+    })
+    await mountApp('#/schedules')
+    const prior = requests.filter((r) => r.path === '/api/manifests').length
+    button('設定編輯器').click()
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    await flushPromises()
+    expect(requests.filter((r) => r.path === '/api/manifests')).toHaveLength(prior + 1)
+    const selects = wrapper!.findAllComponents({ name: 'ElSelect' })
+    selects[0].vm.$emit('update:modelValue', 'service:web')
+    await flushPromises()
+    button('從伺服器開啟').click()
+    await flushPromises()
+    expect(wrapper!.text()).toContain('找不到一般檔案：missing.yaml')
+    expect(button('儲存到伺服器')).toHaveProperty('disabled', true)
+    const composeFiles = wrapper!.findAllComponents({ name: 'ElSelect' })
+      .find((select) => select.props('ariaLabel') === 'Compose files')!
+    expect(composeFiles.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value')))
+      .toContain('compose.yaml')
+    composeFiles.vm.$emit('update:modelValue', ['compose.yaml'])
+    await flushPromises()
+    expect(button('儲存到伺服器')).toHaveProperty('disabled', false)
+
+    await wrapper!.find('input[type="radio"][value="local"]').setValue(true)
+    expect(wrapper!.findAll('button').map((b) => b.text())).not.toContain('儲存到伺服器')
+    await wrapper!.find('input[type="radio"][value="server"]').setValue(true)
+    expect(wrapper!.text()).toContain('未儲存')
+    expect(wrapper!.find('input[placeholder="minecraft"]').element).toHaveProperty('value', 'web')
+  })
+
   it('scans the open service directory on the server', async () => {
-    const manifest = 'version: 1\nservice: web\nname: Web\nschedule:\n  cron: "0 3 * * *"\nretention:\n  keep_last: 3\nconsistency:\n  mode: files\nsources:\n  paths:\n    - id: data\n      path: /srv/web\n      required: true\n'
+    const manifest = 'version: 1\nservice: web\nname: Web\nschedule:\n  cron: "0 3 * * *"\nretention:\n  keep_last: 3\nconsistency:\n  mode: files\nsources:\n  paths:\n    - id: data\n      path: data\n      required: true\n'
     const { requests } = signedInApi({
       'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
         { dir: 'web', path: '/srv/stacks/web/backup.yaml', exists: true, service: 'web', error: null },
@@ -282,11 +321,17 @@ describe('M6 views', () => {
     window.location.hash = '#/editor/sources'
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     await flushPromises()
-    button('從檔案清單分組').click()
+    const sourceId = wrapper!.findAll('.source-card input').at(0)!
+    await sourceId.setValue('edited-data')
+    button('從伺服器檔案建立').click()
     await flushPromises()
-    button('在伺服器掃描').click()
-    await flushPromises()
+    expect(document.body.textContent).not.toContain('貼上 backupctl inventory 的輸出')
     expect(requests.find((r) => r.path.startsWith('/api/inventory'))!.path).toBe('/api/inventory?dir=web')
     expect(document.body.textContent).toContain('已載入 1 個項目')
+    expect(document.body.querySelector('.group-card input')).toHaveProperty('value', 'edited-data')
+    button('刪除群組').click()
+    await flushPromises()
+    expect(button('套用至來源')).toHaveProperty('disabled', true)
+    expect(document.body.textContent).toContain('請先新增來源群組')
   })
 })

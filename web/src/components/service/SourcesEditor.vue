@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useStableObjectKey } from '../../composables/useStableObjectKey'
 import type {
   PathSource,
   ServiceManifest,
   VolumeSource,
 } from '../../domain/types'
+import { composeControlFiles } from '../../domain/validation'
 import StringListEditor from '../shared/StringListEditor.vue'
 import InventoryWorkspace from './InventoryWorkspace.vue'
 
+defineProps<{ serviceDir?: string | null; inventoryRoot?: string }>()
 const model = defineModel<ServiceManifest>({ required: true })
 const inventoryOpen = ref(false)
 const sourceKey = useStableObjectKey('source')
+const controls = computed(() => [
+  'backup.yaml',
+  ...composeControlFiles(model.value).map(({ file }) => file),
+])
 
 function sources() {
   model.value.sources ??= { paths: [], volumes: [] }
@@ -78,7 +84,7 @@ function applyInventory(pathSources: PathSource[]): void {
           <h2>檔案與目錄</h2>
         </div>
         <div class="button-row">
-          <el-button @click="inventoryOpen = true">從檔案清單分組</el-button>
+          <el-button @click="inventoryOpen = true">{{ serviceDir ? '從伺服器檔案建立' : '從檔案清單分組' }}</el-button>
           <el-button type="primary" @click="addPath">新增 Path</el-button>
         </div>
       </div>
@@ -195,10 +201,19 @@ function applyInventory(pathSources: PathSource[]): void {
 
     <el-drawer
       v-model="inventoryOpen"
-      title="從檔案清單建立來源群組"
+      :title="serviceDir ? '從伺服器檔案建立來源群組' : '從檔案清單建立來源群組'"
       size="min(1100px, 96vw)"
     >
-      <InventoryWorkspace @apply="applyInventory" />
+      <InventoryWorkspace
+        v-if="inventoryOpen"
+        :key="serviceDir ?? 'local'"
+        :server="!!serviceDir"
+        :directory="inventoryRoot"
+        :sources="model.sources?.paths ?? []"
+        :controls="controls"
+        :reserved-ids="model.sources?.volumes.map((volume) => volume.id) ?? []"
+        @apply="applyInventory"
+      />
     </el-drawer>
   </div>
 </template>

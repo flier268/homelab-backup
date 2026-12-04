@@ -284,6 +284,24 @@ func TestManifestListGetPut(t *testing.T) {
 	}
 }
 
+func TestManifestSaveRejectsMissingComposeFile(t *testing.T) {
+	f := newFilesFixture(t)
+	if err := os.WriteFile(f.cfg, []byte(f.configText("a")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "/api/manifest?dir=app"
+	before := f.call("GET", endpoint, "", nil)
+	content := strings.Replace(appManifest, "mode: files", "mode: live", 1) + "\ncompose:\n  files: [compose.yaml, missing.yaml]\n"
+	w := f.call("PUT", endpoint, before.ETag, fileWrite{content})
+	if w.Code != 422 || !strings.Contains(strings.Join(w.Problems, "\n"), "missing.yaml") {
+		t.Fatalf("%+v", w)
+	}
+	after := f.call("GET", endpoint, "", nil)
+	if after.ETag != before.ETag || after.Doc.Content != before.Doc.Content {
+		t.Fatalf("manifest changed after rejected save: %+v", after)
+	}
+}
+
 func TestScheduleEditKeepsTheRestOfTheFile(t *testing.T) {
 	f := newFilesFixture(t)
 	os.WriteFile(f.cfg, []byte(f.configText("a")), 0o600)

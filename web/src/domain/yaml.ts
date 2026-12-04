@@ -421,10 +421,17 @@ function pruneGlobal(config: GlobalConfig): GlobalConfig {
   return pruned as unknown as GlobalConfig
 }
 
+function pruneService(service: ServiceManifest): ServiceManifest {
+  if (!service.compose || service.compose.env_file?.trim()) return service
+  const compose = { ...service.compose }
+  delete compose.env_file
+  return { ...service, compose }
+}
+
 export function serializeEditorDocument(document: EditorDocument): string {
   const value = document.kind === 'global'
     ? pruneGlobal(document.value)
-    : document.value
+    : pruneService(document.value)
   return stringify(value, {
     lineWidth: 0,
     defaultStringType: 'PLAIN',

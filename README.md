@@ -116,18 +116,17 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 一致性模式、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
 
-路徑挑選可直接按「在伺服器掃描」列出服務目錄（`services_root` 之下，不跟隨
-symlink），或在服務根目錄執行 `backupctl inventory` 清單命令（可改帶目錄
-參數，不需要 root 或 Python）。命令輸出版本化 JSON Lines，不依賴 `ls` 的語系格式，
-並可安全表示空白、Unicode、tab 與換行；舊版 `python3` 命令產生的同格式輸出仍可匯入；
-將結果貼入或匯入編輯器後，即可把檔案標成備份、排除或不納入，再整理成多個
-source 群組。清單不含檔案內容，也不會由瀏覽器上傳。
+「編輯伺服器設定」會在進入頁面時載入檔案清單。開啟服務的 `backup.yaml` 後，
+編輯器會掃描該服務目錄，讓你選擇 Compose 檔案及建立來源分組。也可手動輸入 Compose
+路徑，伺服器在寫入前會確認所填的 Compose 檔案與選填的環境檔可用。選取 Compose
+控制檔時，來源分組會建立精確的檔案來源。`backup.yaml` 自動保存於 `_meta/backup.yaml`。
+寫入前會預覽差異；整份存檔會移除 YAML 註解，只改排程可使用「排程」頁。
 
-完整指南也在網頁介面內，編輯器各區會連到對應說明章節。編輯器直接從主機開啟
-`config.yaml` 與各服務的 `backup.yaml`，存檔前顯示差異（整份存檔會移除 YAML 註解，
-會先提醒；只改排程請用排程頁，其餘內容與註解都會保留）；仍可下載 YAML。
-瀏覽器端只做靜態 schema 驗證，存檔時伺服器會用與 CLI 相同的驗證；Docker 相關檢查
-仍需在目標主機執行：
+「本機 YAML 編輯器」可建立、匯入及下載 YAML。需要從清單分組時，可在服務目錄執行
+`backupctl inventory`，再匯入 JSON Lines。來源分組會讀取現有的 Path sources，
+套用後也會更新 Path sources。清單只有路徑和類型，掃描不跟隨 symlink。
+
+如需驗證 Docker 與服務設定，可在目標主機執行：
 
 ```bash
 sudo backupctl validate

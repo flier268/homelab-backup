@@ -139,7 +139,8 @@ onMounted(() => {
     <EditorView
       v-if="keepEditor"
       v-show="signedIn && route.view === 'editor'"
-      :section="route.section"
+      :section="route.view === 'editor' ? route.section : undefined"
+      :active="signedIn && route.view === 'editor'"
       @open-guide="navigate('guide', $event)"
       @section-change="updateEditorSection"
     />

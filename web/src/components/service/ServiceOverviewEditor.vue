@@ -1,8 +1,35 @@
 <script setup lang="ts">
-import type { RetentionConfig, ServiceManifest } from '../../domain/types'
+import { computed } from 'vue'
+import { useOpenServiceInventory } from '../../composables/useServiceInventory'
+import type { RetentionConfig, ServiceManifest, ValidationIssue } from '../../domain/types'
 import StringListEditor from '../shared/StringListEditor.vue'
 
+const props = defineProps<{ server?: boolean; fileIssues?: ValidationIssue[] }>()
+const { entries, error, loading, refresh } = useOpenServiceInventory()
+const composeFiles = computed(() => (entries.value ?? [])
+  .filter((entry) => entry.type === 'file' && entry.path !== 'backup.yaml' && /\.ya?ml$/i.test(entry.path))
+  .map((entry) => entry.path))
+const composeErrors = computed(() => props.fileIssues?.filter((issue) => issue.path.startsWith('compose.files')) ?? [])
+
 const model = defineModel<ServiceManifest>({ required: true })
+const selectedComposeFiles = computed({
+  get: () => model.value.compose?.files ?? ['compose.yaml'],
+  set: (files) => {
+    ensureCompose()
+    model.value.compose!.files = files
+  },
+})
+const composeEnvFile = computed({
+  get: () => model.value.compose?.env_file ?? '',
+  set: (value: string) => {
+    if (value.trim()) {
+      ensureCompose()
+      model.value.compose!.env_file = value
+    } else if (model.value.compose) {
+      delete model.value.compose.env_file
+    }
+  },
+})
 model.value.schedule ??= { cron: '' }
 model.value.retention ??= {}
 
@@ -108,16 +135,33 @@ function ensureCompose(): void {
           <h2>Docker Compose</h2>
         </div>
       </div>
-      <el-form v-if="model.compose" label-position="top">
+      <el-form v-if="model.compose || server" label-position="top">
         <el-form-item label="Compose files">
+          <template v-if="server">
+            <el-select
+              v-model="selectedComposeFiles"
+              aria-label="Compose files"
+              multiple
+              filterable
+              allow-create
+              :loading="loading"
+              placeholder="選擇服務目錄中的 YAML，或輸入路徑"
+            >
+              <el-option v-for="file in composeFiles" :key="file" :label="file" :value="file" />
+            </el-select>
+            <p v-for="issue in composeErrors" :key="issue.path" class="error-text small">{{ issue.message }}</p>
+            <p v-if="error" class="error-text small">{{ error }}</p>
+            <el-button text :loading="loading" @click="refresh?.()">重新掃描檔案</el-button>
+          </template>
           <StringListEditor
-            v-model="model.compose.files"
+            v-else
+            v-model="selectedComposeFiles"
             placeholder="compose.yaml"
             :minimum="1"
           />
         </el-form-item>
-        <el-form-item label="環境檔（選填）">
-          <el-input v-model="model.compose.env_file" placeholder=".env" />
+        <el-form-item label="環境檔（選填）" :error="fileIssues?.find((issue) => issue.path === 'compose.env_file')?.message">
+          <el-input v-model="composeEnvFile" placeholder=".env" />
           <div class="field-help">未設定時 backupctl 會明確使用空環境檔。</div>
         </el-form-item>
       </el-form>

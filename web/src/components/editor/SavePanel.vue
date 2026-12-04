@@ -12,6 +12,7 @@ const props = defineProps<{
   issues: ValidationIssue[]
   source: ServerSource | null
   dirty: boolean
+  checking?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -34,6 +35,10 @@ onBeforeUnmount(stopWaiting)
 const fileName = computed(() => (props.kind === 'global' ? 'config.yaml' : 'backup.yaml'))
 
 async function confirmSave(): Promise<void> {
+  if (props.issues.length || props.checking) {
+    diffOpen.value = false
+    return
+  }
   if (await save()) {
     diffOpen.value = false
     ElMessage.success(`已寫入 ${targetLabel(props.source!.target)}`)
@@ -66,6 +71,7 @@ async function discardDraft(): Promise<void> {
 }
 
 async function waitAndSave(): Promise<void> {
+  if (props.issues.length || props.checking) return
   if (await saveWhenUnlocked()) ElMessage.success('鎖已釋放，設定已寫入')
 }
 
@@ -99,12 +105,12 @@ function download(): void {
           <h2>{{ issues.length ? `${issues.length} 個問題` : '設定格式正確' }}</h2>
         </div>
         <el-tag :type="issues.length ? 'danger' : 'success'" size="large">
-          {{ issues.length ? '不可儲存' : '可以儲存' }}
+          {{ issues.length ? '有待修正' : source ? '可以儲存' : '可以下載' }}
         </el-tag>
       </div>
       <el-alert
         v-if="!issues.length"
-        title="瀏覽器檢查已通過。寫入時伺服器會用 backupctl 的驗證規則再檢查一次。"
+        :title="source ? '瀏覽器檢查已通過。寫入時伺服器會再檢查設定。' : '設定可下載為 YAML。'"
         type="success"
         :closable="false"
         show-icon
@@ -149,7 +155,7 @@ function download(): void {
           title="備份、檢查或維護正在執行，現在不能寫入設定。草稿仍保留著。"
         >
           <div class="button-row top-gap">
-            <el-button v-if="!waiting" size="small" type="primary" @click="waitAndSave">儲存於鎖釋放後</el-button>
+            <el-button v-if="!waiting" size="small" type="primary" :disabled="issues.length > 0 || checking" @click="waitAndSave">儲存於鎖釋放後</el-button>
             <template v-else>
               <span class="muted small">等待中，鎖釋放後會自動儲存…</span>
               <el-button size="small" @click="stopWaiting">取消等待</el-button>
@@ -179,7 +185,7 @@ function download(): void {
           <el-button
             v-if="source"
             type="primary"
-            :disabled="issues.length > 0 || waiting"
+            :disabled="issues.length > 0 || checking || waiting"
             :loading="saving"
             @click="diffOpen = true"
           >
