@@ -12,33 +12,23 @@ import (
 	"testing"
 
 	"github.com/flier268/homelab-backup/internal/errs"
-	"github.com/flier268/homelab-backup/internal/runner"
-	"github.com/flier268/homelab-backup/internal/runner/runnertest"
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
-type install struct {
-	argv         []string
-	cwd          string
-	hadInstaller bool
-	opts         runner.Options
-}
-
-// installerError, when set, is what the fake installer call returns.
-var installerError error
-
 type run1 struct {
 	requested []string
-	installs  []install
+	runner    *fakeRunner
 	stdout    string
 	err       error
 }
 
 // runUpgrade runs Upgrade() against fake release assets. A value that is an
-// error is returned by the fake openAsset.
-func runUpgrade(t *testing.T, files map[string]any, installerStatus int) run1 {
+// error is returned by the fake openAsset. configure adjusts the fake
+// runner before the upgrade runs.
+func runUpgrade(t *testing.T, files map[string]any, configure func(*fakeRunner)) run1 {
 	t.Helper()
 	var result run1
+	useTestArch(t)
 	previousVersion, previousOpen := currentVersion, openAsset
 	currentVersion = "1.2.3"
 	openAsset = func(name string) (io.ReadCloser, error) {
@@ -54,13 +44,10 @@ func runUpgrade(t *testing.T, files map[string]any, installerStatus int) run1 {
 	}
 	t.Cleanup(func() { currentVersion, openAsset = previousVersion, previousOpen })
 
-	fake := runnertest.Install(t, &run)
-	fake.Handler = func(argv []string, opts runner.Options) (runner.Result, error) {
-		_, statErr := os.Stat(filepath.Join(opts.Dir, "install.sh"))
-		result.installs = append(result.installs, install{argv, opts.Dir, statErr == nil, opts})
-		return runner.Result{Argv: argv, ReturnCode: installerStatus}, installerError
+	result.runner = installFakeRunner(t)
+	if configure != nil {
+		configure(result.runner)
 	}
-
 	var out bytes.Buffer
 	restore := stdio.Swap(&out, nil)
 	defer restore()
@@ -82,37 +69,38 @@ func assertUpgradeError(t *testing.T, err error, pattern string) {
 	}
 }
 
-func TestNewerReleaseIsVerifiedUnpackedAndInstalled(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                  checksums(archive, "9.9.9"),
-		"homelab-backup-9.9.9.tar.gz": archive,
-	}, 0)
-
+func TestNewerReleaseIsVerifiedCheckedAndInstalled(t *testing.T) {
+	r := runUpgrade(t, release("9.9.9"), nil)
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	if want := []string{"SHA256SUMS", "homelab-backup-9.9.9.tar.gz"}; !reflect.DeepEqual(r.requested, want) {
+	if want := []string{"VERSION", "SHA256SUMS", testBinary}; !reflect.DeepEqual(r.requested, want) {
 		t.Fatalf("requested %v", r.requested)
 	}
-	if len(r.installs) != 1 {
-		t.Fatalf("installs %v", r.installs)
+	if len(r.runner.calls) != 2 {
+		t.Fatalf("calls %v", r.runner.calls)
 	}
-	got := r.installs[0]
-	if want := []string{"/bin/bash", "install.sh"}; !reflect.DeepEqual(got.argv, want) {
-		t.Fatalf("argv %v", got.argv)
+	version, install := r.runner.calls[0], r.runner.calls[1]
+	if filepath.Base(version.argv[0]) != testBinary || version.argv[1] != "--version" || len(version.argv) != 2 {
+		t.Fatalf("version check argv %v", version.argv)
 	}
-	if filepath.Base(got.cwd) != "homelab-backup-9.9.9" {
-		t.Fatalf("cwd %q", got.cwd)
+	if !version.opts.Capture {
+		t.Fatal("the version check must capture the output")
 	}
-	if !got.hadInstaller {
-		t.Fatal("install.sh was not in the working directory")
+	if install.argv[0] != version.argv[0] || install.argv[1] != "install" || len(install.argv) != 2 {
+		t.Fatalf("install argv %v", install.argv)
 	}
-	if _, err := os.Stat(got.cwd); !os.IsNotExist(err) {
-		t.Fatal("temporary tree must be removed")
+	if install.content != string(fakeBinary("9.9.9")) {
+		t.Fatalf("installed content %q", install.content)
 	}
-	if !strings.Contains(r.stdout, "1.2.3 -> 9.9.9") {
-		t.Fatalf("stdout %q", r.stdout)
+	if install.mode != "0700" {
+		t.Fatalf("binary mode %s", install.mode)
+	}
+	if !install.opts.Quiet || !install.opts.NoCheck {
+		t.Fatalf("the installer must run quietly without exit-status checking; got %+v", install.opts)
+	}
+	if _, err := os.Stat(filepath.Dir(install.argv[0])); !os.IsNotExist(err) {
+		t.Fatal("temporary directory must be removed")
 	}
 	want := "Downloading homelab-backup 9.9.9...\nInstalling homelab-backup 9.9.9...\nUpgraded homelab-backup 1.2.3 -> 9.9.9.\n"
 	if r.stdout != want {
@@ -120,19 +108,41 @@ func TestNewerReleaseIsVerifiedUnpackedAndInstalled(t *testing.T) {
 	}
 }
 
+func TestArm64HostDownloadsTheArm64Binary(t *testing.T) {
+	files := release("9.9.9")
+	arm := []byte("fake backupctl 9.9.9\n")
+	files["SHA256SUMS"] = []byte(sumRecord([]byte("amd64"), testBinary) + sumRecord(arm, "backupctl-linux-arm64"))
+	files["backupctl-linux-arm64"] = arm
+	delete(files, testBinary)
+	r := runUpgrade(t, files, func(*fakeRunner) { goarch = "arm64" })
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if want := []string{"VERSION", "SHA256SUMS", "backupctl-linux-arm64"}; !reflect.DeepEqual(r.requested, want) {
+		t.Fatalf("requested %v", r.requested)
+	}
+}
+
+func TestUnsupportedArchitectureDownloadsNothing(t *testing.T) {
+	r := runUpgrade(t, release("9.9.9"), func(*fakeRunner) { goarch = "riscv64" })
+	assertUpgradeError(t, r.err, "unsupported architecture riscv64")
+	if want := []string{"VERSION"}; !reflect.DeepEqual(r.requested, want) {
+		t.Fatalf("requested %v", r.requested)
+	}
+}
+
 func TestSameOrOlderReleaseDownloadsAndInstallsNothing(t *testing.T) {
 	for _, version := range []string{"1.2.3", "1.2.2", "0.9.9"} {
 		t.Run(version, func(t *testing.T) {
-			archive := releaseArchive(t, version, nil)
-			r := runUpgrade(t, map[string]any{"SHA256SUMS": checksums(archive, version)}, 0)
+			r := runUpgrade(t, release(version), nil)
 			if r.err != nil {
 				t.Fatal(r.err)
 			}
-			if want := []string{"SHA256SUMS"}; !reflect.DeepEqual(r.requested, want) {
+			if want := []string{"VERSION"}; !reflect.DeepEqual(r.requested, want) {
 				t.Fatalf("requested %v", r.requested)
 			}
-			if len(r.installs) != 0 {
-				t.Fatalf("installs %v", r.installs)
+			if len(r.runner.calls) != 0 {
+				t.Fatalf("calls %v", r.runner.calls)
 			}
 			want := "Already up to date: installed 1.2.3, latest stable " + version + ".\n"
 			if r.stdout != want {
@@ -143,169 +153,115 @@ func TestSameOrOlderReleaseDownloadsAndInstallsNothing(t *testing.T) {
 }
 
 func TestVersionsCompareNumerically(t *testing.T) {
-	archive := releaseArchive(t, "1.10.0", nil)
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                   checksums(archive, "1.10.0"),
-		"homelab-backup-1.10.0.tar.gz": archive,
-	}, 0)
+	r := runUpgrade(t, release("1.10.0"), nil)
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	if len(r.installs) != 1 {
-		t.Fatalf("installs %v", r.installs)
+	if len(r.runner.installs()) != 1 {
+		t.Fatalf("calls %v", r.runner.calls)
 	}
 }
 
 func TestVersionComparisonEdgeCases(t *testing.T) {
 	// Digit groups are compared as numbers of any width, and the printed
-	// version is the integer-normalised one (str(int(part))).
-	archive := releaseArchive(t, "01.2.3", nil)
-	r := runUpgrade(t, map[string]any{"SHA256SUMS": checksums(archive, "01.2.3")}, 0)
+	// version is the integer-normalised one.
+	r := runUpgrade(t, release("01.2.3"), nil)
 	if r.err != nil || r.stdout != "Already up to date: installed 1.2.3, latest stable 1.2.3.\n" {
 		t.Fatalf("%v %q", r.err, r.stdout)
 	}
 	huge := "99999999999999999999999999.0.0"
-	archive = releaseArchive(t, huge, nil)
-	r = runUpgrade(t, map[string]any{
-		"SHA256SUMS":                         checksums(archive, huge),
-		"homelab-backup-" + huge + ".tar.gz": archive,
-	}, 0)
-	if r.err != nil || len(r.installs) != 1 {
-		t.Fatalf("%v %v", r.err, r.installs)
+	r = runUpgrade(t, release(huge), nil)
+	if r.err != nil || len(r.runner.installs()) != 1 {
+		t.Fatalf("%v %v", r.err, r.runner.calls)
 	}
 }
 
-func TestMalformedChecksumFileIsRejected(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	record := checksums(archive, "9.9.9")
-	for _, content := range [][]byte{
-		{},
-		[]byte("not a checksum\n"),
-		append(append([]byte(nil), record...), record...),
-		bytes.Replace(record, []byte("homelab-backup-"), []byte("../evil-"), 1),
-		bytes.Replace(record, []byte(".tar.gz"), []byte("-rc1.tar.gz"), 1),
-		append(append([]byte(nil), record...), '\n'), // fullmatch allows one "\n" only
-	} {
-		r := runUpgrade(t, map[string]any{"SHA256SUMS": content}, 0)
-		assertUpgradeError(t, r.err, "SHA256SUMS")
-		if want := []string{"SHA256SUMS"}; !reflect.DeepEqual(r.requested, want) {
+func TestMalformedVersionFileIsRejected(t *testing.T) {
+	for _, content := range []string{"", "9.9\n", "v9.9.9\n", "9.9.9-rc1\n", "9.9.9\n\n", "9.9.9 \n"} {
+		files := release("9.9.9")
+		files["VERSION"] = []byte(content)
+		r := runUpgrade(t, files, nil)
+		assertUpgradeError(t, r.err, "VERSION")
+		if want := []string{"VERSION"}; !reflect.DeepEqual(r.requested, want) {
 			t.Fatalf("requested %v for %q", r.requested, content)
 		}
 	}
 }
 
-func TestChecksumFileWithoutTrailingNewlineIsAccepted(t *testing.T) {
-	archive := releaseArchive(t, "1.2.3", nil)
-	record := bytes.TrimSuffix(checksums(archive, "1.2.3"), []byte("\n"))
-	r := runUpgrade(t, map[string]any{"SHA256SUMS": record}, 0)
+func TestVersionFileWithoutTrailingNewlineIsAccepted(t *testing.T) {
+	files := release("1.2.3")
+	files["VERSION"] = []byte("1.2.3")
+	r := runUpgrade(t, files, nil)
 	if r.err != nil || !strings.HasPrefix(r.stdout, "Already up to date") {
 		t.Fatalf("%v %q", r.err, r.stdout)
 	}
 }
 
-func TestChecksumFileIsCappedAt4096Bytes(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	record := checksums(archive, "9.9.9")
-	padded := append(append([]byte(nil), record...), bytes.Repeat([]byte(" "), 5000)...)
-	r := runUpgrade(t, map[string]any{"SHA256SUMS": padded}, 0)
-	assertUpgradeError(t, r.err, "SHA256SUMS")
+func TestBadChecksumFileIsRejected(t *testing.T) {
+	binary := fakeBinary("9.9.9")
+	record := sumRecord(binary, testBinary)
+	for content, pattern := range map[string]string{
+		"": "malformed line",
+		sumRecord(binary, "backupctl-linux-arm64"): "no record for " + testBinary,
+		"not a checksum\n":                         "malformed line",
+		record + record:                            "lists " + testBinary + " twice",
+		strings.Replace(record, "  ", " *", 1):     "malformed line",
+		record + "\n":                              "malformed line",
+		// The single archive record of releases up to 1.3.1.
+		sumRecord(binary, "homelab-backup-9.9.9.tar.gz"): "no record for " + testBinary,
+		record + strings.Repeat(" ", 5000):               "malformed line", // capped at 4096 bytes
+	} {
+		files := release("9.9.9")
+		files["SHA256SUMS"] = []byte(content)
+		r := runUpgrade(t, files, nil)
+		assertUpgradeError(t, r.err, regexp.QuoteMeta(pattern))
+		if !strings.Contains(r.err.Error(), "SHA256SUMS") {
+			t.Fatalf("%q does not name SHA256SUMS", r.err)
+		}
+		if want := []string{"VERSION", "SHA256SUMS"}; !reflect.DeepEqual(r.requested, want) {
+			t.Fatalf("requested %v for %q", r.requested, content)
+		}
+	}
 }
 
-func TestDigestMismatchOrTruncationNeverReachesTheInstaller(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
+func TestDigestMismatchOrTruncationNeverRunsTheBinary(t *testing.T) {
+	binary := fakeBinary("9.9.9")
 	for name, served := range map[string][]byte{
-		"truncated": archive[:len(archive)-10],
-		"different": releaseArchive(t, "9.9.9", []entry{
-			file("homelab-backup-9.9.9/install.sh", "#!/bin/bash\nexit 1\n"),
-		}),
+		"truncated": binary[:len(binary)-3],
+		"different": []byte("evil\n"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := runUpgrade(t, map[string]any{
-				"SHA256SUMS":                  checksums(archive, "9.9.9"),
-				"homelab-backup-9.9.9.tar.gz": served,
-			}, 0)
+			files := release("9.9.9")
+			files[testBinary] = served
+			r := runUpgrade(t, files, nil)
 			assertUpgradeError(t, r.err, "SHA-256 mismatch")
-			if len(r.installs) != 0 {
-				t.Fatalf("installs %v", r.installs)
+			if len(r.runner.calls) != 0 {
+				t.Fatalf("calls %v", r.runner.calls)
 			}
 		})
 	}
 }
 
-func TestAbsoluteMemberIsRejectedAndNothingIsInstalled(t *testing.T) {
-	outside := "/tmp/homelab-backup-upgrade-test-escape"
-	os.Remove(outside)
-	archive := releaseArchive(t, "9.9.9", []entry{
-		file("homelab-backup-9.9.9/install.sh", "#!/bin/bash\n"),
-		file(outside, "escaped\n"),
-	})
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                  checksums(archive, "9.9.9"),
-		"homelab-backup-9.9.9.tar.gz": archive,
-	}, 0)
-	assertUpgradeError(t, r.err, "absolute")
-	if len(r.installs) != 0 {
-		t.Fatal("installer ran")
-	}
-	if _, err := os.Lstat(outside); err == nil {
-		os.Remove(outside)
-		t.Fatal("absolute member escaped the temporary tree")
+func TestBinaryReportingAnotherVersionIsNotInstalled(t *testing.T) {
+	r := runUpgrade(t, release("9.9.9"), func(f *fakeRunner) { f.reported = "9.9.8" })
+	assertUpgradeError(t, r.err, `reports "backupctl 9.9.8", not "backupctl 9.9.9"`)
+	if len(r.runner.installs()) != 0 {
+		t.Fatalf("calls %v", r.runner.calls)
 	}
 }
 
-func TestArchiveEscapingItsDirectoryIsRejected(t *testing.T) {
-	for _, bad := range []entry{
-		file("../escape.sh", "escaped\n"),
-		symlink("homelab-backup-9.9.9/link", "/etc/passwd"),
-		symlink("homelab-backup-9.9.9/link", "../../outside"),
-	} {
-		t.Run(bad.name+" "+bad.link, func(t *testing.T) {
-			archive := releaseArchive(t, "9.9.9", []entry{
-				file("homelab-backup-9.9.9/install.sh", "#!/bin/bash\n"),
-				bad,
-			})
-			r := runUpgrade(t, map[string]any{
-				"SHA256SUMS":                  checksums(archive, "9.9.9"),
-				"homelab-backup-9.9.9.tar.gz": archive,
-			}, 0)
-			assertUpgradeError(t, r.err, "upgrade failed")
-			if len(r.installs) != 0 {
-				t.Fatalf("installs %v", r.installs)
-			}
-		})
+func TestInstallerFailureIsReportedAndTemporaryDirectoryRemoved(t *testing.T) {
+	r := runUpgrade(t, release("9.9.9"), func(f *fakeRunner) { f.installStatus = 7 })
+	if want := "installer failed with exit status 7; version 1.2.3 is still installed"; r.err == nil || r.err.Error() != want {
+		t.Fatalf("%v", r.err)
 	}
-}
-
-func TestArchiveWithoutInstallerIsRejected(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", []entry{file("homelab-backup-9.9.9/README.md", "hello\n")})
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                  checksums(archive, "9.9.9"),
-		"homelab-backup-9.9.9.tar.gz": archive,
-	}, 0)
-	assertUpgradeError(t, r.err, "install.sh")
-	if r.err.Error() != "release archive has no homelab-backup-9.9.9/install.sh" {
-		t.Fatal(r.err)
+	assertUpgradeError(t, r.err, "exit status 7")
+	installs := r.runner.installs()
+	if len(installs) != 1 {
+		t.Fatalf("calls %v", r.runner.calls)
 	}
-	if len(r.installs) != 0 {
-		t.Fatalf("installs %v", r.installs)
-	}
-}
-
-func TestInstallerFailureIsReportedAndTemporaryTreeRemoved(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                  checksums(archive, "9.9.9"),
-		"homelab-backup-9.9.9.tar.gz": archive,
-	}, 7)
-	assertUpgradeError(t, r.err, "exit status 7.*1.2.3 is still installed")
-	if want := "installer failed with exit status 7; version 1.2.3 is still installed"; r.err.Error() != want {
-		t.Fatalf("%q", r.err)
-	}
-	if len(r.installs) != 1 {
-		t.Fatalf("installs %v", r.installs)
-	}
-	if _, err := os.Stat(r.installs[0].cwd); !os.IsNotExist(err) {
-		t.Fatal("temporary tree must be removed")
+	if _, err := os.Stat(filepath.Dir(installs[0].argv[0])); !os.IsNotExist(err) {
+		t.Fatal("temporary directory must be removed")
 	}
 	if strings.Contains(r.stdout, "Upgraded") {
 		t.Fatalf("stdout %q", r.stdout)
@@ -313,40 +269,26 @@ func TestInstallerFailureIsReportedAndTemporaryTreeRemoved(t *testing.T) {
 }
 
 func TestInstallerStartFailureIsAnUpgradeFailure(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	installerError = errs.FromErrno(2, "/bin/bash")
-	t.Cleanup(func() { installerError = nil })
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                  checksums(archive, "9.9.9"),
-		"homelab-backup-9.9.9.tar.gz": archive,
-	}, 0)
-	assertUpgradeError(t, r.err, `^upgrade failed: .*/bin/bash`)
-	opts := r.installs[0].opts
-	if !opts.Quiet || !opts.NoCheck {
-		t.Fatalf("the installer must run quietly without exit-status checking; got %+v", opts)
-	}
+	r := runUpgrade(t, release("9.9.9"), func(f *fakeRunner) {
+		f.installErr = errs.FromErrno(13, "backupctl-linux-amd64")
+	})
+	assertUpgradeError(t, r.err, `^upgrade failed: .*backupctl-linux-amd64`)
 }
 
 func TestNetworkFailureIsReportedAsUpgradeError(t *testing.T) {
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS": errors.New("no route"),
-	}, 0)
-	assertUpgradeError(t, r.err, "no route")
-	if r.err.Error() != "upgrade failed: no route" {
+	r := runUpgrade(t, map[string]any{"VERSION": errors.New("no route")}, nil)
+	if r.err == nil || r.err.Error() != "upgrade failed: no route" {
 		t.Fatal(r.err)
 	}
+	assertUpgradeError(t, r.err, "no route")
 }
 
-func TestTemporaryDirectoryUsesThePythonPrefix(t *testing.T) {
-	archive := releaseArchive(t, "9.9.9", nil)
-	r := runUpgrade(t, map[string]any{
-		"SHA256SUMS":                  checksums(archive, "9.9.9"),
-		"homelab-backup-9.9.9.tar.gz": archive,
-	}, 0)
+func TestTemporaryDirectoryUsesTheUpgradePrefix(t *testing.T) {
+	r := runUpgrade(t, release("9.9.9"), nil)
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	parent := filepath.Base(filepath.Dir(r.installs[0].cwd))
+	parent := filepath.Base(filepath.Dir(r.runner.calls[0].argv[0]))
 	if !strings.HasPrefix(parent, "homelab-backup-upgrade-") {
 		t.Fatalf("temporary directory %q", parent)
 	}

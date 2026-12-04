@@ -1,11 +1,9 @@
 // Package shelltest holds the tests of the parts of the repository that are
-// not Go code: the shell that remains (the install.sh shim that 1.1.0's
-// upgrader runs, and scripts/*.sh), the systemd units, the helper
-// Dockerfile, the CI workflow, .gitignore/.gitattributes and the
-// documentation app's repository contract.
+// not Go code: the shell scripts (scripts/*.sh), the systemd units, the
+// helper Dockerfile, the CI workflow, .gitignore and the documentation
+// app's repository contract.
 //
-// Most cases are text and structure assertions on the files themselves; the
-// shim cases run install.sh in bash against a fake binary, and
+// Most cases are text and structure assertions on the files themselves;
 // TestBuiltBinarySupportsHelpAndVersion runs a binary built once per test
 // run from ./cmd/backupctl (or HOMELAB_BACKUP_TEST_BINARY) in a temporary
 // directory, so the source tree is never written. The cases of the retired

@@ -67,33 +67,39 @@ scenarios:
   expect_exit: 0
 
 - name: upgrade-newer-release
-  description: upgrade downloads a newer release, verifies the digest, unpacks it and runs its install.sh
+  description: upgrade downloads the newer release's binary, verifies its digest and version, and runs its install
   command: [upgrade]
   release: {version: "999.0.0"}
   expect_exit: 0
 
 - name: upgrade-installer-fails
-  description: a failing install.sh is an upgrade error naming the still-installed version
+  description: a failing install of the new binary is an upgrade error naming the still-installed version
   command: [upgrade]
   release: {version: "999.0.0", install_exit: 5}
   expect_exit: 1
 
 - name: upgrade-digest-mismatch
-  description: an archive whose SHA-256 does not match SHA256SUMS is refused
+  description: a binary whose SHA-256 does not match SHA256SUMS is refused before it runs
   command: [upgrade]
   release: {version: "999.0.0", bad_digest: true}
   expect_exit: 1
 
 - name: upgrade-bad-checksums
-  description: a SHA256SUMS that is not exactly one archive record is refused
+  description: a SHA256SUMS with a malformed line is refused
   command: [upgrade]
-  release: {version: "999.0.0", sha256sums: "abc  homelab-backup-999.0.0.tar.gz\nextra\n"}
+  release: {version: "999.0.0", sha256sums: "abc  backupctl-linux-amd64\nextra\n"}
+
+- name: upgrade-version-mismatch
+  description: a binary whose --version is not the release VERSION is not installed
+  command: [upgrade]
+  release: {version: "999.0.0", reports: "998.0.0"}
+  expect_exit: 1
   expect_exit: 1
 
 - name: upgrade-http-error
-  description: an HTTP 404 for SHA256SUMS is an upgrade failure
+  description: an HTTP 404 for VERSION is an upgrade failure
   command: [upgrade]
-  release: {version: "999.0.0", sums_status: 404}
+  release: {version: "999.0.0", version_status: 404}
   expect_exit: 1
 
 - name: docs-deprecated

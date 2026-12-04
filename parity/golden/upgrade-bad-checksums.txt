@@ -1,11 +1,13 @@
 scenario: upgrade-bad-checksums
-description: a SHA256SUMS that is not exactly one archive record is refused
+description: a SHA256SUMS with a malformed line is refused
 command: backupctl upgrade
 exit: 1
 
 == calls ==
 
 == http ==
+GET https://github.com/flier268/homelab-backup/releases/latest/download/VERSION content-type=None
+    body: (empty)
 GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
     body: (empty)
 

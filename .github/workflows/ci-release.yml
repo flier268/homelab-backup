@@ -26,8 +26,8 @@ jobs:
       - name: Install ShellCheck
         run: sudo apt-get update && sudo apt-get install --yes shellcheck
 
-      # Every tracked shell script: the install.sh shim, the
-      # release and test tooling (scripts/, parity/) and the VM scripts.
+      # Every tracked shell script: the release and test tooling
+      # (scripts/, parity/) and the VM scripts.
       - name: Check shell syntax
         run: |
           git ls-files -z '*.sh' | xargs -0 -n 1 bash -n
@@ -46,8 +46,8 @@ jobs:
       # scripts/go-test.sh runs the pinned Go image as an unprivileged user,
       # with the same tools as on developer machines (rsync, acl, attr, and
       # age, ssh-keygen, runuser and systemd-analyze for the config command
-      # tests and internal/shelltest, which runs the install.sh shim and
-      # checks the units, Dockerfile and docs contract), so CI and local runs
+      # tests and internal/shelltest, which checks the scripts, units,
+      # Dockerfile and docs contract), so CI and local runs
       # cannot drift apart. Tests that need root, Docker or Btrfs skip here
       # and run in the VM (TESTING.md).
       - name: Format check, vet and test
@@ -163,26 +163,26 @@ jobs:
           name: backupctl-go
           path: bin-artifact
 
-      # SHA256SUMS stays the archive's single record (the upgrader of 1.1.0
-      # accepts nothing else); the bare binaries' digests are in
-      # backupctl-SHA256SUMS.
-      - name: Build release archive and binary assets
+      - name: Build release assets
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          scripts/build-release-archive.sh "${RELEASE_TAG#v}" "$GITHUB_SHA" \
+          scripts/build-release-assets.sh "${RELEASE_TAG#v}" "$GITHUB_SHA" \
             bin-artifact dist
 
+      # Prepended to the generated notes: the upgrader of 1.3.1 and earlier
+      # looks for the release archive, which is no longer published.
       - name: Publish release and assets
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          UPGRADE_NOTE: "從 1.3.1 或更早的版本升級時 `backupctl upgrade` 會失敗：請下載本 Release 對應架構的執行檔，核對 `SHA256SUMS` 後以 `sudo ./backupctl-linux-amd64 install`（或 arm64）重新安裝一次，設定、state 與 repository 都沿用。之後的版本可直接 `sudo backupctl upgrade`。"
         run: |
           gh release create "$RELEASE_TAG" \
-            dist/homelab-backup-*.tar.gz \
-            dist/SHA256SUMS \
             dist/backupctl-linux-amd64 \
             dist/backupctl-linux-arm64 \
-            dist/backupctl-SHA256SUMS \
+            dist/SHA256SUMS \
+            dist/VERSION \
             --verify-tag \
+            --notes "$UPGRADE_NOTE" \
             --generate-notes \
             --title "homelab-backup $RELEASE_TAG"

@@ -33,10 +33,9 @@ Commands:
   reset     Stop the VM and remove only its writable disks and generated seed.
   e2e [PHASE...]
             Start the VM if needed (no reset), copy the tree (with dist/) and
-            any release archive or old tree given below, and run
-            vm-guest-e2e.sh as root with the given phases (default all but
-            upgrade and upgradego, which need a clean VM: e2e-clean upgradego).
-            Without a release archive the guest installs dist/backupctl-linux-amd64
+            any old tree given below, and run vm-guest-e2e.sh as root with the
+            given phases (default all but upgrade, which needs a clean VM:
+            e2e-clean upgrade). The guest installs dist/backupctl-linux-amd64
             alone with "./backupctl install".
   e2e-clean [PHASE...]
             Recreate a clean VM, run e2e, then cleanly stop it.
@@ -48,12 +47,7 @@ Environment overrides:
   HOMELAB_VM_STATE_DIR     VM state directory (default: .vm-test)
   HOMELAB_VM_IMAGE_URL     Ubuntu cloud image URL
   HOMELAB_VM_CHECKSUM_URL  SHA256SUMS URL matching the image
-  HOMELAB_VM_RELEASE_ARCHIVE
-                           Release archive (scripts/build-release-archive.sh) that e2e
-                           installs through its install.sh instead of the bare binary
-                           (which needs dist/); upgradego upgrades to it
-  HOMELAB_VM_OLD_TREE      Tarball of an older Python-based tree for the upgrade phase,
-                           or the published Go release archive for upgradego
+  HOMELAB_VM_OLD_TREE      Tarball of an older Python-based tree for the upgrade phase
 EOF
 }
 
@@ -250,8 +244,8 @@ copy_file_to_guest() {
 
 run_e2e_in_vm() {
   local env_args="" phases="" phase
-  if [[ -z "${HOMELAB_VM_RELEASE_ARCHIVE:-}" && ! -f "$ROOT_DIR/dist/backupctl-linux-amd64" ]]; then
-    printf 'ERROR: dist/backupctl-linux-amd64 not found (run scripts/go-test.sh build) and no HOMELAB_VM_RELEASE_ARCHIVE given\n' >&2
+  if [[ ! -f "$ROOT_DIR/dist/backupctl-linux-amd64" ]]; then
+    printf 'ERROR: dist/backupctl-linux-amd64 not found (run scripts/go-test.sh build)\n' >&2
     return 1
   fi
   for phase in "$@"; do
@@ -260,10 +254,6 @@ run_e2e_in_vm() {
   done
   pid_is_running || start_vm || return
   copy_project || return
-  if [[ -n "${HOMELAB_VM_RELEASE_ARCHIVE:-}" ]]; then
-    copy_file_to_guest "$HOMELAB_VM_RELEASE_ARCHIVE" e2e-release.tar.gz || return
-    env_args+=" HOMELAB_E2E_RELEASE_ARCHIVE=/home/tester/e2e-release.tar.gz"
-  fi
   if [[ -n "${HOMELAB_VM_OLD_TREE:-}" ]]; then
     copy_file_to_guest "$HOMELAB_VM_OLD_TREE" e2e-old-tree.tar.gz || return
     env_args+=" HOMELAB_E2E_OLD_TREE=/home/tester/e2e-old-tree.tar.gz"

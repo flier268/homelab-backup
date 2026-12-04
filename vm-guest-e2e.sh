@@ -12,11 +12,9 @@
 # phase still runs and its absolute assertions still hold.
 # By default the bare binary dist/backupctl-linux-amd64 of this tree is
 # copied alone into an empty directory and installed with
-# "./backupctl install" (the one-file install). HOMELAB_E2E_RELEASE_ARCHIVE
-# names a release archive (scripts/build-release-archive.sh) to install
-# through its install.sh shim instead.
+# "./backupctl install" (the one-file install), the way releases install.
 #
-# Phases (default: all but the upgrade phases, in this order):
+# Phases (default: all but the upgrade phase, in this order):
 #   setup        install the release (with a python3 tripwire on PATH),
 #                build the fixture, start the Compose services
 #   readonly     check 1 on the current state
@@ -40,13 +38,6 @@
 #                release from HOMELAB_E2E_OLD_TREE, back up, then install this
 #                release over it twice and check timers, state, repository,
 #                status, backup, restore and config import
-#   upgradego    (only when named; needs a clean VM) install the published
-#                Go release archive HOMELAB_E2E_OLD_TREE (1.1.0) with its
-#                install.sh, back up, then run its "backupctl upgrade"
-#                against a local stand-in for GitHub serving
-#                HOMELAB_E2E_RELEASE_ARCHIVE (a higher version), while an
-#                old backupctl holds its lease; check timers, state, backup,
-#                restore and the config commands
 #
 # Every assertion prints PASS/FAIL and is appended to $E2E/results.txt; the
 # script exits non-zero if any assertion of this run failed. Phases depend on
@@ -78,9 +69,8 @@ DATA=/srv/data
 GO=/usr/local/sbin/backupctl
 PY=$GO
 LIB_ROOT=/usr/local/lib/homelab-backup
-RELEASE_ARCHIVE="${HOMELAB_E2E_RELEASE_ARCHIVE:-}"
 OLD_TREE="${HOMELAB_E2E_OLD_TREE:-}"
-# Where the installed release came from: the extracted archive, or this tree.
+# A copy of this tree, the source of the installed release.
 SOURCE_TREE=/home/tester/e2e-release
 TRIPWIRE=/var/tmp/e2e-python-tripwire
 IMAGE=alpine:3.24
@@ -572,40 +562,26 @@ python_sentinel_check() {
 }
 
 # prepare_source_tree: the tree owned by tester that the config commands run
-# in (they write their archives there): the extracted release archive, whose
-# install.sh installs it, or a copy of this tree when none is given.
+# in (they write their archives there): a copy of this tree.
 prepare_source_tree() {
   rm -rf -- "$SOURCE_TREE"
-  if [[ -n "$RELEASE_ARCHIVE" ]]; then
-    install -d -o tester -g tester -m 0755 "$SOURCE_TREE"
-    sudo -u tester tar -xzf "$RELEASE_ARCHIVE" -C "$SOURCE_TREE" --strip-components=1 ||
-      die "cannot extract $RELEASE_ARCHIVE"
-  else
-    install -d -o tester -g tester -m 0755 "$SOURCE_TREE"
-    (cd "$ROOT_DIR" && tar --exclude=./backupctl-go.e2e -cf - .) |
-      sudo -u tester tar -xf - -C "$SOURCE_TREE"
-  fi
+  install -d -o tester -g tester -m 0755 "$SOURCE_TREE"
+  (cd "$ROOT_DIR" && tar --exclude=./backupctl-go.e2e -cf - .) |
+    sudo -u tester tar -xf - -C "$SOURCE_TREE"
 }
 
 # The one-file install: the bare binary alone in an empty directory.
 BARE_DIR=/home/tester/e2e-bin
 install_release() {
-  # install_release DESCRIPTION: run the release archive's install.sh from
-  # $SOURCE_TREE, or "./backupctl install" with the bare binary.
+  # install_release DESCRIPTION: "./backupctl install" with the bare binary.
   local rc
-  if [[ -n "$RELEASE_ARCHIVE" ]]; then
-    printf 'Installing %s with its install.sh...\n' "$SOURCE_TREE"
-    (cd "$SOURCE_TREE" && with_tripwire "$1" ./install.sh) >"$LOGS/install-$STEP.log" 2>&1
-    rc=$?
-  else
-    rm -rf -- "$BARE_DIR"
-    install -d -o tester -g tester -m 0755 "$BARE_DIR"
-    install -o tester -g tester -m 0755 "$ROOT_DIR/dist/backupctl-linux-amd64" "$BARE_DIR/backupctl"
-    printf 'Installing the bare binary %s/backupctl...\n' "$BARE_DIR"
-    (cd "$BARE_DIR" && with_tripwire "$1" ./backupctl install) >"$LOGS/install-$STEP.log" 2>&1
-    rc=$?
-    expect "the one-file install needed nothing but the binary" test "$(ls -A "$BARE_DIR")" = backupctl
-  fi
+  rm -rf -- "$BARE_DIR"
+  install -d -o tester -g tester -m 0755 "$BARE_DIR"
+  install -o tester -g tester -m 0755 "$ROOT_DIR/dist/backupctl-linux-amd64" "$BARE_DIR/backupctl"
+  printf 'Installing the bare binary %s/backupctl...\n' "$BARE_DIR"
+  (cd "$BARE_DIR" && with_tripwire "$1" ./backupctl install) >"$LOGS/install-$STEP.log" 2>&1
+  rc=$?
+  expect "the one-file install needed nothing but the binary" test "$(ls -A "$BARE_DIR")" = backupctl
   tail -n 5 "$LOGS/install-$STEP.log" | sed 's/^/    | /'
   grep -E '^(PASS|FAIL) ' "$LOGS/install-$STEP.log"
   STEP=$((STEP + 1))
@@ -639,10 +615,6 @@ verify_installed_layout() {
   local expected="./.lease ./Dockerfile.volume-rsync ./backupctl ./volume-helper-image"
   if ! "$GO" install --help | grep -q 'This build embeds the web UI.'; then
     note "this backupctl does not embed the web UI (placeholder page only)"
-  fi
-  if [[ -n "$RELEASE_ARCHIVE" ]]; then
-    expect "the release archive's binary embeds the web UI" bash -c \
-      "'$GO' install --help | grep -q 'This build embeds the web UI.'"
   fi
   expect "the installed units are the embedded copies of systemd/" bash -c \
     "for f in '$SOURCE_TREE'/systemd/*; do cmp -s \"\$f\" /etc/systemd/system/\$(basename \"\$f\") || exit 1; done"
@@ -2128,7 +2100,7 @@ phase_upgrade() {
   prepare_source_tree
   install_release "install over the Python release"
   rc=$?
-  expect "install.sh over the Python release succeeds (exit $rc)" test "$rc" -eq 0
+  expect "the install over the Python release succeeds (exit $rc)" test "$rc" -eq 0
   ((rc == 0)) || return
   verify_installed_layout "$py_release"
   go1="$(readlink -f -- "$LIB_ROOT/current")"
@@ -2162,7 +2134,7 @@ phase_upgrade() {
   # A second install prunes the Python release (no longer current or previous).
   install_release "second install (prunes the Python release)"
   rc=$?
-  expect "the second install.sh succeeds (exit $rc)" test "$rc" -eq 0
+  expect "the second install succeeds (exit $rc)" test "$rc" -eq 0
   go2="$(readlink -f -- "$LIB_ROOT/current")"
   expect "previous is the first Go release" test "$(readlink -f -- "$LIB_ROOT/previous")" = "$go1"
   expect "the Python release (and its venv) was removed" test ! -e "$py_release"
@@ -2178,182 +2150,6 @@ phase_upgrade() {
     systemctl disable --now "$timer" >/dev/null 2>&1
   done
   python_sentinel_check "upgrade from the Python release and everything after it" "$sentinel_mark"
-}
-
-# ----------------------------------------------------- upgrade from Go 1.1.0
-
-# A local stand-in for GitHub: github.com resolves to 127.0.0.1 (/etc/hosts)
-# and openssl s_server serves the release assets over HTTPS with a
-# certificate of a throwaway CA. Only the processes given
-# SSL_CERT_FILE=$STANDIN/bundle.pem (the system bundle plus that CA, so
-# their children keep the system trust) trust it.
-STANDIN=/var/tmp/e2e-github
-STANDIN_HOSTS='127.0.0.1 github.com # homelab-backup e2e stand-in'
-github_standin_off() {
-  if [[ -f "$STANDIN/server.pid" ]]; then
-    kill "$(<"$STANDIN/server.pid")" 2>/dev/null
-    rm -f -- "$STANDIN/server.pid"
-  fi
-  sed -i "\|^$STANDIN_HOSTS\$|d" /etc/hosts
-}
-# github_standin_on ARCHIVE: serve ARCHIVE as the latest release, with the
-# single-record SHA256SUMS that scripts/build-release-archive.sh writes.
-github_standin_on() {
-  local archive=$1 name download
-  github_standin_off
-  rm -rf -- "$STANDIN"
-  download=$STANDIN/www/flier268/homelab-backup/releases/latest/download
-  install -d -m 0755 "$download"
-  name="$(tar -tzf "$archive" | head -n 1 | cut -d/ -f1).tar.gz"
-  cp -- "$archive" "$download/$name"
-  (cd "$download" && sha256sum "$name" >SHA256SUMS)
-  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=e2e stand-in CA' \
-    -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
-    -keyout "$STANDIN/ca.key" -out "$STANDIN/ca.pem" >/dev/null 2>&1 || die 'cannot create the stand-in CA'
-  openssl req -newkey rsa:2048 -nodes -subj '/CN=github.com' \
-    -keyout "$STANDIN/server.key" -out "$STANDIN/server.csr" >/dev/null 2>&1 || die 'cannot create the stand-in key'
-  printf 'subjectAltName=DNS:github.com\nextendedKeyUsage=serverAuth\n' >"$STANDIN/server.ext"
-  openssl x509 -req -in "$STANDIN/server.csr" -CA "$STANDIN/ca.pem" -CAkey "$STANDIN/ca.key" \
-    -CAcreateserial -days 2 -extfile "$STANDIN/server.ext" -out "$STANDIN/server.pem" >/dev/null 2>&1 ||
-    die 'cannot sign the stand-in certificate'
-  cat /etc/ssl/certs/ca-certificates.crt "$STANDIN/ca.pem" >"$STANDIN/bundle.pem"
-  printf '%s\n' "$STANDIN_HOSTS" >>/etc/hosts
-  (cd "$STANDIN/www" && exec openssl s_server -quiet -WWW -accept 443 \
-    -cert "$STANDIN/server.pem" -key "$STANDIN/server.key") >"$LOGS/github-standin.log" 2>&1 </dev/null &
-  printf '%s\n' "$!" >"$STANDIN/server.pid"
-  for _ in $(seq 1 50); do
-    curl -fsS --cacert "$STANDIN/ca.pem" -o /dev/null \
-      "https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS" 2>/dev/null && break
-    sleep 0.2
-  done
-  expect "the GitHub stand-in serves $name and its SHA256SUMS" curl -fsS --cacert "$STANDIN/ca.pem" \
-    -o "$STANDIN/check" "https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS"
-}
-
-# backupctl_upgrade LABEL: run the installed "backupctl upgrade" against the
-# stand-in; sets RC and OUT.
-backupctl_upgrade() {
-  OUT=$LOGS/upgrade-$1.log
-  make_tripwire
-  SSL_CERT_FILE="$STANDIN/bundle.pem" PATH="$TRIPWIRE/bin:$PATH" "$GO" upgrade >"$OUT" 2>&1 </dev/null
-  RC=$?
-  sed 's/^/    | /' "$OUT" | tail -n 4
-  expect "$1: backupctl upgrade used no python" test ! -s "$TRIPWIRE/log"
-}
-
-version_in() { sed -n 's/^const Version = "\([0-9.]*\)"$/\1/p' "$1/internal/version/version.go"; }
-
-phase_upgradego() {
-  section upgradego "backupctl upgrade from the published Go release"
-  [[ -f "$OLD_TREE" ]] || die "HOMELAB_E2E_OLD_TREE must name the published Go release archive (homelab-backup-1.1.0.tar.gz)"
-  [[ -n "$RELEASE_ARCHIVE" ]] || die "HOMELAB_E2E_RELEASE_ARCHIVE must name the newer release archive to upgrade to"
-  [[ ! -e "$LIB_ROOT/current" ]] || die 'upgradego needs a VM without an installation (use e2e-clean upgradego)'
-  local old=/home/tester/e2e-old rc old_release old_tag old_version new_version new_release timer snap_files snap_stop before
-  prepare_host
-  remove_fixture
-  rm -rf -- "$old"
-  install -d -o tester -g tester -m 0755 "$old"
-  sudo -u tester tar -xzf "$OLD_TREE" -C "$old" --strip-components=1 || die "cannot extract $OLD_TREE"
-  old_version="$(version_in "$old")"
-  prepare_source_tree
-  new_version="$(version_in "$SOURCE_TREE")"
-  note "upgrading $old_version -> $new_version"
-
-  (cd "$old" && with_tripwire "the $old_version install.sh" ./install.sh) >"$LOGS/install-old-go.log" 2>&1
-  rc=$?
-  tail -n 3 "$LOGS/install-old-go.log" | sed 's/^/    | /'
-  expect "the published $old_version archive's install.sh installs it (exit $rc)" test "$rc" -eq 0
-  ((rc == 0)) || return
-  expect "the installed backupctl is $old_version" test "$("$GO" --version)" = "backupctl $old_version"
-  old_release="$(readlink -f -- "$LIB_ROOT/current")"
-  old_tag="$(release_tag "$old_release")"
-
-  build_fixture
-  run go init-old repo init
-  expect_rc 0 "$old_version initialises the repository"
-  run go backup-old backup files-svc stopsvc
-  expect_rc 0 "$old_version backs up files-svc and stopsvc"
-  snap_files="$(latest_snapshot files-svc)"
-  snap_stop="$(latest_snapshot stopsvc)"
-  expect "$old_version snapshots exist ($snap_files, $snap_stop)" test -n "$snap_files" -a -n "$snap_stop"
-  describe_sources goold
-  rm -rf -- "$E2E/state-before"
-  cp -a -- "$STATE" "$E2E/state-before"
-  for timer in "${TIMERS[@]}"; do
-    systemctl enable --now "$timer" >/dev/null 2>&1
-  done
-  expect "timers are enabled before the upgrade" bash -c "systemctl is-enabled --quiet ${TIMERS[*]}"
-  config_ops_backup old-scripts "$old" ./backup-configs.sh || return
-  local old_archive=$E2E/old-configs.zip.age
-  mv -- "$ARCHIVE" "$old_archive"
-
-  github_standin_on "$RELEASE_ARCHIVE"
-  # An old backupctl keeps running (and holding its lease) across the
-  # upgrade, which itself runs as an old backupctl holding the same lease.
-  start_lease_holder go 40
-  expect "a $old_version backupctl runs and holds its release lease" bash -c \
-    "kill -0 $HOLDER_PID && ! flock -n -x '$old_release/.lease' true"
-  backupctl_upgrade "$old_version"
-  expect "$old_version's backupctl upgrade installs $new_version (exit $RC)" bash -c \
-    "[[ $RC == 0 ]] && grep -qF 'Upgraded homelab-backup $old_version -> $new_version.' '$OUT'"
-  ((RC == 0)) || { github_standin_off; return; }
-  verify_installed_layout
-  new_release="$(readlink -f -- "$LIB_ROOT/current")"
-  expect "previous points to the $old_version release" test "$(readlink -f -- "$LIB_ROOT/previous")" = "$old_release"
-  expect "the running $old_version backupctl survived the upgrade" kill -0 "$HOLDER_PID"
-  stop_lease_holder
-  expect "the $old_version backup that ran across the upgrade succeeded (exit $HOLDER_RC)" test "$HOLDER_RC" -eq 0
-  for timer in "${TIMERS[@]}"; do
-    expect "$timer is still enabled and active after the upgrade" bash -c \
-      "systemctl is-enabled --quiet $timer && systemctl is-active --quiet $timer"
-  done
-  expect "state files from before the upgrade are intact" bash -c \
-    "for f in '$E2E/state-before'/*.json; do cmp -s \"\$f\" '$STATE'/\$(basename \"\$f\") || [[ \$(basename \"\$f\") == slowsvc.json ]] || exit 1; done"
-
-  run go status-after-upgrade status
-  expect "status after the upgrade exits 0 or 2 (exit $RC)" test "$RC" -eq 0 -o "$RC" -eq 2
-  expect "status reports files-svc" grep -q '"files-svc"' "$OUT"
-  run go snapshots-after-upgrade snapshots files-svc
-  expect_rc 0 "$new_version lists snapshots after the upgrade"
-  expect "$new_version sees the $old_version snapshot ${snap_files:0:8}" grep -q "${snap_files:0:8}" "$OUT"
-  run go backup-after-upgrade backup files-svc stopsvc
-  expect_rc 0 "$new_version backs up after the upgrade"
-  mutate_stopsvc
-  run go restore-after-upgrade restore stopsvc --snapshot "$snap_stop" --apply --start --yes --keep-manifest
-  expect_rc 0 "$new_version restores the $old_version stopsvc snapshot"
-  verify_live_against goold stopsvc
-  expect "stopsvc container runs after the restore" wait_running e2e-stop-app
-
-  # The config archive of the old scripts restores with the new command;
-  # the old scripts no longer work against the new binary (NOTES.md).
-  config_ops_restore old-archive "$SOURCE_TREE" "$old_archive"
-  before="$(sha256sum "$CFG" | cut -d' ' -f1)"
-  (cd "$old" && ./restore-configs.sh --yes "$old_archive" <"$E2E/age-key") >"$LOGS/configops-old-script.log" 2>&1
-  rc=$?
-  expect "the $old_version restore-configs.sh fails against $new_version and changes nothing (exit $rc)" bash -c \
-    "[[ $rc != 0 && \$(sha256sum '$CFG' | cut -d' ' -f1) == $before ]]"
-  config_ops_backup new-command "$SOURCE_TREE"
-  rm -f -- "$ARCHIVE"
-
-  backupctl_upgrade "$new_version"
-  expect "$new_version's backupctl upgrade finds nothing newer (exit $RC)" bash -c \
-    "[[ $RC == 0 ]] && grep -qF 'Already up to date: installed $new_version, latest stable $new_version.' '$OUT'"
-  github_standin_off
-  expect "the stand-in is gone from /etc/hosts" bash -c "! grep -q 'homelab-backup e2e stand-in' /etc/hosts"
-
-  # Installing again through the archive's install.sh prunes the old release.
-  install_release "install.sh of the $new_version archive (prunes $old_version)"
-  rc=$?
-  expect "the second install succeeds (exit $rc)" test "$rc" -eq 0
-  expect "previous is the first $new_version release" test "$(readlink -f -- "$LIB_ROOT/previous")" = "$new_release"
-  expect "the $old_version release was removed" test ! -e "$old_release"
-  expect "the $old_version release's helper image $old_tag was removed" bash -c \
-    "! docker image inspect '$old_tag' >/dev/null 2>&1"
-  run go backup-after-second-install backup files-svc
-  expect_rc 0 "backup after the second install"
-  for timer in "${TIMERS[@]}"; do
-    systemctl disable --now "$timer" >/dev/null 2>&1
-  done
 }
 
 # --------------------------------------------------------- Go unit tests
@@ -2449,7 +2245,7 @@ summary() {
 ALL_PHASES=(setup readonly backup crossrestore rebuild lock sched maint interrupt systemd configops launcher uninstall)
 phases=("$@")
 ((${#phases[@]})) || phases=("${ALL_PHASES[@]}")
-[[ " ${phases[*]} " == *" setup "* || " ${phases[*]} " == *" upgrade "* || " ${phases[*]} " == *" upgradego "* ]] &&
+[[ " ${phases[*]} " == *" setup "* || " ${phases[*]} " == *" upgrade "* ]] &&
   rm -f -- "$E2E/results.txt"
 note "py=$PY, go=$GO"
 for phase in "${phases[@]}"; do

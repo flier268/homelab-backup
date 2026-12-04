@@ -17,7 +17,7 @@ var releaseBaseURL = releaseBaseURLDefault
 
 // requestTimeout is the network timeout. It is applied per connect, read
 // and write (as a socket timeout is), not to the whole transfer, so a large
-// archive that keeps arriving is not cut off.
+// binary that keeps arriving is not cut off.
 var requestTimeout = 30 * time.Second
 
 // openAsset is replaced by tests; it returns the response body of one

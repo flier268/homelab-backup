@@ -1,141 +1,120 @@
 package upgrade
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
+	"os"
+	"strings"
 	"testing"
-	"time"
+
+	"github.com/flier268/homelab-backup/internal/runner"
+	"github.com/flier268/homelab-backup/internal/runner/runnertest"
 )
 
-// entry is one archive member. mode is used as is (the zero value is a real
-// mode 0), so the helpers below set the defaults.
-type entry struct {
-	name  string
-	typ   byte
-	data  string
-	link  string
-	mode  int64
-	mtime time.Time
-}
+// testBinary is the asset name of the fake host architecture (amd64).
+const testBinary = "backupctl-linux-amd64"
 
-// file is a regular member with mode 0755.
-func file(name, data string) entry {
-	return entry{name: name, typ: tar.TypeReg, data: data, mode: 0o755}
-}
-
-func symlink(name, target string) entry {
-	return entry{name: name, typ: tar.TypeSymlink, link: target, mode: 0o755}
-}
-
-func hardlink(name, target string) entry {
-	return entry{name: name, typ: tar.TypeLink, link: target, mode: 0o644}
-}
-
-func dir(name string) entry {
-	return entry{name: name, typ: tar.TypeDir, mode: 0o755}
-}
-
-func special(name string, typ byte) entry {
-	return entry{name: name, typ: typ, mode: 0o644}
-}
-
-func (e entry) withMode(mode int64) entry { e.mode = mode; return e }
-
-func (e entry) withTime(t time.Time) entry { e.mtime = t; return e }
-
-// tarGz builds a gzip-compressed tar archive.
-func tarGz(t testing.TB, entries ...entry) []byte {
+// useTestArch makes the upgrader pick testBinary.
+func useTestArch(t *testing.T) {
 	t.Helper()
-	var buffer bytes.Buffer
-	zw := gzip.NewWriter(&buffer)
-	tw := tar.NewWriter(zw)
-	for _, e := range entries {
-		hdr := &tar.Header{
-			Name: e.name, Typeflag: e.typ, Mode: e.mode, Linkname: e.link,
-			ModTime: e.mtime, Format: tar.FormatPAX,
+	previous := goarch
+	goarch = "amd64"
+	t.Cleanup(func() { goarch = previous })
+}
+
+// fakeBinary is the content of a release binary.
+func fakeBinary(version string) []byte {
+	return []byte("fake backupctl " + version + "\n")
+}
+
+// sumRecord is one SHA256SUMS line.
+func sumRecord(content []byte, name string) string {
+	digest := sha256.Sum256(content)
+	return fmt.Sprintf("%s  %s\n", hex.EncodeToString(digest[:]), name)
+}
+
+// checksums is the SHA256SUMS of a release whose amd64 binary is content.
+func checksums(content []byte) []byte {
+	return []byte(sumRecord(content, testBinary) + sumRecord([]byte("arm64"), "backupctl-linux-arm64"))
+}
+
+// release is the set of assets of a release of version.
+func release(version string) map[string]any {
+	binary := fakeBinary(version)
+	return map[string]any{
+		"VERSION":    []byte(version + "\n"),
+		"SHA256SUMS": checksums(binary),
+		testBinary:   binary,
+	}
+}
+
+// call is one command the upgrader ran.
+type call struct {
+	argv []string
+	opts runner.Options
+	// content is the downloaded binary at the time of the call.
+	content string
+	mode    string
+}
+
+// fakeRunner installs a fake run: `--version` reports "backupctl
+// reported" (the version the binary file names when reported is ""),
+// `install` exits with installStatus and installErr.
+type fakeRunner struct {
+	calls         []call
+	reported      string
+	installStatus int
+	installErr    error
+}
+
+func installFakeRunner(t *testing.T) *fakeRunner {
+	t.Helper()
+	f := &fakeRunner{}
+	fake := runnertest.Install(t, &run)
+	fake.Handler = func(argv []string, opts runner.Options) (runner.Result, error) {
+		c := call{argv: argv, opts: opts}
+		if info, err := statMode(argv[0]); err == nil {
+			c.mode = info
 		}
-		if e.typ == tar.TypeReg {
-			hdr.Size = int64(len(e.data))
-		}
-		if e.typ == tar.TypeXGlobalHeader {
-			hdr.PAXRecords = map[string]string{"comment": "0123456789abcdef"}
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			t.Fatal(err)
-		}
-		if e.typ == tar.TypeReg {
-			if _, err := tw.Write([]byte(e.data)); err != nil {
-				t.Fatal(err)
+		content, _ := readFile(argv[0])
+		c.content = content
+		f.calls = append(f.calls, c)
+		switch argv[1] {
+		case "--version":
+			reported := f.reported
+			if reported == "" {
+				first, _, _ := strings.Cut(content, "\n")
+				reported = strings.TrimPrefix(first, "fake backupctl ")
 			}
+			return runner.Result{Argv: argv, Stdout: "backupctl " + reported + "\n"}, nil
+		default:
+			return runner.Result{Argv: argv, ReturnCode: f.installStatus}, f.installErr
 		}
 	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buffer.Bytes()
+	return f
 }
 
-// releaseArchive is release_archive(version, members). A nil members slice
-// means the default install.sh only.
-func releaseArchive(t testing.TB, version string, members []entry) []byte {
-	t.Helper()
-	root := "homelab-backup-" + version
-	if members == nil {
-		members = []entry{file(root+"/install.sh", "#!/bin/bash\n")}
+// installs are the install calls.
+func (f *fakeRunner) installs() []call {
+	var out []call
+	for _, c := range f.calls {
+		if len(c.argv) > 1 && c.argv[1] == "install" {
+			out = append(out, c)
+		}
 	}
-	return tarGz(t, members...)
+	return out
 }
 
-// checksums is checksums(archive, version).
-func checksums(archive []byte, version string) []byte {
-	digest := sha256.Sum256(archive)
-	return []byte(fmt.Sprintf("%s  homelab-backup-%s.tar.gz\n", hex.EncodeToString(digest[:]), version))
-}
-
-// tarGzOwned builds an archive with one file carrying owner information.
-func tarGzOwned(t testing.TB, name string, uid, gid int, uname, gname string) []byte {
-	t.Helper()
-	var buffer bytes.Buffer
-	zw := gzip.NewWriter(&buffer)
-	tw := tar.NewWriter(zw)
-	hdr := &tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: 1,
-		Uid: uid, Gid: gid, Uname: uname, Gname: gname}
-	if err := tw.WriteHeader(hdr); err != nil {
-		t.Fatal(err)
-	}
-	tw.Write([]byte("x"))
-	tw.Close()
-	zw.Close()
-	return buffer.Bytes()
-}
-
-func gunzip(t testing.TB, data []byte) []byte {
-	t.Helper()
-	zr, err := gzip.NewReader(bytes.NewReader(data))
+func statMode(path string) (string, error) {
+	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	raw, err := io.ReadAll(zr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
+	return fmt.Sprintf("%#o", info.Mode().Perm()), nil
 }
 
-// tarGzRaw gzips raw bytes (a possibly truncated tar stream).
-func tarGzRaw(t testing.TB, raw []byte) []byte {
-	t.Helper()
-	var buffer bytes.Buffer
-	zw := gzip.NewWriter(&buffer)
-	zw.Write(raw)
-	zw.Close()
-	return buffer.Bytes()
+func readFile(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	return string(raw), err
 }

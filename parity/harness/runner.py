@@ -421,44 +421,55 @@ def version_of(impl):
 
 
 def _prepare_upgrade(scenario):
+    """Serve a fake release: VERSION, SHA256SUMS and a backupctl binary for
+    each architecture. The binary is a script that answers --version with
+    the release version and records every call."""
     release = scenario.get('release')
     if not release:
         return
     version = release['version']
-    root_name = f'homelab-backup-{version}'
-    build = f'{RUN}/release-build/{root_name}'
-    os.makedirs(build)
-    installer = release.get('install_sh', (
-        '#!/bin/bash\n'
-        'printf \'%s\\n\' "{\\"tool\\": \\"install.sh\\", \\"argv\\": [], '
+    record = (
+        'printf \'%s\\n\' "{\\"tool\\": \\"backupctl-linux\\", \\"argv\\": [\\"$1\\"], '
         '\\"cwd\\": \\"$PWD\\", \\"uid\\": $(id -u), \\"gid\\": $(id -g), '
         '\\"groups\\": [], \\"env\\": [], \\"fds\\": [], \\"rule\\": null}" '
         '>> /parity-run/calls.jsonl\n'
-        f"exit {release.get('install_exit', 0)}\n"
-    ))
-    with open(f'{build}/install.sh', 'w', encoding='utf-8') as handle:
-        handle.write(installer)
-    os.chmod(f'{build}/install.sh', 0o755)
-    archive = f'{RUN}/http-files/{root_name}.tar.gz'
-    os.makedirs(os.path.dirname(archive))
-    subprocess.run(
-        ['tar', '--owner=0', '--group=0', '--mtime=2026-01-01', '-czf',
-         archive, '-C', f'{RUN}/release-build', root_name], check=True,
     )
-    digest = subprocess.run(['sha256sum', archive], check=True,
-                            capture_output=True, text=True).stdout.split()[0]
-    if release.get('bad_digest'):
-        digest = '0' * 64
-    sums = release.get('sha256sums', f'{digest}  {root_name}.tar.gz\n')
-    with open(f'{RUN}/http-files/SHA256SUMS', 'w', encoding='utf-8') as handle:
-        handle.write(sums)
+    binary = (
+        '#!/bin/bash\n'
+        + record
+        + 'if [ "$1" = --version ]; then\n'
+        f"  echo 'backupctl {release.get('reports', version)}'\n"
+        '  exit 0\n'
+        'fi\n'
+        f"exit {release.get('install_exit', 0)}\n"
+    )
+    files = f'{RUN}/http-files'
+    os.makedirs(files)
+    lines = []
+    for arch in ('amd64', 'arm64'):
+        name = f'backupctl-linux-{arch}'
+        with open(f'{files}/{name}', 'w', encoding='utf-8') as handle:
+            handle.write(binary)
+        digest = subprocess.run(['sha256sum', f'{files}/{name}'], check=True,
+                                capture_output=True, text=True).stdout.split()[0]
+        if release.get('bad_digest'):
+            digest = '0' * 64
+        lines.append(f'{digest}  {name}\n')
+    with open(f'{files}/SHA256SUMS', 'w', encoding='utf-8') as handle:
+        handle.write(release.get('sha256sums', ''.join(lines)))
+    with open(f'{files}/VERSION', 'w', encoding='utf-8') as handle:
+        handle.write(f'{version}\n')
     base = r'^/flier268/homelab-backup/releases/latest/download/'
     scenario['http'] = [
+        {'path_regex': base + 'VERSION$',
+         'body_file': f'{files}/VERSION',
+         'status': release.get('version_status', 200)},
         {'path_regex': base + 'SHA256SUMS$',
-         'body_file': f'{RUN}/http-files/SHA256SUMS',
-         'status': release.get('sums_status', 200)},
-        {'path_regex': base + re.escape(root_name) + r'\.tar\.gz$',
-         'body_file': archive},
+         'body_file': f'{files}/SHA256SUMS'},
+    ] + [
+        {'path_regex': base + f'backupctl-linux-{arch}$',
+         'body_file': f'{files}/backupctl-linux-{arch}'}
+        for arch in ('amd64', 'arm64')
     ] + list(scenario.get('http') or [])
 
 
@@ -634,7 +645,7 @@ def collect(scenario, result, before):
         out.append(f"[{index}] {call['tool']} {' '.join(call['argv'])}".rstrip())
         out.append(f"    cwd: {call['cwd']}")
         identity = f"{call['uid']}:{call['gid']}"
-        if call.get('groups') is not None and call['tool'] in ('parity-action', 'install.sh'):
+        if call.get('groups') is not None and call['tool'] in ('parity-action', 'backupctl-linux'):
             identity += f" groups={','.join(str(g) for g in call['groups'])}"
         out.append(f'    id: {identity}')
         for item in call.get('env') or []:

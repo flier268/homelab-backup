@@ -1,14 +1,16 @@
 scenario: upgrade-digest-mismatch
-description: an archive whose SHA-256 does not match SHA256SUMS is refused
+description: a binary whose SHA-256 does not match SHA256SUMS is refused before it runs
 command: backupctl upgrade
 exit: 1
 
 == calls ==
 
 == http ==
+GET https://github.com/flier268/homelab-backup/releases/latest/download/VERSION content-type=None
+    body: (empty)
 GET https://github.com/flier268/homelab-backup/releases/latest/download/SHA256SUMS content-type=None
     body: (empty)
-GET https://github.com/flier268/homelab-backup/releases/latest/download/homelab-backup-999.0.0.tar.gz content-type=None
+GET https://github.com/flier268/homelab-backup/releases/latest/download/backupctl-linux-amd64 content-type=None
     body: (empty)
 
 == stdout (selected lines) ==
