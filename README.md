@@ -22,9 +22,96 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 - 現有部署會以受保護的本機 manifest 交叉驗證後覆寫；全新重建則先下載、
   審核並安裝 manifest，再由同一份本機授權套用。混合狀態一律拒絕。
 
+## 全新安裝
+
+主機需要使用 APT 與 systemd 的 Linux（如 Debian 或 Ubuntu）、`sudo` 權限，以及可用的本機
+rootful Docker。安裝器會用 Docker 建置 helper image，即使只備份一般檔案也需要 Docker
+完成安裝。請先用 `sudo docker info` 確認 Docker 已啟動。要備份 Compose 服務時，也用
+`sudo docker compose version` 確認 Compose 可用。
+
+### 1. 下載、驗證並安裝
+
+[GitHub Releases](https://github.com/flier268/homelab-backup/releases/latest) 的
+`backupctl` 是靜態執行檔，已內建 Web UI、systemd units、設定範例和 helper Dockerfile。
+在備份主機執行以下指令，會依 CPU 架構下載對應執行檔與校驗檔。若尚未安裝
+`curl`，先執行 `sudo apt update` 和 `sudo apt install curl ca-certificates`。
+
+```bash
+(
+  set -eu
+  case "$(uname -m)" in
+    x86_64) asset=backupctl-linux-amd64 ;;
+    aarch64) asset=backupctl-linux-arm64 ;;
+    *) echo '此 Release 僅支援 x86_64 與 aarch64' >&2; exit 1 ;;
+  esac
+
+  download_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$download_dir"' EXIT
+  cd "$download_dir"
+  release=https://github.com/flier268/homelab-backup/releases/latest/download
+  curl -fLO "$release/$asset"
+  curl -fLO "$release/backupctl-SHA256SUMS"
+  sha256sum --check --ignore-missing backupctl-SHA256SUMS
+  chmod 0755 "$asset"
+  sudo "./$asset" install
+)
+```
+
+安裝器會安裝 Restic 等相依套件，並將 `backupctl` 安裝至 `/usr/local/sbin/backupctl`。
+若安裝因斷電中斷，請重新執行本步驟。
+
+### 2. 啟動並開啟網頁
+
+在備份主機設定至少 12 個字元的管理員密碼，然後啟動 Web UI 並查看網址：
+
+```bash
+sudo backupctl web passwd
+sudo systemctl enable --now homelab-backup-web.service
+sudo backupctl web url
+```
+
+服務預設只監聽 `127.0.0.1:8765`。若瀏覽器在另一台電腦，請在該電腦執行下列指令
+（換成實際的 SSH 帳號與主機名稱），保持 SSH 連線，並開啟 <http://localhost:8765/>。
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
+```
+
+### 3. 設定備份與排程
+
+1. 登入後，在「儀表板」點「開始首次設定」。填入主機識別與[備份目的地](#備份目的地)，
+   設定 Restic 密碼和該目的地所需的憑證，並測試連線。只有新 repository 需要初始化。
+   接回既有 repository 時請使用原本的 Restic 密碼。
+2. 在主機準備服務目錄。預設從 `/srv/stacks` 掃描 `backup.yaml`。若使用
+   `/srv/stack` 或其他目錄存放 manifests，請在全域設定指定 `services_root`。
+
+   ```bash
+   sudo install -d -o root -g root -m 0700 /srv/stacks /srv/stacks/minecraft
+   ```
+
+   專供 root 存取的服務目錄使用 `0700`，讓 root 能進入目錄；`backup.yaml` 與秘密檔案
+   使用 root:root、`0600`。既有容器資料請保留服務所需的 UID/GID 與權限，避免遞迴更改。
+3. 在「設定編輯器」選取服務目錄的「backup.yaml（新建）」，填寫服務 ID、備份來源、
+   一致性策略與保留規則。啟用服務排程、填入 cron（例如 `0 3 * * *` 表示每天 03:00），
+   然後按「儲存到伺服器」。之後可在「排程」頁調整 cron 與預覽執行時間。
+4. 回到首次設定，按「立即備份」，確認任務成功。在快照頁使用「下載還原」，檢查下載出的測試資料。
+5. 在首次設定按「啟用排程」以啟用 `homelab-backup.timer`，再到儀表板確認服務的下次執行時間。
+   備份 timer 每 5 分鐘檢查到期服務。維護、儲存庫檢查及狀態回報的 timers 可在儀表板另外啟用。
+
+最後可以依[災難復原必要設定](#災難復原必要設定)匯出加密的設定封存。
+
+### 使用 CLI 完成設定
+
+1. 依 `/etc/homelab-backup/config.yaml.example` 建立 `config.yaml`，設定
+   `host_id`、`repository` 及所需憑證；在服務目錄建立 `backup.yaml` 並設定 cron。
+2. 執行 `sudo backupctl validate` 和 `sudo backupctl repo test`。若確認是新 repository
+   且連線測試回傳 exit 10，再執行 `sudo backupctl repo init`。
+3. 執行 `sudo backupctl backup minecraft`（換成實際服務 ID），確認備份成功並測試還原。
+4. 執行 `sudo systemctl enable --now homelab-backup.timer` 啟用自動備份。
+
 ## 設定檔編輯器
 
-網頁介面（見下一節）內含 Vue 3 + Element Plus 的設定檔編輯器，可建立或匯入全域
+[網頁介面](#網頁介面)內含 Vue 3 + Element Plus 的設定檔編輯器，可建立或匯入全域
 `config.yaml` 與服務 `backup.yaml`。服務編輯器包含 Cron、retention、五種
 一致性模式、path／volume sources，以及統一的 backup／restore 五階段
 actions、inline Bash 與安全說明。
@@ -38,18 +125,7 @@ source 群組。清單不含檔案內容，也不會由瀏覽器上傳。
 
 完整指南也在網頁介面內，編輯器各區會連到對應說明章節。編輯器直接從主機開啟
 `config.yaml` 與各服務的 `backup.yaml`，存檔前顯示差異（整份存檔會移除 YAML 註解，
-會先提醒；只改排程請用排程頁，其餘內容與註解都會保留）；仍可下載 YAML。前端原始碼在
-`web/`，開發方式見 `webui/README.md`：
-
-```bash
-cd web
-pnpm install
-pnpm run dev      # /api 轉到 HB_API（預設 http://127.0.0.1:8765）
-pnpm run check    # 型別檢查、測試，並把建置結果複製到 webui/dist
-```
-
-`webui/dist` 是建置產物，已加入 `.gitignore`；`go build` 會把它嵌入 binary，沒有時
-嵌入 `webui/placeholder` 的提示頁。
+會先提醒；只改排程請用排程頁，其餘內容與註解都會保留）；仍可下載 YAML。
 瀏覽器端只做靜態 schema 驗證，存檔時伺服器會用與 CLI 相同的驗證；Docker 相關檢查
 仍需在目標主機執行：
 
@@ -74,7 +150,8 @@ sudo backupctl validate
 - 排程：在儀表板啟用或停用四個 timers，並查看各 unit 最近的 journal。備份 timer 要等
   至少一個服務成功備份過才能啟用。排程頁可修改各服務的 cron、啟用狀態、重試與逾期
   設定，並預覽接下來 5 次執行時間；只會改 `schedule:` 區塊，檔案其他內容與註解保留。
-- 設定：直接編輯並存回 `config.yaml` 與 `backup.yaml`（見上一節）。
+  各服務的「立即執行」可手動備份，服務 cron 或備份 timer 停用時也可使用。
+- 設定：直接編輯並存回 `config.yaml` 與 `backup.yaml`（見[設定檔編輯器](#設定檔編輯器)）。
 - 儲存：設定 restic 密碼（需再次輸入管理員密碼；只寫入密碼檔，不會變更 repository
   的金鑰，用於接回既有 repository）、`repository_env_file` 的憑證（S3、B2 等），以及
   rclone remote。這些秘密只能寫入，網頁讀不回內容，只顯示 key 名稱或 remote 名稱。
@@ -102,13 +179,6 @@ sudo backupctl validate
 滿 1 MiB 輪替一次）。沒有 systemd 的環境（例如容器）可用
 `backupctl web serve --task-backend=child`，此時任務是網頁程序的子程序，停止網頁服務時會先取消它們（等同 Ctrl-C，最多等 20 秒）。
 另一個備份、檢查或維護正持有全域鎖時，會寫入的任務直接拒絕，不會在背景排隊。
-
-```bash
-sudo backupctl web passwd            # 設定管理員密碼（至少 12 字元；--stdin 可從管線讀入）
-sudo systemctl enable --now homelab-backup-web.service
-sudo backupctl web url               # 顯示網址（http://localhost:8765/）
-ssh -L 8765:127.0.0.1:8765 root@伺服器   # 從其他電腦連線時建議用 SSH tunnel
-```
 
 設定檔是 `/etc/homelab-backup-web/web.yaml`（不存在時使用預設值）。它和密碼雜湊
 放在獨立目錄，因為 `config import` 會整個替換 `/etc/homelab-backup`：
@@ -202,80 +272,6 @@ sudo backupctl web passwd   # 只用 Passkey 而 Passkey 遺失時
 `restore clean` 會被當成指令；請改用 `backupctl snapshots -- delete` 或
 `backupctl restore -- apply` 指定服務。
 
-## 全新安裝
-
-`backupctl` 是單一靜態 Go binary（`linux/amd64` 與 `linux/arm64`），主機不需要
-Python。安裝只需要這一個檔案：systemd units、helper Dockerfile、
-`config.yaml.example` 與網頁介面都已嵌入 binary。從 GitHub Releases 下載
-對應架構的 `backupctl-linux-amd64`（ARM 主機為 `backupctl-linux-arm64`）與同一個
-Release 內的 `backupctl-SHA256SUMS`，驗證後安裝：
-
-```bash
-sha256sum --check --ignore-missing backupctl-SHA256SUMS
-install -m 0755 backupctl-linux-amd64 backupctl
-sudo ./backupctl install
-```
-
-Release 仍附上完整的 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`（`backupctl upgrade`
-使用這兩個檔案）。archive 內含 `dist/backupctl-linux-amd64`、`dist/backupctl-linux-arm64`
-與精簡的 `install.sh`；`sudo ./install.sh` 只依 `uname -m` 選擇 binary（`x86_64` →
-amd64、`aarch64` → arm64；其他架構直接拒絕），再執行該 binary 的 `install`：
-
-```bash
-sha256sum --check SHA256SUMS
-tar -xzf homelab-backup-X.Y.Z.tar.gz
-cd homelab-backup-X.Y.Z
-sudo ./install.sh
-```
-
-從 Git checkout 安裝時需自行建置（需要 Docker，第一次會下載 Go image）；checkout 內的
-`install.sh` 會拒絕執行，避免 `git pull` 後誤裝舊的 `dist/`：
-
-```bash
-cd ~/Apps
-git clone https://github.com/flier268/homelab-backup.git
-cd homelab-backup
-(cd web && pnpm install --frozen-lockfile && pnpm run build)   # 產生網頁介面，可略過
-scripts/go-test.sh build
-sudo dist/backupctl-linux-amd64 install
-```
-
-`scripts/go-test.sh build` 會嵌入 `webui/dist`；沒有時仍可建置，但網頁只會顯示提示頁，
-`backupctl install --help` 也會註明。Release 的 binary 一律嵌入 CI 建置並測試過的網頁介面。
-
-`backupctl install` 會：
-
-1. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`
-   （與先前的 `install.sh` 相同）；
-2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
-   複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
-   Dockerfile，以及建置並測試過的 per-release Docker helper image
-   標籤（`volume-helper-image`）；
-3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
-4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
-   binary 的 symlink，最後原子切換 `current`（舊 release 成為 `previous`）；
-5. 清除既不是 `current` 也不是 `previous`、且沒有程序持有 lease 的舊 release 與其
-   helper image。
-
-`backupctl` 從 release 目錄執行時會自行對該 release 的 `.lease` 取得 shared
-`flock`，並使用該 release 的 helper image 標籤與 Dockerfile；helper image 被
-`docker image prune -a` 清掉時會自動重建。因此升級途中已在執行的 `backupctl`
-（包含舊版 Python 實作）不受影響，其 release 會保留到它結束後的下一次安裝。
-
-維護者推送與 `internal/version/version.go` 的 `Version` 相同的 `vX.Y.Z` 標籤後，
-GitHub Actions 會在 CI 全數通過時建置兩種架構的 binary、以
-`scripts/build-release-archive.sh` 組出 archive，自動建立 Release、產生 release
-notes，並附上 archive 與 `SHA256SUMS`、兩個 binary 與 `backupctl-SHA256SUMS`。
-binary 的 checksum 另放一個檔案，因為 1.1.0 的 `backupctl upgrade` 只接受恰好一筆
-archive 記錄的 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
-
-升版時修改 `internal/version/version.go` 的 `Version`。提交並確認 CI
-通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；Release workflow 會拒絕 tag 與
-`Version` 或 binary `--version` 不一致的發布。
-
-安裝期間不要關機；若因斷電中止，重新執行同一個 `backupctl install` 讓完整
-release 重新發布。安裝器不維護跨斷電 transaction journal。
-
 ## 升級
 
 已安裝的版本可直接升級至 GitHub Releases 的最新穩定版：
@@ -294,9 +290,8 @@ GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨
 1.1.0 也以同樣方式升級：它的 `upgrade` 只認得 archive 與單筆 `SHA256SUMS`，而每個
 新版 archive 都保留 `install.sh`。
 
-也可以手動升級：依上方「全新安裝」的步驟下載並驗證新版 binary，執行
-`sudo ./backupctl install`（Git checkout 則 `git pull` 後重新建置並執行
-`sudo dist/backupctl-linux-<arch> install`）。
+也可以依[下載、驗證並安裝](#1-下載驗證並安裝)的步驟手動升級。自行建置的版本可依
+[開發文件](webui/README.md#開發與建置)重新建置後安裝。
 
 舊版（Python）安裝可用同樣的方式直接升級：安裝器會把 Python launcher
 換成指向 Go binary 的 symlink，timers、`/etc/homelab-backup`、state 與 repository
@@ -332,23 +327,7 @@ sudo /usr/local/lib/homelab-backup/previous/backupctl install
 
    `/etc/homelab-backup-web/`（網頁設定與密碼）不受影響，再升級時沿用。
 
-指南與設定檔編輯器在網頁介面內（見「網頁介面」）；顯示網址：
-
-```bash
-sudo backupctl web url
-```
-
-接著：
-
-1. 編輯 `/etc/homelab-backup/config.yaml`：通常只需要 `host_id` 與 `repository`，
-   其餘路徑都有預設值（見下方「備份目的地」）。
-2. 建立各服務的 `backup.yaml`。
-3. 執行 `sudo backupctl validate`。
-4. 執行 `sudo backupctl repo test` 確認 repository 可連線；顯示尚未初始化（exit 10）時，
-   執行 `sudo backupctl repo init` 建立全新 repository。
-5. 手動備份並完成還原測試。
-6. 執行 `sudo backupctl config export`，貼入 SSH 公鑰並加密災難復原必要設定。
-7. 最後才啟用 systemd timers。
+## 服務目錄與識別
 
 服務 ID、顯示名稱與部署目錄彼此獨立。例如：
 
@@ -456,6 +435,29 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
 遷移流程。全域設定、`backup.yaml` 與 snapshot inventory 都使用目前唯一的
 `version: 1`；不處理升級或舊版 fallback。
 
+從預設加密檔（目前目錄的 `configs/homelab-backup-configs.zip.age`）放回系統，依提示
+貼入 SSH 私鑰並解密：
+
+```bash
+sudo backupctl config import
+```
+
+非互動執行時需明確加上 `--yes`：
+
+```bash
+sudo backupctl config import --yes \
+  /safe/path/configs.zip.age
+```
+
+換 KEY 不必重新讀取目前系統設定。輸入舊私鑰解密，接著貼入新公鑰：
+
+```bash
+sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
+```
+
+指令會先以舊私鑰解密並驗證 archive 內容，再以新 age KEY 加密並原子替換。
+私鑰只直接傳給 `age`，不放入參數、環境變數或一般磁碟。
+
 ## 支援與安全邊界
 
 - 僅支援 Linux；path source 可位於 Linux 可存取、包含 NTFS 在內的 filesystem。Compose／volume 模式需要
@@ -498,29 +500,6 @@ code 相同）。ZIP 封裝與驗證在同一程序內完成，需以輸出使�
   容器狀態（例如 Docker daemon 無回應）時仍會執行 action 並警告。`actions.restore`
   不接受此欄位。
   完整欄位、writer 判定與 Btrfs 限制請見網頁介面的指南。
-
-從預設加密檔（目前目錄的 `configs/homelab-backup-configs.zip.age`）放回系統，依提示
-貼入 SSH 私鑰並解密：
-
-```bash
-sudo backupctl config import
-```
-
-非互動執行時需明確加上 `--yes`：
-
-```bash
-sudo backupctl config import --yes \
-  /safe/path/configs.zip.age
-```
-
-換 KEY 不必重新讀取目前系統設定。輸入舊私鑰解密，接著貼入新公鑰：
-
-```bash
-sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
-```
-
-指令會先以舊私鑰解密並驗證 archive 內容，再以新 age KEY 加密並原子替換。
-私鑰只直接傳給 `age`，不放入參數、環境變數或一般磁碟。
 
 ## 手動備份與空間保護
 
@@ -615,7 +594,7 @@ root-only 權限安裝到 `services_root` 下的預定服務目錄：
 ```bash
 sudo backupctl restore minecraft
 
-sudo install -d -o root -g root -m 0755 /srv/stacks/minecraft
+sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
 sudo install -o root -g root -m 0600 \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
   /srv/stacks/minecraft/backup.yaml
@@ -641,3 +620,40 @@ rollback，因此不支援由這個流程直接覆寫；請將它視為獨立管
 請以實際輸出的 restore ID 與審核後選定的服務目錄取代範例值。只有部分 target
 存在的混合狀態一律拒絕。歷史 snapshot、刪除與 restore workspace 清理方式請見
 網頁介面的指南。災難復原所需的步驟都寫在本 README，主機無法開啟網頁時也能照做。
+
+## 安裝器與 Release 發布
+
+Release 另附 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`，供 `backupctl upgrade`
+使用。手動使用 archive 時，先在下載目錄執行 `sha256sum --check SHA256SUMS`，
+解壓後進入 `homelab-backup-X.Y.Z`，再執行 `sudo ./install.sh`。此腳本會依主機架構
+選擇 archive 內的 binary 並執行 `install`。從 Git checkout 安裝請走[開發與建置](webui/README.md#開發與建置)流程。
+
+`backupctl install` 會：
+
+1. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`
+   （與先前的 `install.sh` 相同）；
+2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
+   複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
+   Dockerfile，以及建置並測試過的 per-release Docker helper image
+   標籤（`volume-helper-image`）；
+3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
+4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
+   binary 的 symlink，最後原子切換 `current`（舊 release 成為 `previous`）；
+5. 清除既不是 `current` 也不是 `previous`、且沒有程序持有 lease 的舊 release 與其
+   helper image。
+
+`backupctl` 從 release 目錄執行時會自行對該 release 的 `.lease` 取得 shared
+`flock`，並使用該 release 的 helper image 標籤與 Dockerfile；helper image 被
+`docker image prune -a` 清掉時會自動重建。因此升級途中已在執行的 `backupctl`
+（包含舊版 Python 實作）不受影響，其 release 會保留到它結束後的下一次安裝。
+
+維護者推送與 `internal/version/version.go` 的 `Version` 相同的 `vX.Y.Z` 標籤後，
+GitHub Actions 會在 CI 全數通過時建置兩種架構的 binary、以
+`scripts/build-release-archive.sh` 組出 archive，自動建立 Release、產生 release
+notes，並附上 archive 與 `SHA256SUMS`、兩個 binary 與 `backupctl-SHA256SUMS`。
+binary 的 checksum 另放一個檔案，因為 1.1.0 的 `backupctl upgrade` 只接受恰好一筆
+archive 記錄的 `SHA256SUMS`。一般 push 與 pull request 只執行 CI，不會發布。
+
+升版時修改 `internal/version/version.go` 的 `Version`。提交並確認 CI
+通過後，建立完全相同版本的 `vX.Y.Z` tag 並推送；Release workflow 會拒絕 tag 與
+`Version` 或 binary `--version` 不一致的發布。

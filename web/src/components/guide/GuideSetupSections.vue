@@ -31,7 +31,7 @@ Restic repository（本機、sftp、S3、rclone remote…）</div>
     <h2>設定檔編輯器</h2>
     <p>
       指南與設定編輯器是 <code>backupctl</code> 內建網頁介面的一部分（<code>sudo backupctl web url</code> 顯示網址）。
-      編輯器目前只在瀏覽器內編輯並下載 YAML，不會直接寫入主機。
+      編輯器可以開啟主機上的設定檔、預覽修改差異並儲存，也可下載 YAML。
     </p>
     <ul>
       <li>新增或匯入全域 <code>config.yaml</code> 與服務 <code>backup.yaml</code>。</li>
@@ -41,18 +41,8 @@ Restic repository（本機、sftp、S3、rclone remote…）</div>
     </ul>
     <div class="box warn">
       瀏覽器無法檢查主機 ownership、filesystem、Compose 插值、Docker volume 或 executable。
-      下載 YAML 後仍須執行 <code>sudo backupctl validate</code>。
+      儲存設定後可在主機執行 <code>sudo backupctl validate</code>。
     </div>
-    <h3>本機開發與建置</h3>
-    <pre v-pre><code>cd web
-pnpm install
-pnpm run dev
-pnpm run check</code></pre>
-    <p>
-      建置結果會複製到 <code>webui/dist/</code>，<code>scripts/go-test.sh build</code> 會把它嵌入 binary；
-      兩者皆為不納入 Git 的編譯產物。<code>pnpm run dev</code> 會把 <code>/api</code> 轉送到執行中的
-      <code>backupctl web serve</code>（見 <code>webui/README.md</code>）。
-    </p>
   </section>
 
   <section id="requirements">
@@ -60,7 +50,7 @@ pnpm run check</code></pre>
     <ul>
       <li>Debian、Ubuntu 或 Linux Mint 類型系統。</li>
       <li>目前登入帳號具備 <code>sudo</code> 權限。</li>
-      <li>兩台主機需要各自執行本手冊。</li>
+      <li>在每台需要備份的主機各自安裝。安裝器需要本機 rootful Docker 建置 helper image。</li>
       <li>一個備份目的地：本機磁碟、NAS、sftp 主機、S3 相容儲存，或 rclone 支援的雲端空間。</li>
       <li>服務可以短暫停止，或能透過 hook 產生一致性快照。</li>
     </ul>
@@ -102,18 +92,18 @@ sudo systemctl enable --now docker</code></pre>
 
   <section id="directories">
     <h2>4. 建立 Compose 服務目錄</h2>
-    <p>Compose 專案統一放在 <code>services_root</code>，可依用途使用多層分類目錄：</p>
+    <p>Compose 專案放在 <code>services_root</code>，可依用途使用多層分類目錄：</p>
     <pre v-pre><code>/srv/stacks/&lt;分類&gt;/&lt;顯示用目錄名稱&gt;</code></pre>
-    <p>manifest、Compose files 與每層父目錄都不可由一般使用者寫入；路徑含空白時要加引號：</p>
-    <pre v-pre><code>sudo install -d -o root -g root -m 755 \
+    <p>若用 <code>/srv/stack</code> 或其他清單根目錄，請在全域設定指定 <code>services_root</code>。專供 root 存取的目錄用 <code>0700</code>，保留進入和掃描所需的 <code>x</code> 權限；manifest 與秘密檔用 root:root、<code>0600</code>。路徑含空白時要加引號。</p>
+    <pre v-pre><code>sudo install -d -o root -g root -m 0700 \
   /srv/stacks \
   "/srv/stacks/Minecraft" \
   "/srv/stacks/Minecraft/Advent of Ascension Plus-2026"
-sudo chmod 755 /srv /srv/stacks
-sudoedit "/srv/stacks/Minecraft/Advent of Ascension Plus-2026/backup.yaml"</code></pre>
+sudoedit "/srv/stacks/Minecraft/Advent of Ascension Plus-2026/backup.yaml"
+sudo chmod 0600 "/srv/stacks/Minecraft/Advent of Ascension Plus-2026/backup.yaml"</code></pre>
     <div class="box warn">
       <code>backup.yaml</code> 可宣告以 root 執行的 hooks，因此控制目錄與設定檔不可
-      group/world writable。容器資料子樹可由容器 UID/GID 擁有，不要遞迴 chown。
+      group/world writable。容器資料子樹保留服務所需的 UID/GID 與權限。
     </div>
     <pre v-pre><code>/srv/stacks/
 ├── Minecraft/
@@ -143,19 +133,27 @@ sudoedit "/srv/stacks/Minecraft/Advent of Ascension Plus-2026/backup.yaml"</code
   </section>
 
   <section id="install">
-    <h2>6. 從 GitHub Releases 下載並安裝</h2>
-    <p>安裝只需要一個檔案：<code>backupctl</code> 是單一靜態 binary，systemd units、helper Dockerfile、設定範例與網頁介面（含本指南）都已嵌入其中，主機不需要 Python。從 GitHub Releases 下載對應架構的 <code>backupctl-linux-amd64</code>（ARM 主機為 <code>backupctl-linux-arm64</code>）與 <code>backupctl-SHA256SUMS</code>，驗證後安裝：</p>
-    <pre v-pre><code>sha256sum --check --ignore-missing backupctl-SHA256SUMS
-install -m 0755 backupctl-linux-amd64 backupctl
-sudo ./backupctl install</code></pre>
-    <p>安裝器會以 APT 安裝 restic、rclone、age 等相依套件，建立版本化 release（<code>backupctl</code> binary 與 helper image）、全域路徑與 systemd units，但不會立即啟用 timer。Release 也附完整的 <code>homelab-backup-X.Y.Z.tar.gz</code>，解開後執行 <code>sudo ./install.sh</code> 效果相同。</p>
-    <p>從 Git checkout 安裝時需先以上一章的 Docker 建置：<code>scripts/go-test.sh build</code>，再執行 <code>sudo dist/backupctl-linux-amd64 install</code>；要嵌入網頁介面，先在 <code>web/</code> 執行 <code>pnpm run build</code>。</p>
-    <div class="box warn">安裝期間不要關機；若因斷電中止，重新執行 <code>sudo ./backupctl install</code>。</div>
-    <h3>解除安裝</h3>
-    <pre v-pre><code>sudo backupctl uninstall
-# 確定連本機設定、state、staging 與 cache 都不要時：
-sudo backupctl uninstall --purge</code></pre>
-    <div class="box">解除安裝不會刪除遠端 Restic repository、<code>/srv/stacks</code> 或 <code>/srv/data</code>。</div>
+    <h2>6. 全新安裝</h2>
+    <h3>下載、驗證並安裝</h3>
+    <p>確認 APT、systemd 與本機 Docker 可用。從 <a href="https://github.com/flier268/homelab-backup/releases/latest">GitHub Releases</a> 下載同一版本的執行檔與 <code>backupctl-SHA256SUMS</code>。執行檔已內建網頁介面、systemd units 和設定範例。</p>
+    <pre v-pre><code># x86_64 使用 amd64，aarch64 改用 arm64
+asset=backupctl-linux-amd64
+sha256sum --check --ignore-missing backupctl-SHA256SUMS &amp;&amp; \
+  chmod 0755 "$asset" &amp;&amp; \
+  sudo "./$asset" install</code></pre>
+    <h3>啟動並開啟網頁</h3>
+    <pre v-pre><code>sudo backupctl web passwd
+sudo systemctl enable --now homelab-backup-web.service
+sudo backupctl web url</code></pre>
+    <p>管理員密碼至少 12 個字元。若瀏覽器在另一台電腦，請在該電腦執行 SSH tunnel，然後開啟 <code>http://localhost:8765/</code>。</p>
+    <pre v-pre><code>ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機</code></pre>
+    <h3>設定備份與排程</h3>
+    <ol>
+      <li>登入後，在儀表板點「開始首次設定」。設定主機識別、備份目的地、Restic 密碼和憑證，再測試連線。只有新 repository 需要初始化。</li>
+      <li>在 <a href="#/guide/directories">服務目錄</a>放置服務資料及設定，再用「設定編輯器」新建 <code>backup.yaml</code>。填寫服務 ID、來源、一致性策略與保留規則，啟用服務的 cron 排程並儲存。</li>
+      <li>回到首次設定按「立即備份」。成功後可在快照頁使用「下載還原」驗證備份資料。</li>
+      <li>按「啟用排程」啟用備份 timer，再到儀表板確認服務的下次執行時間。備份 timer 每 5 分鐘檢查到期服務。</li>
+    </ol>
   </section>
 
   <section id="storage">

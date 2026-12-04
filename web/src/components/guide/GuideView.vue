@@ -21,7 +21,7 @@ const chapters = [
   ['docker', '3. 安裝 Docker Compose'],
   ['directories', '4. 建立 /srv/stacks'],
   ['git', '5. 可選：用 Git 保存 stacks'],
-  ['install', '6. 取得並安裝專案'],
+  ['install', '6. 全新安裝'],
   ['storage', '7. 選擇備份目的地'],
   ['global-config', '8. 全域設定'],
   ['config-backup', '9. 備份復原必要設定'],

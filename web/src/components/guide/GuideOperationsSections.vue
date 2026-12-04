@@ -74,7 +74,7 @@ sudo backupctl restore minecraft --snapshot 01234567 --apply</code></pre>
     <h3>全新服務的兩階段重建</h3>
     <pre v-pre><code>sudo backupctl restore minecraft
 
-sudo install -d -o root -g root -m 0755 /srv/stacks/minecraft
+sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
 sudo install -o root -g root -m 0600 \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
   /srv/stacks/minecraft/backup.yaml
@@ -173,7 +173,7 @@ sudo backupctl snapshots</code></pre>
     <pre v-pre><code>sudo backupctl restore --all
 
 # 對每個服務審核 _meta/backup.yaml，安裝到 services_root 下的預定位置
-sudo install -d -o root -g root -m 0755 /srv/stacks/minecraft
+sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
 sudo install -o root -g root -m 0600 \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
   /srv/stacks/minecraft/backup.yaml
