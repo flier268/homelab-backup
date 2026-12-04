@@ -155,7 +155,10 @@ func (s *Server) handleScheduleEdit(w http.ResponseWriter, r *http.Request, _ st
 	}
 	// writeEditable checks If-Match again under its lock, so a change in
 	// between is still a 412.
-	s.writeEditable(w, r, path, "schedule.write", []byte(updated), s.manifestValidator(c, path))
+	s.writeEditable(w, r, path, "schedule.write", []byte(updated), func(data []byte) error {
+		_, err := s.validateManifestCandidate(c, path, data)
+		return err
+	})
 }
 
 type cronPreview struct {

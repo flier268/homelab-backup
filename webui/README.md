@@ -1,4 +1,16 @@
-# webui
+# Web UI
+
+## 安裝與首次設定
+
+請依主 README 的[全新安裝](../README.md#全新安裝)完成部署：
+
+1. 下載對應架構的 Release 執行檔，校驗 SHA-256 後執行安裝。Release 已內建 Web UI。
+2. 設定管理員密碼，啟動 `homelab-backup-web.service`，再開啟網頁。
+3. 在首次設定中設定備份目的地和服務 cron，完成第一次備份後啟用備份 timer。
+
+主 README 包含各步驟的指令、遠端連線方式與權限設定。
+
+## 開發與建置
 
 Files the `backupctl web serve` command serves, embedded into the binary
 (`assets.go`, `WebUI`).
@@ -9,7 +21,19 @@ Files the `backupctl web serve` command serves, embedded into the binary
   with `web/scripts/copy-to-webui.mjs`). It is not committed; release
   builds require it.
 
-## Developing the web app
+### Running the web app locally
+
+```bash
+cd web
+pnpm install --frozen-lockfile
+pnpm run dev
+```
+
+Run `pnpm run check` in `web/` for type checks, tests and a production build.
+To build a Linux binary with the web app embedded, run `pnpm run build`
+in `web/`, then run `scripts/go-test.sh build` from the repository root.
+The binaries are written to `dist/` and can be installed on the target host
+with `sudo dist/backupctl-linux-<arch> install` (choose `amd64` or `arm64`).
 
 `pnpm run dev` in `web/` serves the app on `http://localhost:5173` and
 proxies `/api` to a running `backupctl web serve` (default

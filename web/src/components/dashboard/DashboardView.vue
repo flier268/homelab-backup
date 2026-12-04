@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ElMessage, ElMessageBox } from 'element-plus'
+import ManifestFix from '../shared/ManifestFix.vue'
+import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ServiceStatus, UnitStatus } from '../../api/types'
 import { formatAgo, formatSpan, formatTime } from '../../domain/format'
-import { startTask } from '../../domain/tasks'
+import { useBackupNow } from '../../composables/useBackupNow'
 import UnitLogDialog from './UnitLogDialog.vue'
 
 const props = withDefaults(defineProps<{ pollMs?: number }>(), { pollMs: 30_000 })
@@ -66,7 +67,7 @@ function resultTag(s: ServiceStatus): { type: 'success' | 'danger' | 'warning' |
 
 // Units whose enable/disable request is in flight.
 const toggling = reactive<Record<string, boolean>>({})
-const starting = ref('')
+const { starting, backupNow } = useBackupNow()
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -83,29 +84,6 @@ async function setTimer(u: UnitStatus, enabled: boolean): Promise<void> {
     if (!(e instanceof ApiError && e.status === 401)) ElMessage.error(errorText(e))
   } finally {
     toggling[u.unit] = false
-  }
-}
-
-async function backupNow(service?: string): Promise<void> {
-  // A backup can stop services (consistency mode "stop"), so ask first.
-  try {
-    await ElMessageBox.confirm(
-      service
-        ? `現在備份 ${service}？依服務設定，備份期間可能會暫停該服務。`
-        : '現在備份全部已啟用的服務？依服務設定，備份期間可能會暫停部分服務。',
-      '立即備份',
-      { confirmButtonText: '開始備份', cancelButtonText: '取消', type: 'warning' },
-    )
-  } catch {
-    return
-  }
-  starting.value = service ?? '*'
-  try {
-    await startTask({ kind: 'backup', services: service ? [service] : [] })
-  } catch (e) {
-    if (!(e instanceof ApiError && e.status === 401)) ElMessage.error(errorText(e))
-  } finally {
-    starting.value = ''
   }
 }
 
@@ -166,11 +144,13 @@ function unitActive(u: UnitStatus): boolean {
         v-for="m in data.manifest_errors"
         :key="m.path"
         :title="`無法載入 ${m.path}`"
-        :description="m.error"
         type="warning"
         show-icon
         :closable="false"
-      />
+      >
+        <p>{{ m.error }}</p>
+        <ManifestFix :remediation="m" />
+      </el-alert>
 
       <div class="dashboard-cards">
         <section class="panel dashboard-card">

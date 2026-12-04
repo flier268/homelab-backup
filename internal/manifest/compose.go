@@ -194,13 +194,14 @@ func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 }
 
 // ComposeEnv returns a deterministic environment without Compose
-// self-configuration (COMPOSE_FILE and friends).
+// self-configuration (COMPOSE_FILE and friends). Include snapd’s system
+// launcher directories after the standard executable directories.
 func ComposeEnv() map[string]string {
 	return map[string]string{
 		"HOME":   "/root",
 		"LANG":   "C.UTF-8",
 		"LC_ALL": "C.UTF-8",
-		"PATH":   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"PATH":   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin",
 	}
 }
 

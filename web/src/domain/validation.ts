@@ -36,25 +36,27 @@ function requiredString(
   return true
 }
 
-function normalizePath(path: string): string {
+export function normalizePath(path: string): string {
   const absolute = path.startsWith('/')
   const parts = path.split('/').filter((part) => part && part !== '.')
   const stack: string[] = []
   for (const part of parts) {
-    if (part === '..') stack.pop()
-    else stack.push(part)
+    if (part !== '..') stack.push(part)
+    else if (stack.length && stack.at(-1) !== '..') stack.pop()
+    else if (!absolute) stack.push(part)
   }
-  return `${absolute ? '/' : ''}${stack.join('/')}` || (absolute ? '/' : '.')
+  const root = path.startsWith('//') && !path.startsWith('///') ? '//' : absolute ? '/' : ''
+  return root + stack.join('/') || '.'
 }
 
-function pathsOverlap(left: string, right: string): boolean {
+export function pathsOverlap(left: string, right: string): boolean {
   const a = normalizePath(left).replace(/\/+$/, '')
   const b = normalizePath(right).replace(/\/+$/, '')
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 }
 
-function servicePath(path: string): string {
-  return path.startsWith('/') ? path : `/service-root/${path}`
+export function servicePath(path: string, directory: string): string {
+  return normalizePath(path.startsWith('/') ? path : `${directory}/${path}`)
 }
 
 function collectNamedPaths(
@@ -203,12 +205,26 @@ function validateAction(
   }
 }
 
+export function composeControlFiles(manifest: ServiceManifest): Array<{ path: string; file: string }> {
+  if (manifest.consistency?.mode === 'files') return []
+  const compose = manifest.compose
+  const values = compose?.files ?? ['compose.yaml']
+  const files = Array.isArray(values) ? values.flatMap((file, index) =>
+    typeof file === 'string' && file ? [{ path: `compose.files[${index}]`, file }] : []) : []
+  if (typeof compose?.env_file === 'string' && compose.env_file.trim()) {
+    files.push({ path: 'compose.env_file', file: compose.env_file })
+  }
+  return files
+}
+
 function validatePathSources(
   service: ServiceManifest,
   sources: PathSource[],
   issues: ValidationIssue[],
   allIds: Set<string>,
+  directory: string,
 ): void {
+  const composeControls = composeControlFiles(service).map(({ file }) => servicePath(file, directory))
   sources.forEach((source, index) => {
     const path = `sources.paths[${index}]`
     if (!requiredString(issues, source.id, `${path}.id`) || !SAFE_ID.test(source.id)) {
@@ -228,36 +244,26 @@ function validatePathSources(
       issues.push(issue(`${path}.exclude`, '必須是字串陣列'))
     }
     if (!hasPath) return
-    const target = servicePath(source.path)
-    const manifestTarget = servicePath('backup.yaml')
+    const target = servicePath(source.path, directory)
+    const manifestTarget = servicePath('backup.yaml', directory)
     if (pathsOverlap(target, manifestTarget)) {
       issues.push(issue(path, 'path source 不可涵蓋受保護的 backup.yaml'))
     }
-    const compose = service.compose
-    const composeControls = (service.consistency?.mode === 'files'
-      ? []
-      : [
-          ...(compose?.files ?? ['compose.yaml']),
-          ...(compose?.env_file ? [compose.env_file] : []),
-        ]).map(servicePath)
-    composeControls.forEach((control) => {
-      if (target !== control && pathsOverlap(target, control)) {
-        issues.push(issue(path, '一般 path source 不可涵蓋 Compose 控制檔'))
-      }
-    })
+    if (composeControls.some((control) => target !== control && pathsOverlap(target, control))) {
+      issues.push(issue(path, '一般 path source 不可涵蓋 Compose 控制檔'))
+    }
     for (let previous = 0; previous < index; previous += 1) {
       const previousSourcePath = sources[previous].path
       if (typeof previousSourcePath !== 'string' || !previousSourcePath) continue
-      const currentPath = servicePath(source.path)
-      const previousPath = servicePath(previousSourcePath)
-      if (pathsOverlap(currentPath, previousPath)) {
+      const previousPath = servicePath(previousSourcePath, directory)
+      if (pathsOverlap(target, previousPath)) {
         issues.push(issue(path, 'path source 不可重複或互相重疊'))
       }
     }
   })
 }
 
-function validateService(service: ServiceManifest): ValidationIssue[] {
+function validateService(service: ServiceManifest, directory: string): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   if (service.version !== 1) issues.push(issue('version', '目前只支援 version: 1'))
   if (!requiredString(issues, service.service, 'service') || !SAFE_ID.test(service.service)) {
@@ -305,9 +311,6 @@ function validateService(service: ServiceManifest): ValidationIssue[] {
         || service.compose.files.some((file) => typeof file !== 'string' || !file)) {
       issues.push(issue('compose.files', '至少需要一個非空 Compose 檔名'))
     }
-    if (service.compose.env_file !== undefined) {
-      requiredString(issues, service.compose.env_file, 'compose.env_file')
-    }
   }
   if (!['stop', 'hooks', 'external', 'live', 'snapshot', 'files'].includes(consistency.mode)) {
     issues.push(issue('consistency.mode', '不支援的備份模式'))
@@ -344,7 +347,7 @@ function validateService(service: ServiceManifest): ValidationIssue[] {
     }
   }
   const allIds = new Set<string>()
-  validatePathSources(service, service.sources?.paths ?? [], issues, allIds)
+  validatePathSources(service, service.sources?.paths ?? [], issues, allIds, directory)
   if (consistency.mode === 'files' && (service.sources?.volumes.length ?? 0) > 0) {
     issues.push(issue('sources.volumes', '純檔案模式不可設定 Docker volumes'))
   }
@@ -376,8 +379,8 @@ function validateService(service: ServiceManifest): ValidationIssue[] {
   return issues
 }
 
-export function validateDocument(document: EditorDocument): ValidationIssue[] {
+export function validateDocument(document: EditorDocument, directory = '/service-root'): ValidationIssue[] {
   return document.kind === 'global'
     ? validateGlobal(document.value)
-    : validateService(document.value)
+    : validateService(document.value, directory)
 }

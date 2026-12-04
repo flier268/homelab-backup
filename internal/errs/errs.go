@@ -416,17 +416,21 @@ func FormatRemediable(context string, err error) string {
 	return context + ": " + err.Error() + Suggestion(err)
 }
 
+// Remediation returns the outermost typed error if it carries a suggestion.
+func Remediation(err error) *RemediableValidationError {
+	var kinded Kinded
+	if !errors.As(err, &kinded) {
+		return nil
+	}
+	r, _ := kinded.(*RemediableValidationError)
+	return r
+}
+
 // Suggestion returns the "suggested fix:" or "suggested action:" line (with a
 // leading newline) when err is a RemediableValidationError, else "".
 func Suggestion(err error) string {
-	// Only the outermost error counts, not a RemediableValidationError
-	// somewhere in its cause chain.
-	var kinded Kinded
-	if !errors.As(err, &kinded) {
-		return ""
-	}
-	r, ok := kinded.(*RemediableValidationError)
-	if !ok {
+	r := Remediation(err)
+	if r == nil {
 		return ""
 	}
 	if len(r.SuggestedCommand) > 0 {

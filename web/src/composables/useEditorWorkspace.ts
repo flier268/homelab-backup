@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, type ComputedRef } from 'vue'
 import type { FileDoc } from '../api/types'
 import type { FileTarget } from '../domain/files'
 import type { ServerSource } from './useFileSave'
@@ -11,14 +11,14 @@ import {
   serializeEditorDocument,
 } from '../domain/yaml'
 
-export function useEditorWorkspace() {
+export function useEditorWorkspace(directory?: ComputedRef<string | undefined>) {
   const document = ref<EditorDocument>({
     kind: 'service',
     value: createServiceManifest(),
   })
   const importError = ref('')
   const importWarning = ref('')
-  const issues = computed(() => validateDocument(document.value))
+  const issues = computed(() => validateDocument(document.value, directory?.value))
   const yaml = computed(() => serializeEditorDocument(document.value))
   /** The server file being edited; null for a local draft. */
   const opened = ref<ServerSource | null>(null)
@@ -33,14 +33,16 @@ export function useEditorWorkspace() {
       : { kind, value: createServiceManifest() }
   }
 
-  function importYaml(source: string): void {
+  function importYaml(source: string, expectedKind?: DocumentKind): void {
     importError.value = ''
     importWarning.value = ''
     const legacyActions = hasLegacyActionSyntax(source)
     try {
-      document.value = parseEditorDocument(source)
-      // A local file of the other kind cannot be saved to the open server file.
-      if (opened.value && opened.value.target.kind !== document.value.kind) opened.value = null
+      const parsed = parseEditorDocument(source)
+      if (expectedKind && parsed.kind !== expectedKind) {
+        throw new Error(`此檔案不是${expectedKind === 'global' ? '全域' : '服務'}設定。`)
+      }
+      document.value = parsed
       if (legacyActions) {
         importWarning.value = (
           '已將舊版 actions／consistency hooks 轉成 actions.backup；'
@@ -61,11 +63,7 @@ export function useEditorWorkspace() {
   function loadFromServer(target: FileTarget, doc: FileDoc): void {
     const kind: DocumentKind = target.kind
     if (doc.exists) {
-      importYaml(doc.content)
-      if (document.value.kind !== kind) {
-        create(kind)
-        throw new Error(`${doc.path} 不是${kind === 'global' ? '全域' : '服務'}設定。`)
-      }
+      importYaml(doc.content, kind)
     } else {
       create(kind)
     }

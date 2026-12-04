@@ -117,6 +117,10 @@ export interface SourceGroup {
   id: string
   root: string
   required: boolean
+  /** Rules not represented by individual items in the current inventory. */
+  include?: string[]
+  exclude?: string[]
+  wholeRoot?: boolean
 }
 
 export interface InventoryChoice {

@@ -31,5 +31,5 @@
 // remote access, throttled sign-in and a password re-check for destructive
 // actions.
 //
-// Allowed internal imports: backup, backupstate, config, errs, lock, manifest, restic, runner, schedule, security, stdio, treelist, types, units, version, web/auth, web/tasks.
+// Allowed internal imports: backup, backupstate, config, errs, lock, manifest, restic, runner, schedule, security, shlex, stdio, treelist, types, units, version, web/auth, web/tasks.
 package web
