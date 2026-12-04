@@ -24,10 +24,10 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 
 ## 全新安裝
 
-主機需要使用 APT 與 systemd 的 Linux（如 Debian 或 Ubuntu）、`sudo` 權限，以及可用的本機
-rootful Docker。安裝器會用 Docker 建置 helper image，即使只備份一般檔案也需要 Docker
-完成安裝。請先用 `sudo docker info` 確認 Docker 已啟動。要備份 Compose 服務時，也用
-`sudo docker compose version` 確認 Compose 可用。
+主機需要使用 APT 與 systemd 的 Linux（如 Debian 或 Ubuntu）及 `sudo` 權限。
+純檔案備份可直接安裝使用。Compose／volume 模式需使用本機 rootful Docker 或 Podman。
+`config.yaml` 的 `docker_command` 預設為 `docker`，也可設為 `/snap/bin/docker` 或
+`podman`。使用 Podman 管理 Compose 服務時，請為 `podman compose` 選用 Docker Compose provider。
 
 ### 1. 下載、驗證並安裝
 
@@ -297,7 +297,7 @@ GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨
 都沿用；舊的 Python release 先保留為 `previous`，下一次安裝時清除（含 venv 與其
 helper image）。
 
-安裝器只有在 binary、Docker helper、launcher 與 systemd units 全部準備完成後才
+安裝器只有在 binary、helper Dockerfile 與標籤、launcher 和 systemd units 全部準備完成後才
 原子切換 `current`；失敗時目前版本仍維持啟用。
 
 ### 回到前一版
@@ -473,7 +473,7 @@ sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
 ## 支援與安全邊界
 
 - 僅支援 Linux；path source 可位於 Linux 可存取、包含 NTFS 在內的 filesystem。Compose／volume 模式需要
-  本機 rootful Docker；`files` 純檔案模式不需要 Docker。
+  本機 rootful Docker 或 Podman；`files` 為純檔案模式。
 - 受 root 保護的本機 `backup.yaml` 授權其中宣告的確切 path；控制路徑不可經過
   symlink，資料來源以固定 descriptor 開啟且拒絕 nested mount。資料樹可由容器
   UID/GID 擁有。
@@ -490,7 +490,7 @@ sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
   其他 filesystem 能否完整保存 metadata 取決於該 filesystem 本身。
 - `stop`、`hooks`、`external` 會拒絕已知 Docker writer；`live`、`files`
   與未完整受 Btrfs snapshot 保護的來源只提供 `best-effort` 一致性。
-- 不支援 remote/rootless Docker 與來源內 nested mount。NFS、autofs、FUSE、ZFS
+- 不支援 remote/rootless 容器引擎與來源內 nested mount。NFS、autofs、FUSE、ZFS
   等非 Btrfs filesystem 可作一般 file-level、best-effort path source；斷線或
   automount 尚未就緒時不保證可用，metadata 與 POSIX 語意取決於 filesystem
   及 mount options，且不提供 snapshot consistency。
@@ -575,8 +575,6 @@ sources:
 仍依各自的 backup／restore 生命週期執行，但 inventory 一律保守標示為
 `best-effort`。Files mode 不啟停外部服務且不可搭配 `--start`；若 actions
 協調外部服務，命令必須自行保存並恢復原始狀態。
-安裝程序仍會使用 Docker 建置 volume helper image；完成安裝後，只有 `files`
-manifests 的備份、驗證、排程與還原不需要 Docker daemon。
 
 備份會在來源靜止後保守估算 path 與 Docker volume 的 staging 大小，並要求
 staging filesystem 至少保留 1 GiB。空間不足時預設中止；只有人工操作可明確
@@ -664,8 +662,8 @@ Release 另附 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`，供 `backupct
    （與先前的 `install.sh` 相同）；
 2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
    複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
-   Dockerfile，以及建置並測試過的 per-release Docker helper image
-   標籤（`volume-helper-image`）；
+   Dockerfile 和 per-release helper image 標籤（`volume-helper-image`）。
+   容器引擎可用時會嘗試建置並測試 image；失敗時會在首次使用具名 volume 時重試；
 3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
 4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
    binary 的 symlink，最後原子切換 `current`（舊 release 成為 `previous`）；

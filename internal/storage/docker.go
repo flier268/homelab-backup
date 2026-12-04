@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -24,7 +23,7 @@ var noSuchVolume = regexp.MustCompile(`(?i)\bno such volume\b`)
 // CommandError whose output says "no such volume" means false; any other
 // failure is returned.
 func DockerVolumeExists(name string) (bool, error) {
-	_, err := run([]string{"docker", "volume", "inspect", name}, runner.Options{Capture: true})
+	_, err := run([]string{runner.DockerCommand(), "volume", "inspect", name}, runner.Options{Capture: true})
 	if err == nil {
 		return true, nil
 	}
@@ -38,37 +37,7 @@ func DockerVolumeExists(name string) (bool, error) {
 // DOCKER_HOST/DOCKER_CONTEXT override, a local rootful Unix socket, and no
 // rootless daemon. It returns the endpoint.
 func ValidateDockerEnvironment() (string, error) {
-	var overrides []string
-	for _, name := range []string{"DOCKER_HOST", "DOCKER_CONTEXT"} {
-		if os.Getenv(name) != "" {
-			overrides = append(overrides, name)
-		}
-	}
-	if len(overrides) > 0 {
-		return "", errs.Failedf("Docker endpoint overrides are not supported: %s", strings.Join(overrides, ", "))
-	}
-	result, err := run([]string{"docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"},
-		runner.Options{Capture: true})
-	if err != nil {
-		return "", err
-	}
-	raw := strings.TrimSpace(result.Stdout)
-	var decoded any
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return "", errs.Failedf("cannot determine Docker daemon endpoint")
-	}
-	endpoint, ok := decoded.(string)
-	if !ok || !strings.HasPrefix(endpoint, "unix://") || strings.HasPrefix(endpoint, "unix:///run/user/") {
-		return "", errs.Failedf("only a local rootful Docker Unix socket is supported: %v", decoded)
-	}
-	result, err = run([]string{"docker", "info", "--format", "{{json .SecurityOptions}}"}, runner.Options{Capture: true})
-	if err != nil {
-		return "", err
-	}
-	if strings.Contains(strings.ToLower(result.Stdout), "rootless") {
-		return "", errs.Failedf("rootless Docker is not supported")
-	}
-	return endpoint, nil
+	return runner.ValidateDockerEnvironment(run)
 }
 
 // HelperDockerfileEnv names the release-bundled helper Dockerfile.
@@ -90,7 +59,7 @@ func VolumeHelperDockerfile() string {
 // VolumeHelperImagePresent reports whether the helper image exists. A failing
 // inspect is false; a docker that cannot be started is an error.
 func VolumeHelperImagePresent(c types.GlobalConfig) (bool, error) {
-	_, err := run([]string{"docker", "image", "inspect", str(c["volume_helper_image"])}, runner.Options{Capture: true})
+	_, err := run([]string{runner.DockerCommand(), "image", "inspect", str(c["volume_helper_image"])}, runner.Options{Capture: true})
 	if _, ok := runner.AsCommandError(err); ok {
 		return false, nil
 	}
@@ -99,7 +68,7 @@ func VolumeHelperImagePresent(c types.GlobalConfig) (bool, error) {
 
 // EnsureVolumeHelperImage rebuilds the
 // rsync helper image from the bundled Dockerfile when it is missing.
-func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
+func EnsureVolumeHelperImage(c types.GlobalConfig, endpoint string) (string, error) {
 	image := str(c["volume_helper_image"])
 	present, err := VolumeHelperImagePresent(c)
 	if err != nil || present {
@@ -108,18 +77,15 @@ func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 	dockerfile := VolumeHelperDockerfile()
 	if dockerfile == "" {
 		return "", errs.Failedf("Docker helper image is missing: %s; rebuild it with "+
-			"`docker build -t %s -f Dockerfile.volume-rsync .` "+
-			"from the homelab-backup source or run `backupctl install` again", image, image)
+			"`%s build -t %s -f Dockerfile.volume-rsync .` "+
+			"from the homelab-backup source or run `backupctl install` again", image, runner.DockerCommand(), image)
 	}
 	fmt.Fprintf(stdio.Err, "WARNING: Docker helper image %s is missing; rebuilding it from %s\n", image, dockerfile)
 	content, err := os.ReadFile(dockerfile)
 	if err != nil {
 		return "", errs.FromOS(err)
 	}
-	// On stdin with no build context: a confined docker CLI (the snap)
-	// cannot see the release directory or the host's /tmp.
-	if _, err := run([]string{"docker", "build", "--tag", image, "-"},
-		runner.Options{Stdin: bytes.NewReader(content)}); err != nil {
+	if err := runner.BuildVolumeHelper(run, endpoint, "--tag", image, content, false); err != nil {
 		return "", err
 	}
 	return image, nil
@@ -128,7 +94,7 @@ func EnsureVolumeHelperImage(c types.GlobalConfig) (string, error) {
 // DockerVolumeDetails returns the single object of
 // "docker volume inspect".
 func DockerVolumeDetails(name string) (map[string]any, error) {
-	result, err := run([]string{"docker", "volume", "inspect", name}, runner.Options{Capture: true})
+	result, err := run([]string{runner.DockerCommand(), "volume", "inspect", name}, runner.Options{Capture: true})
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +234,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 		labels = update(labels, "com.docker.compose.project", opts.ProjectName)
 		labels = update(labels, "com.docker.compose.volume", composeVolume)
 	}
-	command := []string{"docker", "volume", "create"}
+	command := []string{runner.DockerCommand(), "volume", "create"}
 	if opts.Driver != nil {
 		command = append(command, "--driver", driver)
 	}
@@ -294,7 +260,7 @@ func CreateRestoreVolume(name, service string, source map[string]any, opts Resto
 			}
 		}
 		if owned {
-			if _, err := run([]string{"docker", "volume", "rm", name}, runner.Options{}); err != nil {
+			if _, err := run([]string{runner.DockerCommand(), "volume", "rm", name}, runner.Options{}); err != nil {
 				return err
 			}
 		}
@@ -362,7 +328,7 @@ func DockerMountConflicts(targetPaths, volumeNames []string, opts MountConflictO
 // DockerProjectContainers returns the IDs of the
 // Compose project's (running, or with includeStopped all) containers.
 func DockerProjectContainers(projectName string, includeStopped bool) ([]string, error) {
-	command := []string{"docker", "ps"}
+	command := []string{runner.DockerCommand(), "ps"}
 	if includeStopped {
 		command = append(command, "-a")
 	}

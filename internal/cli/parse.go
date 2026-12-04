@@ -161,9 +161,9 @@ var parserCommands = []command{
 		positionals: []positional{{name: "action", nargs: "1", help: "serve, passwd, 2fa or url; see backupctl web --help"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
 	{name: "install",
-		help: "install this binary as the active release, with its systemd units and helper image (run as root)",
+		help: "install this binary as the active release with its systemd units (run as root)",
 		description: "Install the running backupctl binary as a new release under /usr/local/lib/homelab-backup, " +
-			"with the systemd units and the helper Dockerfile and image. " +
+			"with the systemd units and helper Dockerfile. Builds the helper image when the container engine is available. " +
 			"Installs the required APT packages first, creates /etc/homelab-backup with a new Restic password and an " +
 			"example config.yaml when they are missing, and switches the release only after everything is ready. " +
 			"Timers are not enabled."},

@@ -810,7 +810,8 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 		return err
 	}
 	defer l.Release()
-	dockerPreflightComplete := false
+	var dockerEndpoint string
+	helperReady := false
 	for _, service := range selected {
 		fmt.Fprintf(stdio.Out, "\n== Restore: %s ==\n", service)
 		err := func() error {
@@ -826,14 +827,19 @@ func restoreSelected(c types.GlobalConfig, args RestoreArgs, selected []string, 
 				*restored = append(*restored, restoredItem{label, root})
 				return nil
 			}
-			if manifest.RequiresDocker(m) && !dockerPreflightComplete {
-				if _, err := validateDockerEnvironment(); err != nil {
-					return err
+			if manifest.RequiresDocker(m) {
+				if dockerEndpoint == "" {
+					dockerEndpoint, err = validateDockerEnvironment()
+					if err != nil {
+						return err
+					}
 				}
-				if _, err := ensureVolumeHelperImage(c); err != nil {
-					return err
+				if !helperReady && len(sources(m, "volumes")) > 0 {
+					if _, err := ensureVolumeHelperImage(c, dockerEndpoint); err != nil {
+						return err
+					}
+					helperReady = true
 				}
-				dockerPreflightComplete = true
 			}
 			if err := applyOneFn(c, m, root, args.Start); err != nil {
 				return err
@@ -915,11 +921,14 @@ func CmdApply(c types.GlobalConfig, args ApplyArgs) error {
 		return err
 	}
 	if manifest.RequiresDocker(m) {
-		if _, err := validateDockerEnvironment(); err != nil {
+		endpoint, err := validateDockerEnvironment()
+		if err != nil {
 			return err
 		}
-		if _, err := ensureVolumeHelperImage(c); err != nil {
-			return err
+		if len(sources(m, "volumes")) > 0 {
+			if _, err := ensureVolumeHelperImage(c, endpoint); err != nil {
+				return err
+			}
 		}
 	}
 	return applyOneFn(c, m, root, args.Start)

@@ -213,9 +213,16 @@ func dispatch(a *args) error {
 	}
 	switch a.cmd {
 	case "install", "uninstall":
-		// Neither the config nor the global lock: install.lock serialises
+		// Only the optional engine setting is needed. install.lock serialises
 		// them, and cmd/backupctl pins no release for them.
 		interruptOnTermination()
+		dockerCommand, err := config.InstallDockerCommand()
+		if err != nil {
+			fmt.Fprintf(stdio.Err, "WARNING: could not read docker_command; using docker: %v\n", err)
+		}
+		previous := runner.DockerCommand()
+		runner.SetDockerCommand(dockerCommand)
+		defer runner.SetDockerCommand(previous)
 		if a.cmd == "install" {
 			return cmdInstall()
 		}
@@ -267,6 +274,10 @@ func dispatch(a *args) error {
 			if absPath(current) != absPath(selected) {
 				return false, nil
 			}
+			dockerCommand, _ := c["docker_command"].(string)
+			previous := runner.DockerCommand()
+			runner.SetDockerCommand(dockerCommand)
+			defer runner.SetDockerCommand(previous)
 			return true, command(c, a)
 		}()
 		if done {

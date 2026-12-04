@@ -6,8 +6,8 @@
 // copies the running executable (/proc/self/exe) and the files embedded in
 // the module root package (systemd units, helper Dockerfile, example
 // config.yaml) into a new
-// releases/release.XXXXXX, builds and smoke-tests that release's helper
-// image, then publishes the units, the /usr/local/sbin/backupctl symlink,
+// releases/release.XXXXXX, attempts to build and smoke-test the helper image,
+// then publishes the units, the /usr/local/sbin/backupctl symlink,
 // previous and current in that order, rolling every published step back
 // when a later one fails. Afterwards it prunes releases that are neither
 // current nor previous and whose .lease no process holds. Uninstall stops

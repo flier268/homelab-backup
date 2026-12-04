@@ -18,6 +18,8 @@ import (
 // Tests of the Compose control paths.
 
 func TestComposeRunUsesOnlyExplicitProtectedControls(t *testing.T) {
+	runner.SetDockerCommand("/snap/bin/docker")
+	t.Cleanup(func() { runner.SetDockerCommand("docker") })
 	m := testManifest(t, obj{"compose": obj{"files": list{"compose.yaml"}, "env_file": "compose.env"}})
 	dir := m["_dir"].(string)
 	envFile := filepath.Join(dir, "compose.env")
@@ -33,7 +35,7 @@ func TestComposeRunUsesOnlyExplicitProtectedControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"docker", "compose", "--project-directory", dir, "--env-file", envFile,
+		"/snap/bin/docker", "compose", "--project-directory", dir, "--env-file", envFile,
 		"-f", filepath.Join(dir, "compose.yaml"), "config",
 	}
 	call := fake.Calls[0]

@@ -70,7 +70,7 @@ func TestShippedScriptsNeedNoPython(t *testing.T) {
 
 func TestVolumeHelperDependenciesArePinned(t *testing.T) {
 	dockerfile := readRepo(t, "Dockerfile.volume-rsync")
-	if !regexp.MustCompile(`FROM alpine:3\.24@sha256:[0-9a-f]{64}`).MatchString(dockerfile) {
+	if !regexp.MustCompile(`FROM docker\.io/library/alpine:3\.24@sha256:[0-9a-f]{64}`).MatchString(dockerfile) {
 		t.Error("base image is not alpine:3.24 pinned by digest")
 	}
 	// major.minor pins: Alpine drops superseded exact package revisions.

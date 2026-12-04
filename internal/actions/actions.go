@@ -187,7 +187,7 @@ var missingContainerMarkers = []string{"no such container", "no such object"}
 // gave no definite answer (daemon unreachable, docker missing, odd
 // output): only a definite answer may skip an action.
 func containerRunning(name string) (running, known bool, err error) {
-	result, err := run([]string{"docker", "inspect", "--type", "container", "--format", "{{.State.Running}}", name},
+	result, err := run([]string{runner.DockerCommand(), "inspect", "--type", "container", "--format", "{{.State.Running}}", name},
 		runner.Options{Capture: true})
 	if ce, ok := runner.AsCommandError(err); ok {
 		output := strings.ToLower(ce.Stderr + "\n" + ce.Stdout)

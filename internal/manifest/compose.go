@@ -169,7 +169,7 @@ func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := []string{"docker", "compose", "--project-directory", dir}
+	cmd := []string{runner.DockerCommand(), "compose", "--project-directory", dir}
 	env, err := ComposeEnvPath(m)
 	if err != nil {
 		return nil, err

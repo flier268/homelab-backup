@@ -18,6 +18,7 @@ export interface GlobalConfig {
   cache_root?: string
   lock_file?: string
   volume_helper_image?: string
+  docker_command?: string
   // Only for rclone: repositories.
   rclone_config?: string
   // Backend credentials (KEY=VALUE lines) for s3, b2, azure, gs, swift.

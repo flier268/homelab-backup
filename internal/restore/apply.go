@@ -440,7 +440,7 @@ func (c *volumeClaim) rollback() error {
 		warn("preserving rebuild volume whose ownership changed: %s", c.name)
 		return nil
 	}
-	_, err = run([]string{"docker", "volume", "rm", c.name}, runner.Options{})
+	_, err = run([]string{runner.DockerCommand(), "volume", "rm", c.name}, runner.Options{})
 	return err
 }
 

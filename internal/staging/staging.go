@@ -99,7 +99,8 @@ func buildStageContext(c types.GlobalConfig, m types.ServiceManifest, stage, mod
 	if !manifest.RequiresDocker(m) {
 		return ctx, validateRuntimeSources(c, m, nil, false)
 	}
-	if _, err := validateDockerEnvironment(); err != nil {
+	endpoint, err := validateDockerEnvironment()
+	if err != nil {
 		return ctx, err
 	}
 	model, err := composeModel(m)
@@ -114,7 +115,7 @@ func buildStageContext(c types.GlobalConfig, m types.ServiceManifest, stage, mod
 		return ctx, err
 	}
 	if len(resolved) > 0 {
-		if _, err := ensureVolumeHelperImage(c); err != nil {
+		if _, err := ensureVolumeHelperImage(c, endpoint); err != nil {
 			return ctx, err
 		}
 	}

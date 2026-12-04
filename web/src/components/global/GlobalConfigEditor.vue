@@ -115,6 +115,9 @@ const check = computed(() => model.value.check!)
           <el-form-item label="Volume helper image">
             <el-input v-model="model.volume_helper_image" :placeholder="`預設 ${D.volume_helper_image}`" />
           </el-form-item>
+          <el-form-item label="容器引擎指令">
+            <el-input v-model="model.docker_command" placeholder="預設 docker" />
+          </el-form-item>
         </div>
       </el-form>
     </section>

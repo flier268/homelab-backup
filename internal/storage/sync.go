@@ -433,7 +433,7 @@ func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, 
 			if !realDir(filepath.Join(stage, "volumes")) || !realDir(dst) {
 				return nil, errs.Failedf("restored volume artifact is missing or not a real directory: %s", dst)
 			}
-			cmd = []string{"docker", "run", "--rm", "--network", "none",
+			cmd = []string{runner.DockerCommand(), "run", "--rm", "--network", "none",
 				"--mount", "type=volume,src=" + name + ",dst=/dst",
 				"--mount", "type=bind,src=" + dst + ",dst=/src,readonly",
 				image, "rsync", runner.RsyncArchive, "--numeric-ids", "--delete"}
@@ -466,7 +466,7 @@ func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, 
 			if err := os.Mkdir(dst, 0o700); err != nil {
 				return nil, err
 			}
-			cmd = []string{"docker", "run", "--rm", "--network", "none",
+			cmd = []string{runner.DockerCommand(), "run", "--rm", "--network", "none",
 				"--mount", "type=volume,src=" + name + ",dst=/src,readonly",
 				"--mount", "type=bind,src=" + dst + ",dst=/dst",
 				image, "rsync", runner.RsyncArchive, "--numeric-ids", "--delete"}

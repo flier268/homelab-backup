@@ -590,13 +590,16 @@ func TestSuccessfulApplyRemovesDownloadedRestore(t *testing.T) {
 		return map[string]any{"service": "demo"}, restored, nil
 	})
 	docker := 0
-	patch(t, &validateDockerEnvironment, func() (string, error) { docker++; return "", nil })
-	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig) (string, error) { docker++; return "", nil })
+	patch(t, &validateDockerEnvironment, func() (string, error) { docker++; return "unix:///var/run/docker.sock", nil })
+	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig, string) (string, error) {
+		t.Fatal("helper image requested for a restore without volumes")
+		return "", nil
+	})
 	patch(t, &applyOneFn, func(types.GlobalConfig, types.ServiceManifest, string, bool) error { return nil })
 	if err := CmdRestore(types.GlobalConfig{"host_id": "host"}, RestoreArgs{Services: []string{"demo"}, Yes: true, Apply: true, KeepManifest: true, Snapshot: "latest"}); err != nil {
 		t.Fatal(err)
 	}
-	if lexists(restored) || docker != 2 {
+	if lexists(restored) || docker != 1 {
 		t.Fatalf("restore kept (%v) or docker preflight count %d", lexists(restored), docker)
 	}
 }
@@ -641,7 +644,7 @@ func noDocker(t *testing.T) {
 		t.Fatal("Docker validation called")
 		return "", nil
 	})
-	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig) (string, error) {
+	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig, string) (string, error) {
 		t.Fatal("Docker probe called")
 		return "", nil
 	})

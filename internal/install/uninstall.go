@@ -136,7 +136,7 @@ func Uninstall(purge bool) error {
 		return err
 	}
 	for _, image := range images {
-		removed, err := succeeds("docker", "image", "rm", image)
+		removed, err := succeeds(runner.DockerCommand(), "image", "rm", image)
 		if err != nil {
 			return err
 		}

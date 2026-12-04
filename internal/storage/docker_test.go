@@ -127,36 +127,6 @@ func TestDockerEnvironmentRejectsEndpointOverrides(t *testing.T) {
 	}
 }
 
-func TestDockerEnvironmentRequiresLocalRootfulUnixSocket(t *testing.T) {
-	t.Setenv("DOCKER_HOST", "")
-	t.Setenv("DOCKER_CONTEXT", "")
-	for _, c := range [][2]string{
-		{`"tcp://host:2375"`, `[]`},
-		{`"unix:///run/user/1000/docker.sock"`, `[]`},
-		{`"unix:///var/run/docker.sock"`, `["name=rootless"]`},
-		{`not json`, `[]`},
-		{`null`, `[]`},
-	} {
-		fake := runnertest.Install(t, &run)
-		fake.Push(runner.Result{Stdout: c[0]}, nil)
-		fake.Push(runner.Result{Stdout: c[1]}, nil)
-		_, err := ValidateDockerEnvironment()
-		wantKind(t, err, errs.Failed)
-	}
-	fake := runnertest.Install(t, &run)
-	fake.Push(runner.Result{Stdout: "\"unix:///var/run/docker.sock\"\n"}, nil)
-	fake.Push(runner.Result{Stdout: `["name=seccomp,profile=builtin"]`}, nil)
-	endpoint, err := ValidateDockerEnvironment()
-	must(t, err)
-	want := [][]string{
-		{"docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"},
-		{"docker", "info", "--format", "{{json .SecurityOptions}}"},
-	}
-	if endpoint != "unix:///var/run/docker.sock" || !reflect.DeepEqual(fake.Argvs(), want) {
-		t.Fatal(endpoint, fake.Argvs())
-	}
-}
-
 func TestRequiredPathMustExist(t *testing.T) {
 	m := withSources(t, t.TempDir(), []any{src("id", "data", "path", "missing")}, nil)
 	err := ValidateRuntimeSources(types.GlobalConfig{}, m, map[string]any{}, false)
@@ -406,7 +376,7 @@ const helperTag = "homelab/volume-rsync:release.test"
 
 func TestPresentImageIsNotRebuilt(t *testing.T) {
 	fake := runnertest.Install(t, &run)
-	image, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag})
+	image, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag}, "unix:///var/run/docker.sock")
 	must(t, err)
 	if image != helperTag || !reflect.DeepEqual(fake.Argvs(), [][]string{{"docker", "image", "inspect", helperTag}}) ||
 		!fake.Calls[0].Opts.Capture {
@@ -424,7 +394,7 @@ func TestMissingImageIsRebuiltFromBundledDockerfile(t *testing.T) {
 	fake.Push(runner.Result{}, nil)
 	var errOut bytes.Buffer
 	t.Cleanup(stdio.Swap(&bytes.Buffer{}, &errOut))
-	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag})
+	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag}, "unix:///var/run/docker.sock")
 	must(t, err)
 	build := fake.Argvs()[1]
 	if len(fake.Calls) != 2 || !reflect.DeepEqual(build, []string{"docker", "build", "--tag", helperTag, "-"}) {
@@ -443,7 +413,7 @@ func TestMissingImageWithoutDockerfileFailsWithRemediation(t *testing.T) {
 	t.Setenv(HelperDockerfileEnv, "")
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{}, &runner.CommandError{Cmd: []string{"docker"}, ReturnCode: 1, Stderr: "no"})
-	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag})
+	_, err := EnsureVolumeHelperImage(types.GlobalConfig{"volume_helper_image": helperTag}, "unix:///var/run/docker.sock")
 	wantKind(t, err, errs.Failed)
 	if !strings.Contains(err.Error(), "backupctl install") {
 		t.Fatal(err)
@@ -546,17 +516,18 @@ func TestValidateVolumeIdentityChecksComposeLabels(t *testing.T) {
 	wantKind(t, err, errs.Failed)
 }
 
-// Argv checked against parity/golden/backup-stop-mode.txt.
 func TestEstimateVolumeSourceUsesLargerDuFigure(t *testing.T) {
+	runner.SetDockerCommand("podman")
+	t.Cleanup(func() { runner.SetDockerCommand("docker") })
 	fake := runnertest.Install(t, &run)
 	fake.Push(runner.Result{}, nil)
 	fake.Push(runner.Result{Stdout: "8192\t/src\n"}, nil)
 	fake.Push(runner.Result{Stdout: "10000\t/src\n"}, nil)
 	size, err := EstimateVolumeSource(helperConfig, src("id", "db"), "dbdata")
 	must(t, err)
-	base := []string{"docker", "run", "--rm", "--network", "none", "--mount", "type=volume,src=dbdata,dst=/src,readonly",
+	base := []string{"podman", "run", "--rm", "--network", "none", "--mount", "type=volume,src=dbdata,dst=/src,readonly",
 		"helper", "du", "-s", "-B1", "-x"}
-	want := [][]string{{"docker", "volume", "inspect", "dbdata"}, append(base[:12:12], "/src"), append(base[:12:12], "--apparent-size", "/src")}
+	want := [][]string{{"podman", "volume", "inspect", "dbdata"}, append(base[:12:12], "/src"), append(base[:12:12], "--apparent-size", "/src")}
 	if size != 10000 || !reflect.DeepEqual(fake.Argvs(), want) {
 		t.Fatalf("%d %q", size, fake.Argvs())
 	}

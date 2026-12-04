@@ -472,6 +472,22 @@ func TestOptionalPathsAndLocalRepository(t *testing.T) {
 	}
 }
 
+func TestDockerCommandValidation(t *testing.T) {
+	const base = "version: 1\nhost_id: h\nrepository: repo\n"
+	for _, value := range []string{"podman", "/snap/bin/docker"} {
+		c, _, err := Parse([]byte(base+"docker_command: "+value+"\n"), "candidate.yaml")
+		if err != nil || c["docker_command"] != value {
+			t.Fatalf("docker_command %q: config %v, error %v", value, c, err)
+		}
+	}
+	for _, value := range []string{`""`, `null`, `42`, `./docker`, `bin/docker`, `"podman --remote"`, `"/opt/docker cli"`} {
+		_, _, err := Parse([]byte(base+"docker_command: "+value+"\n"), "candidate.yaml")
+		if err == nil || !strings.Contains(err.Error(), "docker_command") {
+			t.Errorf("docker_command %s: error %v", value, err)
+		}
+	}
+}
+
 func TestMinimalConfigGetsDefaults(t *testing.T) {
 	capture(t)
 	useConfig(t)

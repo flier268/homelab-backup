@@ -143,21 +143,21 @@ func CmdValidate(c types.GlobalConfig) error {
 		problems = append(problems, "repository "+repository+" uses rclone but rclone_config is not set")
 	}
 	if needsDocker {
-		required = append([]string{"docker"}, required...)
+		required = append([]string{runner.DockerCommand()}, required...)
 	}
 	for _, command := range required {
 		if !which(command) {
 			problems = append(problems, "missing command: "+command)
 		}
 	}
-	if needsDocker && which("docker") {
+	if needsDocker && which(runner.DockerCommand()) {
 		if _, err := validateDockerEnvironment(); err != nil {
 			if !caught(err, errs.OS, errs.Invalid, errs.Failed) {
 				return err
 			}
 			problems = append(problems, errs.FormatRemediable("Docker environment is unsupported", err))
 		}
-		if _, err := run([]string{"docker", "compose", "version"}, runner.Options{}); err != nil {
+		if _, err := run([]string{runner.DockerCommand(), "compose", "version"}, runner.Options{}); err != nil {
 			ce, ok := runner.AsCommandError(err)
 			if !ok {
 				return err

@@ -94,6 +94,12 @@ function validateGlobal(config: GlobalConfig): ValidationIssue[] {
   if (config.version !== 1) issues.push(issue('version', '目前只支援 version: 1'))
   requiredString(issues, config.host_id, 'host_id')
   requiredString(issues, config.repository, 'repository')
+  const engine = config.docker_command
+  if (engine !== undefined && engine !== '' && (typeof engine !== 'string' ||
+    /[\s\0]/u.test(engine) || engine === '.' || engine === '..' ||
+    (engine.includes('/') && !engine.startsWith('/')))) {
+    issues.push(issue('docker_command', '請填入不含空白的指令名稱或絕對路徑'))
+  }
   for (const key of Object.keys(GLOBAL_PATH_DEFAULTS) as (keyof typeof GLOBAL_PATH_DEFAULTS)[]) {
     if (config[key] !== undefined && typeof config[key] !== 'string') {
       issues.push(issue(key, '必須是字串；留空表示使用預設值'))
