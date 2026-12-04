@@ -6,6 +6,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -29,7 +30,7 @@ var (
 	allowedFields = []string{
 		"version", "host_id", "services_root", "repository", "password_file",
 		"rclone_config", "staging_root", "restore_root", "cache_root",
-		"volume_helper_image", "state_root", "lock_file", "trusted_data_roots",
+		"volume_helper_image", "docker_command", "state_root", "lock_file", "trusted_data_roots",
 		"repository_env_file", "rclone", "check", "alert",
 	}
 	requiredStrings = []string{"host_id", "repository"}
@@ -209,6 +210,9 @@ func validateHeader(c map[string]any, name string) error {
 			return problemf("%s: %s must be a non-empty string", name, key)
 		}
 	}
+	if _, err := dockerCommand(c, name); err != nil {
+		return err
+	}
 	for _, d := range Defaults {
 		v, present := c[d.Key]
 		if !present {
@@ -230,6 +234,37 @@ func validateHeader(c map[string]any, name string) error {
 		return problemf("%s: version must be 1", name)
 	}
 	return nil
+}
+
+// InstallDockerCommand reads the optional engine setting from the protected
+// config, even when the rest of the configuration is incomplete.
+func InstallDockerCommand() (string, error) {
+	value, err := loadYAML(CFG, true)
+	if errs.Is(err, errs.NotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	c, ok := value.(map[string]any)
+	if !ok {
+		return "", problemf("%s: expected a mapping", CFG)
+	}
+	return dockerCommand(c, CFG)
+}
+
+func dockerCommand(c map[string]any, name string) (string, error) {
+	value, present := c["docker_command"]
+	if !present {
+		return "", nil
+	}
+	command, ok := value.(string)
+	if !ok || command == "" || command == "." || command == ".." ||
+		strings.IndexFunc(command, unicode.IsSpace) >= 0 || strings.ContainsRune(command, 0) ||
+		(strings.Contains(command, "/") && !strings.HasPrefix(command, "/")) {
+		return "", problemf("%s: docker_command must be a command name or absolute path without whitespace", name)
+	}
+	return command, nil
 }
 
 // retiredWarning is a warning about a dropped field; once means Cfg prints

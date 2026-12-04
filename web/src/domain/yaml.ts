@@ -9,7 +9,7 @@ import type {
 const GLOBAL_KEYS = new Set([
   'version', 'host_id', 'services_root', 'repository', 'password_file',
   'rclone_config', 'staging_root', 'restore_root', 'cache_root',
-  'volume_helper_image', 'state_root', 'lock_file', 'trusted_data_roots',
+  'volume_helper_image', 'docker_command', 'state_root', 'lock_file', 'trusted_data_roots',
   'repository_env_file', 'rclone', 'check',
 ])
 
@@ -18,7 +18,7 @@ const GLOBAL_KEYS = new Set([
 const OPTIONAL_GLOBAL_STRINGS = [
   'services_root', 'password_file', 'staging_root', 'restore_root',
   'state_root', 'cache_root', 'lock_file', 'volume_helper_image',
-  'rclone_config', 'repository_env_file',
+  'rclone_config', 'repository_env_file', 'docker_command',
 ] as const
 
 const SERVICE_KEYS = new Set([
@@ -186,7 +186,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
     for (const key of [
       'host_id', 'services_root', 'repository', 'password_file',
       'rclone_config', 'staging_root', 'restore_root', 'cache_root',
-      'volume_helper_image', 'state_root', 'lock_file', 'repository_env_file',
+      'volume_helper_image', 'docker_command', 'state_root', 'lock_file', 'repository_env_file',
     ]) {
       assertOptionalType(value, key, 'string', 'global')
     }

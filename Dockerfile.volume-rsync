@@ -1,4 +1,4 @@
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # Packages are pinned to major.minor (~): Alpine drops superseded package
 # revisions from its repositories, so exact =version pins break rebuilds.
 # The versions actually installed are recorded in the image.

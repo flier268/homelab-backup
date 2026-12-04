@@ -453,11 +453,51 @@ func TestCommandsGetTheirArguments(t *testing.T) {
 	}
 	for _, c := range parserCommands {
 		switch c.name {
-		case "inventory", "upgrade", "notify-failure", "status", "install", "uninstall", "config", "web":
+		case "inventory", "archive create", "archive extract", "archive list", "upgrade", "notify-failure", "status", "install", "uninstall", "config", "web":
 		default:
 			if commands[c.name] == nil {
 				t.Errorf("parser entry %q has no command", c.name)
 			}
+		}
+	}
+}
+
+func TestSnapshotHostArguments(t *testing.T) {
+	a := mustParse(t, "snapshots", "--from-host", "OLD")
+	if a.cmd != "snapshots" || a.value("from-host", "") != "OLD" {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "restore", "demo", "--from-host", "OLD", "--yes")
+	if a.cmd != "restore" || a.value("from-host", "") != "OLD" || !a.flag("yes") ||
+		!reflect.DeepEqual(a.list("services"), []string{"demo"}) {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "repo", "unlock")
+	if a.cmd != "repo unlock" {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestArchiveArguments(t *testing.T) {
+	a := mustParse(t, "archive", "create", "/mnt/photos", "/home/me/notes.txt", "-o", "photos.tar.gz.age")
+	if a.cmd != "archive create" || a.value("output", "") != "photos.tar.gz.age" ||
+		!reflect.DeepEqual(a.list("path"), []string{"/mnt/photos", "/home/me/notes.txt"}) {
+		t.Fatalf("%+v", a)
+	}
+	a = mustParse(t, "archive", "extract", "photos.tar.gz.age", "--to", "/tmp/out")
+	if a.cmd != "archive extract" || a.one("archive") != "photos.tar.gz.age" || a.value("to", "") != "/tmp/out" {
+		t.Fatalf("%+v", a)
+	}
+	patch(t, &geteuid, func() int { t.Error("root check reached"); return 1000 })
+	refuseLock(t)
+	for _, argv := range [][]string{
+		{"archive", "create", "input"},
+		{"archive", "create", "-o", "photos.tar.gz.age"},
+		{"archive", "extract", "photos.tar.gz.age"},
+	} {
+		_, errOut := capture(t)
+		if code := Main(argv); code != 2 || !strings.Contains(errOut.String(), "arguments are required") {
+			t.Fatalf("%q: exit %d, %q", argv, code, errOut.String())
 		}
 	}
 }
@@ -544,6 +584,7 @@ func TestDeprecatedNamesAreConsistent(t *testing.T) {
 		if _, ok := commands[c.name]; !ok && !map[string]bool{
 			"status": true, "inventory": true, "config": true, "web": true, "upgrade": true,
 			"install": true, "uninstall": true, "notify-failure": true,
+			"archive create": true, "archive extract": true, "archive list": true,
 		}[c.name] {
 			t.Errorf("%s has no handler", c.name)
 		}

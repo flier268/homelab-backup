@@ -44,9 +44,9 @@ func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOp
 		runFn = run
 	}
 	quiet := runner.Options{Quiet: true, Capture: true, NoCheck: true}
-	command := []string{"docker", "ps", "-q"}
+	command := []string{runner.DockerCommand(), "ps", "-q"}
 	if opts.IncludeStopped {
-		command = []string{"docker", "ps", "-aq"}
+		command = []string{runner.DockerCommand(), "ps", "-aq"}
 	}
 	listed, err := runFn(command, quiet)
 	if err != nil {
@@ -59,7 +59,7 @@ func DockerMountUsers(targetPaths, volumeNames []string, opts DockerMountUsersOp
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	inspected, err := runFn(append([]string{"docker", "inspect"}, ids...), quiet)
+	inspected, err := runFn(append([]string{runner.DockerCommand(), "inspect"}, ids...), quiet)
 	if err != nil {
 		return nil, err
 	}

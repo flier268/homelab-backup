@@ -697,6 +697,18 @@ func TestSnapshotsForServiceIncludeRetentionReasonsPreview(t *testing.T) {
 	}
 }
 
+func TestSnapshotsFromAnotherHostOnlyListsSnapshots(t *testing.T) {
+	f := newFixture(t)
+	f.cfg["host_id"] = "NEW"
+	if err := CmdSnapshots(f.cfg, SnapshotsArgs{Service: "demo", FromHost: "OLD"}); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"restic", "snapshots", "--host", "OLD", "--tag", "service:demo"}}
+	if !reflect.DeepEqual(f.argvs(), want) || f.cfg["host_id"] != "NEW" {
+		t.Fatal(f.argvs(), f.cfg["host_id"])
+	}
+}
+
 func TestSnapshotsRemainAvailableWithoutALocalManifest(t *testing.T) {
 	f := newFixture(t)
 	patch(t, &loadManifest, func(types.GlobalConfig, string) (types.ServiceManifest, error) {

@@ -41,7 +41,7 @@ func noTTY(t *testing.T, tty bool) {
 func TestInvalidServiceTagIsRejected(t *testing.T) {
 	fakeResticEnv(t, map[string]string{})
 	runnertest.Install(t, &run).Push(snapshotsJSON(t, map[string]any{"tags": []any{"service:/etc"}}), nil)
-	_, err := RepositoryServices(types.GlobalConfig{"host_id": "host"})
+	_, err := RepositoryServices(types.GlobalConfig{"host_id": "host"}, "host")
 	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "invalid service tag") {
 		t.Fatalf("err = %v", err)
 	}
@@ -53,7 +53,7 @@ func TestRepositoryServicesAreSortedAndUnique(t *testing.T) {
 		map[string]any{"tags": []any{"service:b", "other"}},
 		map[string]any{"tags": []any{"service:a"}},
 		map[string]any{"tags": []any{"service:b"}}), nil)
-	services, err := RepositoryServices(types.GlobalConfig{"host_id": "host"})
+	services, err := RepositoryServices(types.GlobalConfig{"host_id": "host"}, "host")
 	if err != nil || !reflect.DeepEqual(services, []string{"a", "b"}) {
 		t.Fatalf("services = %v, %v", services, err)
 	}
@@ -68,7 +68,7 @@ func TestExplicitSnapshotIsResolvedForTheRequestedService(t *testing.T) {
 	id := strings.Repeat("a", 64)
 	fakeResticEnv(t, map[string]string{})
 	fake := runnertest.Install(t, &run).Push(snapshotsJSON(t, map[string]any{"id": id, "hostname": "host", "tags": []any{"service:demo"}}), nil)
-	resolved, err := ResolveExplicitSnapshot(types.GlobalConfig{"host_id": "host"}, "demo", id[:8])
+	resolved, err := ResolveExplicitSnapshot(types.GlobalConfig{"host_id": "host"}, "host", "demo", id[:8])
 	if err != nil || resolved != id {
 		t.Fatalf("resolved = %q, %v", resolved, err)
 	}
@@ -88,7 +88,7 @@ func TestExplicitSnapshotFromAnotherServiceOrAmbiguousIsRejected(t *testing.T) {
 			{"id": "aaaaaaaa" + strings.Repeat("b", 56), "hostname": "host", "tags": []any{"service:demo"}}},
 	} {
 		runnertest.Install(t, &run).Push(snapshotsJSON(t, items...), nil)
-		if _, err := ResolveExplicitSnapshot(types.GlobalConfig{"host_id": "host"}, "demo", "aaaaaaaa"); !isExit(err) {
+		if _, err := ResolveExplicitSnapshot(types.GlobalConfig{"host_id": "host"}, "host", "demo", "aaaaaaaa"); !isExit(err) {
 			t.Fatalf("%v: err = %v", items, err)
 		}
 	}
@@ -98,7 +98,7 @@ func TestInvalidExplicitSnapshotIDIsRejectedBeforeRepositoryAccess(t *testing.T)
 	quiet(t)
 	fake := runnertest.Install(t, &run)
 	for _, selector := range []string{"latest:subfolder", "AAAAAAAA", "abc", strings.Repeat("a", 65)} {
-		if _, err := ResolveExplicitSnapshot(types.GlobalConfig{"host_id": "host"}, "demo", selector); !isExit(err) {
+		if _, err := ResolveExplicitSnapshot(types.GlobalConfig{"host_id": "host"}, "host", "demo", selector); !isExit(err) {
 			t.Fatalf("%s: err = %v", selector, err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestDeleteSnapshotConfirmation(t *testing.T) {
 func TestRestoreSizeIsScopedToServiceSnapshotAndHost(t *testing.T) {
 	fakeResticEnv(t, map[string]string{"RESTIC": "env"})
 	fake := runnertest.Install(t, &run).Push(runner.Result{Stdout: `{"total_size": 123456, "total_file_count": 7}`}, nil)
-	size, err := EstimateRestoreSize(types.GlobalConfig{"host_id": "host"}, "demo", "01234567")
+	size, err := EstimateRestoreSize(types.GlobalConfig{"host_id": "host"}, "host", "demo", "01234567")
 	if err != nil || size != 123456 {
 		t.Fatalf("size = %d, %v", size, err)
 	}
@@ -221,7 +221,7 @@ func TestInvalidRestoreSizeOutputIsRejected(t *testing.T) {
 	fakeResticEnv(t, map[string]string{})
 	for _, stdout := range []string{`{"total_size": -1}`, `{"total_size": 1.5}`, `{"total_size": true}`, `[]`, `x`} {
 		runnertest.Install(t, &run).Push(runner.Result{Stdout: stdout}, nil)
-		if _, err := EstimateRestoreSize(types.GlobalConfig{"host_id": "host"}, "demo", "latest"); !errs.Is(err, errs.Failed) {
+		if _, err := EstimateRestoreSize(types.GlobalConfig{"host_id": "host"}, "host", "demo", "latest"); !errs.Is(err, errs.Failed) {
 			t.Fatalf("%s: err = %v", stdout, err)
 		}
 	}
@@ -241,7 +241,7 @@ func TestLowSpaceRestoreRequiresExplicitOverrideWithoutTTY(t *testing.T) {
 	_, errOut := quiet(t)
 	noTTY(t, false)
 	spaceCheck(t, 2*gib, 3*gib-1)
-	err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "demo", "latest", false)
+	err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "host", "demo", "latest", false)
 	if !errs.Is(err, errs.Failed) || !strings.Contains(err.Error(), "--allow-low-space") {
 		t.Fatalf("err = %v", err)
 	}
@@ -253,7 +253,7 @@ func TestLowSpaceRestoreRequiresExplicitOverrideWithoutTTY(t *testing.T) {
 func TestLowSpaceRestoreCanBeExplicitlyAllowed(t *testing.T) {
 	_, errOut := quiet(t)
 	spaceCheck(t, 2*gib, 2*gib)
-	if err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "demo", "latest", true); err != nil {
+	if err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "host", "demo", "latest", true); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Count(errOut.String(), "WARNING:") != 2 {
@@ -266,7 +266,7 @@ func TestLowSpaceRestoreCanBeConfirmedOnTTY(t *testing.T) {
 	noTTY(t, true)
 	patch[io.Reader](t, &stdin, strings.NewReader("y\n"))
 	spaceCheck(t, 2*gib, 2*gib)
-	if err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "demo", "latest", false); err != nil {
+	if err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "host", "demo", "latest", false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -274,7 +274,7 @@ func TestLowSpaceRestoreCanBeConfirmedOnTTY(t *testing.T) {
 func TestRestoreWithExactlyOneGiBRemainingIsAllowed(t *testing.T) {
 	_, errOut := quiet(t)
 	spaceCheck(t, 2*gib, 3*gib)
-	if err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "demo", "latest", false); err != nil {
+	if err := CheckRestoreSpace(types.GlobalConfig{"host_id": "host", "restore_root": "/restores"}, "host", "demo", "latest", false); err != nil {
 		t.Fatal(err)
 	}
 	if errOut.Len() != 0 {
@@ -441,7 +441,7 @@ func TestInvalidSnapshotManifestDoesNotReplaceLocalManifest(t *testing.T) {
 
 // commandSeams fakes the repository and the global lock for CmdRestore.
 func commandSeams(t *testing.T, available ...string) *int {
-	patch(t, &repositoryServicesFn, func(types.GlobalConfig) ([]string, error) { return available, nil })
+	patch(t, &repositoryServicesFn, func(types.GlobalConfig, string) ([]string, error) { return available, nil })
 	locks := 0
 	patch(t, &lockAcquire, func(string, lock.Options) (*lock.Lock, error) {
 		locks++
@@ -457,7 +457,7 @@ type restoreCall struct {
 
 func recordRestoreOne(t *testing.T, root string, fail map[string]error) *[]restoreCall {
 	var calls []restoreCall
-	patch(t, &restoreOneFn, func(_ types.GlobalConfig, service, snapshot, policy string, allow bool) (types.ServiceManifest, string, error) {
+	patch(t, &restoreOneFn, func(_ types.GlobalConfig, _, service, snapshot, policy string, allow bool) (types.ServiceManifest, string, error) {
 		calls = append(calls, restoreCall{service, snapshot, policy, allow})
 		if err := fail[service]; err != nil {
 			return nil, "", err
@@ -515,7 +515,7 @@ func TestPositionalServicesCannotBeCombinedWithAll(t *testing.T) {
 	quiet(t)
 	commandSeams(t)
 	queried := 0
-	patch(t, &repositoryServicesFn, func(types.GlobalConfig) ([]string, error) {
+	patch(t, &repositoryServicesFn, func(types.GlobalConfig, string) ([]string, error) {
 		queried++
 		return []string{"demo"}, nil
 	})
@@ -586,17 +586,20 @@ func TestSuccessfulApplyRemovesDownloadedRestore(t *testing.T) {
 	restored := filepath.Join(root, "restores", "demo", "20260717-120000-000000001")
 	writeFile(t, filepath.Join(restored, "payload"), "restored")
 	commandSeams(t, "demo")
-	patch(t, &restoreOneFn, func(types.GlobalConfig, string, string, string, bool) (types.ServiceManifest, string, error) {
+	patch(t, &restoreOneFn, func(types.GlobalConfig, string, string, string, string, bool) (types.ServiceManifest, string, error) {
 		return map[string]any{"service": "demo"}, restored, nil
 	})
 	docker := 0
-	patch(t, &validateDockerEnvironment, func() (string, error) { docker++; return "", nil })
-	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig) (string, error) { docker++; return "", nil })
+	patch(t, &validateDockerEnvironment, func() (string, error) { docker++; return "unix:///var/run/docker.sock", nil })
+	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig, string) (string, error) {
+		t.Fatal("helper image requested for a restore without volumes")
+		return "", nil
+	})
 	patch(t, &applyOneFn, func(types.GlobalConfig, types.ServiceManifest, string, bool) error { return nil })
 	if err := CmdRestore(types.GlobalConfig{"host_id": "host"}, RestoreArgs{Services: []string{"demo"}, Yes: true, Apply: true, KeepManifest: true, Snapshot: "latest"}); err != nil {
 		t.Fatal(err)
 	}
-	if lexists(restored) || docker != 2 {
+	if lexists(restored) || docker != 1 {
 		t.Fatalf("restore kept (%v) or docker preflight count %d", lexists(restored), docker)
 	}
 }
@@ -641,7 +644,7 @@ func noDocker(t *testing.T) {
 		t.Fatal("Docker validation called")
 		return "", nil
 	})
-	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig) (string, error) {
+	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig, string) (string, error) {
 		t.Fatal("Docker probe called")
 		return "", nil
 	})

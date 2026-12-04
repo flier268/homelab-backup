@@ -95,7 +95,7 @@ func setup(t *testing.T) *fixture {
 		return map[string]any{"name": "demo", "services": map[string]any{"app": map[string]any{}}, "volumes": map[string]any{}}, nil
 	})
 	patch(t, &validateRuntimeSources, func(types.GlobalConfig, types.ServiceManifest, map[string]any, bool) error { return nil })
-	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig) (string, error) {
+	patch(t, &ensureVolumeHelperImage, func(types.GlobalConfig, string) (string, error) {
 		f.events = append(f.events, "helper-image")
 		return "", nil
 	})

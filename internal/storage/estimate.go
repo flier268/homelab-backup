@@ -232,7 +232,7 @@ func EstimateVolumeSource(c types.GlobalConfig, source map[string]any, name stri
 		}
 		return 0, nil
 	}
-	base := []string{"docker", "run", "--rm", "--network", "none",
+	base := []string{runner.DockerCommand(), "run", "--rm", "--network", "none",
 		"--mount", "type=volume,src=" + name + ",dst=/src,readonly",
 		str(c["volume_helper_image"]), "du", "-s", "-B1", "-x"}
 	result, err := run(append(base[:len(base):len(base)], "/src"), runner.Options{Capture: true})

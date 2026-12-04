@@ -30,6 +30,11 @@ password_file: /etc/homelab-backup/restic-password
 #lock_file: /run/homelab-backup/backupctl.lock
 #volume_helper_image: homelab/volume-rsync:1
 
+# Docker-compatible CLI name or absolute path. Use /snap/bin/docker for Snap
+# Docker if it is outside PATH, or podman for rootful Podman without podman-docker.
+# For Compose stacks on Podman, use Docker Compose as the podman compose provider.
+#docker_command: docker
+
 check:
   read_data_subset: 5%
 # Optional alerting (stop-the-bleeding). `backupctl status` exits 2 when a

@@ -1,7 +1,6 @@
 package install
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -16,12 +15,6 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 	"github.com/flier268/homelab-backup/internal/version"
 )
-
-// Packages are the APT packages install installs before anything else.
-var Packages = []string{
-	"rsync", "restic", "rclone", "age", "ca-certificates", "curl", "openssl",
-	"btrfs-progs", "util-linux",
-}
 
 // asset returns an embedded repository file.
 func asset(name string) ([]byte, error) {
@@ -44,10 +37,7 @@ type installer struct {
 
 // Install installs this binary as a new release and makes it current. See the package comment.
 func Install() (err error) {
-	if err := quiet("apt-get", "update"); err != nil {
-		return err
-	}
-	if err := quiet(append([]string{"apt-get", "install", "-y"}, Packages...)...); err != nil {
+	if err := installPackages(); err != nil {
 		return err
 	}
 	for _, dir := range []string{libRoot, releasesRoot} {
@@ -255,29 +245,46 @@ func (in *installer) buildHelper() error {
 	if err := writeFile(dockerfile, content, 0o644); err != nil {
 		return errs.FromOS(err)
 	}
-	// The Dockerfile copies nothing in, so it goes in on stdin with no
-	// build context: a confined docker CLI (the snap) cannot see paths
-	// under /usr/local/lib or the host's /tmp.
-	if _, err := run([]string{"docker", "build", "-t", in.helperImage, "-"},
-		runner.Options{Quiet: true, Stdin: bytes.NewReader(content)}); err != nil {
+	id, err := in.tryBuildHelper(content)
+	if errs.Is(err, errs.UserInterrupt) {
 		return err
 	}
-	id, err := capture("docker", "image", "inspect", "--format", "{{.Id}}", in.helperImage)
+	metadata := fmt.Sprintf("{\"tag\":\"%s\"}\n", in.helperImage)
 	if err != nil {
-		return err
+		warn("helper image build or smoke test failed; it will be built on first named-volume use: %v", err)
+	} else {
+		metadata = fmt.Sprintf("{\"tag\":\"%s\",\"image_id\":\"%s\"}\n", in.helperImage, id)
 	}
-	id = strings.TrimRight(id, "\n")
-	if !imageIDRE.MatchString(id) {
-		return fail("Docker returned an invalid helper image ID: %s", id)
-	}
-	if _, err := capture("docker", "run", "--rm", "--network", "none", id, "rsync", "--version"); err != nil {
-		return err
-	}
-	// Both values are checked ([A-Za-z0-9] release name, sha256 hex), so
-	// they need no JSON escaping. image_id is ignored by backupctl but kept
-	// so the format stays the one every earlier release wrote.
-	metadata := fmt.Sprintf("{\"tag\":\"%s\",\"image_id\":\"%s\"}\n", in.helperImage, id)
 	return errs.FromOS(writeFile(filepath.Join(in.releaseNext, "volume-helper-image"), []byte(metadata), 0o644))
+}
+
+func (in *installer) tryBuildHelper(content []byte) (id string, err error) {
+	endpoint, err := runner.ValidateDockerEnvironment(run)
+	if err != nil {
+		return "", err
+	}
+	if err := runner.BuildVolumeHelper(run, endpoint, "-t", in.helperImage, content, true); err != nil {
+		return "", err
+	}
+	defer func() {
+		if err != nil && !errs.Is(err, errs.UserInterrupt) {
+			if interrupted := bestEffort(runner.DockerCommand(), "image", "rm", in.helperImage); interrupted != nil {
+				err = interrupted
+			}
+		}
+	}()
+	id, err = capture(runner.DockerCommand(), "image", "inspect", "--format", "{{.Id}}", in.helperImage)
+	if err != nil {
+		return "", err
+	}
+	id = strings.TrimSpace(id)
+	if !imageIDRE.MatchString(id) {
+		return "", fail("Docker returned an invalid helper image ID: %s", id)
+	}
+	if _, err := capture(runner.DockerCommand(), "run", "--rm", "--network", "none", id, "rsync", "--version"); err != nil {
+		return "", err
+	}
+	return id, nil
 }
 
 // publish switches the units, the launcher, previous and current to the
@@ -449,7 +456,7 @@ func (in *installer) rollback() {
 		os.RemoveAll(in.releaseNext)
 	}
 	if in.helperImage != "" && !in.currentPublished {
-		_ = bestEffort("docker", "image", "rm", in.helperImage)
+		_ = bestEffort(runner.DockerCommand(), "image", "rm", in.helperImage)
 	}
 	if in.backup != "" {
 		os.RemoveAll(in.backup)
@@ -499,7 +506,7 @@ func pruneRelease(release string) error {
 		return nil
 	}
 	if tag != "" {
-		id, err := capture("docker", "image", "ls", "--quiet", "--no-trunc", tag)
+		id, err := capture(runner.DockerCommand(), "image", "ls", "--quiet", "--no-trunc", tag)
 		if errs.Is(err, errs.UserInterrupt) {
 			return err
 		}
@@ -508,7 +515,7 @@ func pruneRelease(release string) error {
 			return nil
 		}
 		if id != "" {
-			removed, err := succeeds("docker", "image", "rm", tag)
+			removed, err := succeeds(runner.DockerCommand(), "image", "rm", tag)
 			if err != nil {
 				return err
 			}

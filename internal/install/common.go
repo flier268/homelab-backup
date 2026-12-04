@@ -60,7 +60,7 @@ const WebService = units.WebService
 var (
 	helperTagRE    = regexp.MustCompile(`^homelab/volume-rsync:release\.[A-Za-z0-9]+$`)
 	metadataTagRE  = regexp.MustCompile(`(^\{|,)[[:space:]]*"tag"[[:space:]]*:[[:space:]]*"([^"\\]*)"`)
-	imageIDRE      = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	imageIDRE      = regexp.MustCompile(`^(sha256:)?[0-9a-f]{64}$`)
 	asciiSpaceTrim = " \t\n\r\v\f"
 )
 

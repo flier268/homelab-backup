@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/flier268/homelab-backup/internal/archive"
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/configops"
@@ -61,7 +62,7 @@ var commands = map[string]commandFunc{
 	},
 	"run-due": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdRunDue(c) },
 	"snapshots": func(c types.GlobalConfig, a *args) error {
-		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service")})
+		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service"), FromHost: a.value("from-host", "")})
 	},
 	"snapshots delete": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
@@ -74,6 +75,7 @@ var commands = map[string]commandFunc{
 			Apply: a.flag("apply"), Start: a.flag("start"),
 			RestoreManifest: a.flag("restore-manifest"), KeepManifest: a.flag("keep-manifest"),
 			AllowLowSpace: a.flag("allow-low-space"), Snapshot: a.value("snapshot", "latest"),
+			FromHost: a.value("from-host", ""),
 		})
 	},
 	"restore clean": func(c types.GlobalConfig, a *args) error {
@@ -184,6 +186,14 @@ func undelivered(err error) error {
 }
 
 func dispatch(a *args) error {
+	switch a.cmd {
+	case "archive create":
+		return archive.Create(a.list("path"), a.value("output", ""))
+	case "archive extract":
+		return archive.Extract(a.one("archive"), a.value("to", ""))
+	case "archive list":
+		return archive.List(a.one("archive"))
+	}
 	if a.cmd == "inventory" {
 		// Reads only names and lstat metadata, so it works for whoever
 		// runs it in the service directory: no root, no config and no
@@ -203,9 +213,16 @@ func dispatch(a *args) error {
 	}
 	switch a.cmd {
 	case "install", "uninstall":
-		// Neither the config nor the global lock: install.lock serialises
+		// Only the optional engine setting is needed. install.lock serialises
 		// them, and cmd/backupctl pins no release for them.
 		interruptOnTermination()
+		dockerCommand, err := config.InstallDockerCommand()
+		if err != nil {
+			fmt.Fprintf(stdio.Err, "WARNING: could not read docker_command; using docker: %v\n", err)
+		}
+		previous := runner.DockerCommand()
+		runner.SetDockerCommand(dockerCommand)
+		defer runner.SetDockerCommand(previous)
 		if a.cmd == "install" {
 			return cmdInstall()
 		}
@@ -257,6 +274,10 @@ func dispatch(a *args) error {
 			if absPath(current) != absPath(selected) {
 				return false, nil
 			}
+			dockerCommand, _ := c["docker_command"].(string)
+			previous := runner.DockerCommand()
+			runner.SetDockerCommand(dockerCommand)
+			defer runner.SetDockerCommand(previous)
 			return true, command(c, a)
 		}()
 		if done {

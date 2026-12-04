@@ -24,17 +24,24 @@ Docker Compose 服務的 Restic 備份工具。備份目的地可以是任何 re
 
 ## 全新安裝
 
-主機需要使用 APT 與 systemd 的 Linux（如 Debian 或 Ubuntu）、`sudo` 權限，以及可用的本機
-rootful Docker。安裝器會用 Docker 建置 helper image，即使只備份一般檔案也需要 Docker
-完成安裝。請先用 `sudo docker info` 確認 Docker 已啟動。要備份 Compose 服務時，也用
-`sudo docker compose version` 確認 Compose 可用。
+主機需要使用 systemd 的 Linux 及 `sudo` 權限。安裝器依序尋找 `apt-get`、`dnf`、`zypper`、
+`pacman`，先補裝必需的 `rsync` 和 `restic`，再逐一安裝缺少的建議工具
+（`rclone`、`age`、`btrfs`、`findmnt`、`runuser`）。有使用套件管理工具時，
+也會嘗試安裝 `ca-certificates`。所有指令都已在 `PATH` 上時，直接略過套件安裝。
+建議套件無法安裝時，安裝器會繼續並列出需要手動補裝的工具和對應功能。
+若套件庫未提供所需套件，可啟用適用的套件庫（例如 RHEL 系列的 EPEL）。
+`pacman` 的同步資料庫若過舊，請自行執行 `sudo pacman -Syu` 再重試。
+
+純檔案備份可直接安裝使用。Compose／volume 模式需使用本機 rootful Docker 或 Podman。
+`config.yaml` 的 `docker_command` 預設為 `docker`，也可設為 `/snap/bin/docker` 或
+`podman`。使用 Podman 管理 Compose 服務時，請為 `podman compose` 選用 Docker Compose provider。
 
 ### 1. 下載、驗證並安裝
 
 [GitHub Releases](https://github.com/flier268/homelab-backup/releases/latest) 的
 `backupctl` 是靜態執行檔，已內建 Web UI、systemd units、設定範例和 helper Dockerfile。
 在備份主機執行以下指令，會依 CPU 架構下載對應執行檔與校驗檔。若尚未安裝
-`curl`，先執行 `sudo apt update` 和 `sudo apt install curl ca-certificates`。
+`curl`，可先用發行版的套件管理工具安裝，或直接從 Releases 頁面下載。
 
 ```bash
 (
@@ -297,7 +304,7 @@ GitHub HTTPS 下載，校驗沿用 Release 的 `SHA256SUMS`，不另外提供獨
 都沿用；舊的 Python release 先保留為 `previous`，下一次安裝時清除（含 venv 與其
 helper image）。
 
-安裝器只有在 binary、Docker helper、launcher 與 systemd units 全部準備完成後才
+安裝器只有在 binary、helper Dockerfile 與標籤、launcher 和 systemd units 全部準備完成後才
 原子切換 `current`；失敗時目前版本仍維持啟用。
 
 ### 回到前一版
@@ -367,7 +374,7 @@ staging、restore workspace 與 cache 都不再需要，可明確要求清除：
 sudo backupctl uninstall --purge
 ```
 
-兩種模式都不會移除安裝器透過 APT 安裝的共用系統套件、遠端 Restic repository，
+兩種模式都不會移除安裝器安裝的共用系統套件、遠端 Restic repository，
 也不會刪除 `/srv/stacks` 或 `/srv/data`。執行中的手動 `backupctl` 程序仍在使用
 release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在執行時，會列出它們的 unit 名稱。
 
@@ -398,6 +405,19 @@ release 時，解除安裝會拒絕刪除程式檔；網頁介面的任務仍在
 `cache_root`、`lock_file` 與 `volume_helper_image` 省略時使用 `config.yaml.example`
 註解中的預設值。注意：省略這些欄位的設定檔無法被 1.2.x 以前的版本讀取，
 回滾到舊版前請先補回。
+
+### 搬移或共用 repository
+
+repository 的位置由 `config.yaml` 的 `repository` 決定。搬移本機 repository 時，先暫停使用它的備份與維護作業，再將整個目錄用 `tar` 打包、複製到新位置並解開。將 `repository` 改成新路徑，沿用原本的 repository 密碼。只有確認有殘留的舊鎖時，才執行 `sudo backupctl repo unlock`。
+
+在新主機上安裝 backupctl，將 `repository` 指向同一個 repository，讓 `password_file` 指向存有原密碼的檔案，並設定新主機自己的 `host_id`。下列指令中的 `OLD` 是舊主機的 `host_id`，`SERVICE` 是要還原的服務名稱。
+
+```bash
+sudo backupctl snapshots --from-host OLD
+sudo backupctl restore SERVICE --from-host OLD --yes
+```
+
+下載後依原本的還原流程檢查服務設定再套用。套用時會保留原有權限與數字 UID、GID，不會依新主機的帳號重新對應。
 
 ## 災難復原必要設定
 
@@ -460,7 +480,7 @@ sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
 ## 支援與安全邊界
 
 - 僅支援 Linux；path source 可位於 Linux 可存取、包含 NTFS 在內的 filesystem。Compose／volume 模式需要
-  本機 rootful Docker；`files` 純檔案模式不需要 Docker。
+  本機 rootful Docker 或 Podman；`files` 為純檔案模式。
 - 受 root 保護的本機 `backup.yaml` 授權其中宣告的確切 path；控制路徑不可經過
   symlink，資料來源以固定 descriptor 開啟且拒絕 nested mount。資料樹可由容器
   UID/GID 擁有。
@@ -477,7 +497,7 @@ sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
   其他 filesystem 能否完整保存 metadata 取決於該 filesystem 本身。
 - `stop`、`hooks`、`external` 會拒絕已知 Docker writer；`live`、`files`
   與未完整受 Btrfs snapshot 保護的來源只提供 `best-effort` 一致性。
-- 不支援 remote/rootless Docker 與來源內 nested mount。NFS、autofs、FUSE、ZFS
+- 不支援 remote/rootless 容器引擎與來源內 nested mount。NFS、autofs、FUSE、ZFS
   等非 Btrfs filesystem 可作一般 file-level、best-effort path source；斷線或
   automount 尚未就緒時不保證可用，metadata 與 POSIX 語意取決於 filesystem
   及 mount options，且不提供 snapshot consistency。
@@ -499,6 +519,24 @@ sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
   容器狀態（例如 Docker daemon 無回應）時仍會執行 action 並警告。`actions.restore`
   不接受此欄位。
   完整欄位、writer 判定與 Btrfs 限制請見網頁介面的指南。
+
+## 單檔加密備份
+
+在 Linux 上下載對應架構的 `backupctl` 執行檔後，可直接建立、查看及解開備份。這三個指令不需要安裝、設定檔或外部工具，也不要求 root。若要讀取受保護的檔案，或在還原時保留原始 UID、GID 並建立裝置檔，請使用 `sudo`。
+
+```bash
+sudo ./backupctl archive create /mnt/photos /home/me/notes.txt -o photos.tar.gz.age
+sudo ./backupctl archive extract photos.tar.gz.age --to /tmp/out
+./backupctl archive list photos.tar.gz.age
+```
+
+建立時須在終端機輸入兩次相同的通關密語，查看及解開時各輸入一次。備份檔須使用新檔名，解開的目的地須為新目錄或空目錄。絕對路徑會移除開頭的 `/`，例如 `/mnt/photos` 會還原到 `/tmp/out/mnt/photos`。
+
+備份採用標準的 age 加密與 tar.gz 格式。如果還原主機只有 `age` 和 GNU `tar`，可在空目錄裡執行下列指令。GNU tar 預設只還原 `user.*` 延伸屬性。如需還原其他延伸屬性（包含 POSIX ACL），請加上 `--xattrs-include='*'` 並使用具備所需權限的帳號。 [GNU tar 手冊](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html)
+
+```bash
+age -d photos.tar.gz.age | tar --xattrs -xzpf -
+```
 
 ## 手動備份與空間保護
 
@@ -544,8 +582,6 @@ sources:
 仍依各自的 backup／restore 生命週期執行，但 inventory 一律保守標示為
 `best-effort`。Files mode 不啟停外部服務且不可搭配 `--start`；若 actions
 協調外部服務，命令必須自行保存並恢復原始狀態。
-安裝程序仍會使用 Docker 建置 volume helper image；完成安裝後，只有 `files`
-manifests 的備份、驗證、排程與還原不需要 Docker daemon。
 
 備份會在來源靜止後保守估算 path 與 Docker volume 的 staging 大小，並要求
 staging filesystem 至少保留 1 GiB。空間不足時預設中止；只有人工操作可明確
@@ -629,12 +665,11 @@ Release 另附 `homelab-backup-X.Y.Z.tar.gz` 與其 `SHA256SUMS`，供 `backupct
 
 `backupctl install` 會：
 
-1. 以 APT 安裝 `rsync restic rclone age ca-certificates curl openssl btrfs-progs util-linux`
-   （與先前的 `install.sh` 相同）；
+1. 確認 `systemctl` 可用，再用支援的套件管理工具補裝缺少的必需與建議工具；
 2. 在 `/usr/local/lib/homelab-backup/releases/release.XXXXXX` 組出新的 release：
    複製正在執行的 binary 本身並確認其 `--version`，寫入 `.lease`、嵌入的 helper
-   Dockerfile，以及建置並測試過的 per-release Docker helper image
-   標籤（`volume-helper-image`）；
+   Dockerfile 和 per-release helper image 標籤（`volume-helper-image`）。
+   容器引擎可用時會嘗試建置並測試 image；失敗時會在首次使用具名 volume 時重試；
 3. 建立 `/etc/homelab-backup` 等目錄、產生 restic 密碼與 `config.yaml.example`；
 4. 先換上 systemd units，再把 `/usr/local/sbin/backupctl` 原子改成指向新 release
    binary 的 symlink，最後原子切換 `current`（舊 release 成為 `previous`）；

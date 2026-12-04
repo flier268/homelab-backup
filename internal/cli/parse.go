@@ -19,13 +19,15 @@ import (
 // option is one "--name" flag. Value options take one argument
 // ("--snapshot ID" or "--snapshot=ID"); the others are boolean flags.
 type option struct {
-	name    string
-	value   bool
-	metavar string
-	help    string
+	name     string
+	short    string
+	value    bool
+	metavar  string
+	help     string
+	required bool
 }
 
-// positional is one positional argument. nargs is "1", "?" or "*".
+// positional is one positional argument. nargs is "1", "?", "+" or "*".
 type positional struct {
 	name  string
 	nargs string
@@ -95,7 +97,8 @@ var parserCommands = []command{
 			{name: "allow-low-space", help: "continue even if staging would leave less than 1 GiB free"},
 		}},
 	{name: "snapshots", help: "list the snapshots in the repository, with retention reasons for one service",
-		positionals: []positional{{name: "service", nargs: "?"}}},
+		positionals: []positional{{name: "service", nargs: "?"}},
+		options:     []option{{name: "from-host", value: true, metavar: "HOST", help: "list snapshots written by HOST (default: this host's host_id)"}}},
 	{name: "snapshots delete", help: "delete one snapshot of a service",
 		positionals: []positional{
 			{name: "service", nargs: "1"},
@@ -110,6 +113,7 @@ var parserCommands = []command{
 		options: []option{
 			{name: "all", help: "restore all services without the selector"},
 			{name: "snapshot", value: true, metavar: "SNAPSHOT", help: "latest, or one snapshot ID when restoring exactly one service"},
+			{name: "from-host", value: true, metavar: "HOST", help: "read snapshots written by HOST (default: this host's host_id)"},
 			{name: "apply", help: "apply restored data after downloading it"},
 			{name: "start", help: "start selected Compose stacks after apply"},
 			{name: "yes", help: "confirm restore; required whenever stdin is not a TTY"},
@@ -139,6 +143,14 @@ var parserCommands = []command{
 		description: "Print the directory tree under PATH (default: the current directory) as versioned JSON Lines for the offline config editor. " +
 			"Only names and types are read, never file contents. Symlinks are listed but not followed; sockets, FIFOs and devices are left out.",
 		positionals: []positional{{name: "path", nargs: "?", help: "directory to list (default: .)"}}},
+	{name: "archive create", help: "create a passphrase-encrypted tar.gz archive",
+		positionals: []positional{{name: "path", nargs: "+", help: "file or directory to archive"}},
+		options:     []option{{name: "output", short: "-o", value: true, metavar: "FILE", required: true, help: "write a new archive to FILE"}}},
+	{name: "archive extract", help: "extract a passphrase-encrypted tar.gz archive into an empty directory",
+		positionals: []positional{{name: "archive", nargs: "1", help: "archive file to extract"}},
+		options:     []option{{name: "to", value: true, metavar: "DIR", required: true, help: "extract into a new or empty directory"}}},
+	{name: "archive list", help: "list the members of a passphrase-encrypted tar.gz archive",
+		positionals: []positional{{name: "archive", nargs: "1", help: "archive file to list"}}},
 	// Listed for the help; cli.Main hands "config ..." to configops.Command.
 	{name: "config",
 		help:        "export or import the age-encrypted disaster-recovery configs (config export, config import)",
@@ -149,10 +161,11 @@ var parserCommands = []command{
 		positionals: []positional{{name: "action", nargs: "1", help: "serve, passwd, 2fa or url; see backupctl web --help"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
 	{name: "install",
-		help: "install this binary as the active release, with its systemd units and helper image (run as root)",
+		help: "install this binary as the active release with its systemd units (run as root)",
 		description: "Install the running backupctl binary as a new release under /usr/local/lib/homelab-backup, " +
-			"with the systemd units and the helper Dockerfile and image. " +
-			"Installs the required APT packages first, creates /etc/homelab-backup with a new Restic password and an " +
+			"with the systemd units and helper Dockerfile. Builds the helper image when the container engine is available. " +
+			"Requires systemd. Installs missing rsync, restic and recommended tools with apt-get, dnf, zypper or pacman. " +
+			"Creates /etc/homelab-backup with a new Restic password and an " +
 			"example config.yaml when they are missing, and switches the release only after everything is ready. " +
 			"Timers are not enabled."},
 	{name: "uninstall",
@@ -282,11 +295,17 @@ func (c *command) usage() string {
 		if inGroup[o.name] {
 			continue
 		}
-		if o.value {
-			fmt.Fprintf(&b, " [--%s %s]", o.name, o.metavarName())
-		} else {
-			fmt.Fprintf(&b, " [--%s]", o.name)
+		value := "--" + o.name
+		if o.short != "" {
+			value = o.short
 		}
+		if o.value {
+			value += " " + o.metavarName()
+		}
+		if !o.required {
+			value = "[" + value + "]"
+		}
+		fmt.Fprint(&b, " ", value)
 	}
 	for _, group := range c.exclusive {
 		parts := make([]string, len(group))
@@ -301,6 +320,8 @@ func (c *command) usage() string {
 			fmt.Fprintf(&b, " [%s]", p.name)
 		case "*":
 			fmt.Fprintf(&b, " [%s ...]", p.name)
+		case "+":
+			fmt.Fprintf(&b, " %s [%s ...]", p.name, p.name)
 		default:
 			fmt.Fprintf(&b, " %s", p.name)
 		}
@@ -343,6 +364,9 @@ func (c *command) printHelp(w io.Writer) {
 		name := "--" + o.name
 		if o.value {
 			name += " " + o.metavarName()
+		}
+		if o.short != "" {
+			name = o.short + ", " + name
 		}
 		fmt.Fprintf(w, "  %-20s %s\n", name, o.help)
 	}
@@ -439,8 +463,16 @@ func (c *command) parse(argv []string) (*args, error) {
 			return nil, errHelp
 		}
 		if !strings.HasPrefix(arg, "--") {
-			extra = append(extra, arg)
-			continue
+			for _, o := range c.options {
+				if o.short == arg {
+					arg = "--" + o.name
+					break
+				}
+			}
+			if !strings.HasPrefix(arg, "--") {
+				extra = append(extra, arg)
+				continue
+			}
 		}
 		name, value, hasValue := strings.Cut(arg[2:], "=")
 		o, err := c.lookup(name, usage, prog)
@@ -488,7 +520,7 @@ func (c *command) parse(argv []string) (*args, error) {
 			p := open[0]
 			open = open[1:]
 			n := 1
-			if p.nargs == "*" {
+			if p.nargs == "*" || p.nargs == "+" {
 				n = len(chunk)
 			}
 			a.values[p.name] = chunk[:n]
@@ -498,8 +530,13 @@ func (c *command) parse(argv []string) (*args, error) {
 	}
 	var missing []string
 	for _, p := range open {
-		if p.nargs == "1" {
+		if p.nargs == "1" || p.nargs == "+" {
 			missing = append(missing, p.name)
+		}
+	}
+	for _, o := range c.options {
+		if o.required && a.value(o.name, "") == "" {
+			missing = append(missing, "--"+o.name)
 		}
 	}
 	if len(missing) > 0 {

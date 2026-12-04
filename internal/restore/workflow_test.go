@@ -8,18 +8,64 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/lock"
+	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/runner/runnertest"
 	"github.com/flier268/homelab-backup/internal/security"
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
+func TestRestoreQueriesSelectedHost(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, fromHost, host, selector, snapshot string
+	}{
+		{"default", "", "NEW", "latest", "latest"},
+		{"old latest", "OLD", "OLD", "latest", "latest"},
+		{"old explicit", "OLD", "OLD", id[:8], id},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			quiet(t)
+			fakeResticEnv(t, nil)
+			patch(t, &lockAcquire, func(string, lock.Options) (*lock.Lock, error) { return nil, nil })
+			patch(t, &ensurePrivateDirectory, func(path string) (string, error) { return path, nil })
+			patch(t, &diskFree, func(string) (int64, error) { return 2 * MinRestoreFreeBytes, nil })
+			patch(t, &newRestoreID, func() string { return "20260101-000000-000000001" })
+			patch(t, &prepareRestoredManifestFn, func(c types.GlobalConfig, _, _, _ string) (types.ServiceManifest, error) {
+				if c["host_id"] != "NEW" {
+					t.Errorf("manifest preparation saw host_id %v", c["host_id"])
+				}
+				return types.ServiceManifest{"service": "demo"}, nil
+			})
+			row := snapshotsJSON(t, map[string]any{"id": id, "hostname": tc.host, "tags": []any{"service:demo"}})
+			fake := runnertest.Install(t, &run).Push(row, nil)
+			want := [][]string{{"restic", "snapshots", "--json", "--host", tc.host}}
+			if tc.selector != "latest" {
+				fake.Push(row, nil)
+				want = append(want, []string{"restic", "snapshots", "--json", "--host", tc.host, "--tag", "service:demo"})
+			}
+			fake.Push(runner.Result{Stdout: `{"total_size":1}`}, nil).Push(runner.Result{}, nil)
+			want = append(want,
+				[]string{"restic", "stats", "--json", "--mode", "restore-size", "--host", tc.host, "--tag", "service:demo", tc.snapshot},
+				[]string{"restic", "restore", tc.snapshot, "--host", tc.host, "--tag", "service:demo", "--target", "/restore/demo/20260101-000000-000000001"},
+			)
+			c := types.GlobalConfig{"host_id": "NEW", "restore_root": "/restore"}
+			err := CmdRestore(c, RestoreArgs{Services: []string{"demo"}, Yes: true, Snapshot: tc.selector, FromHost: tc.fromHost})
+			if err != nil || !reflect.DeepEqual(fake.Argvs(), want) || c["host_id"] != "NEW" {
+				t.Fatalf("restore error %v, commands %v, host_id %v", err, fake.Argvs(), c["host_id"])
+			}
+		})
+	}
+}
+
 func TestRestoreDownloadWorkflowUsesDeterministicWorkspace(t *testing.T) {
 	out, _ := quiet(t)
 	var events []string
-	patch(t, &checkRestoreSpaceFn, func(types.GlobalConfig, string, string, bool) error {
+	patch(t, &checkRestoreSpaceFn, func(types.GlobalConfig, string, string, string, bool) error {
 		events = append(events, "space")
 		return nil
 	})
@@ -35,7 +81,7 @@ func TestRestoreDownloadWorkflowUsesDeterministicWorkspace(t *testing.T) {
 		events = append(events, "manifest "+policy)
 		return restored, nil
 	})
-	m, workspace, err := RestoreOne(types.GlobalConfig{"restore_root": "/restore", "host_id": "host"}, "demo", "latest", "keep", false)
+	m, workspace, err := RestoreOne(types.GlobalConfig{"restore_root": "/restore", "host_id": "host"}, "host", "demo", "latest", "keep", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +101,7 @@ func TestRestoreDownloadWorkflowUsesDeterministicWorkspace(t *testing.T) {
 	if out.String() != "Restored snapshot for demo: "+workspace+"\n" {
 		t.Fatalf("stdout = %q", out)
 	}
-	if _, _, err := RestoreOne(types.GlobalConfig{}, "../x", "latest", "keep", false); !errs.Is(err, errs.Invalid) {
+	if _, _, err := RestoreOne(types.GlobalConfig{}, "host", "../x", "latest", "keep", false); !errs.Is(err, errs.Invalid) {
 		t.Fatalf("invalid service: %v", err)
 	}
 }

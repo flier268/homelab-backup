@@ -2,7 +2,7 @@ package install
 
 // Tests of Install. Each runs the real
 // installer against a sandbox root in a temporary directory, with docker,
-// systemctl, apt-get and the release binary faked through the runner seam.
+// systemctl, package managers and the release binary faked through the runner seam.
 
 import (
 	"bytes"
@@ -84,6 +84,10 @@ type host struct {
 
 func newHost(t *testing.T) *host {
 	t.Helper()
+	toolPath(t, preinstalledTools()...)
+	for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "CONTAINER_HOST", "CONTAINER_CONNECTION"} {
+		t.Setenv(key, "")
+	}
 	h := &host{t: t, root: t.TempDir(), images: map[string]bool{}, active: map[string]bool{}, enabled: map[string]bool{}}
 	for _, dir := range []string{"usr/local/sbin", "etc/systemd/system", "run"} {
 		must(t, os.MkdirAll(filepath.Join(h.root, dir), 0o755))
@@ -117,6 +121,10 @@ func (h *host) handle(argv []string, opts runner.Options) (runner.Result, error)
 	switch {
 	case strings.HasSuffix(argv[0], "/backupctl") && len(argv) == 2 && argv[1] == "--version":
 		return runner.Result{Stdout: "backupctl " + version.Version + "\n"}, nil
+	case cmd == "docker info --format {{json .}}":
+		return runner.Result{Stdout: `{"SecurityOptions":[]}`}, nil
+	case strings.HasPrefix(cmd, "docker context inspect "):
+		return runner.Result{Stdout: `"unix:///var/run/docker.sock"`}, nil
 	case strings.HasPrefix(cmd, "docker build -t "):
 		h.images[argv[3]] = true
 	case strings.HasPrefix(cmd, "docker image inspect --format {{.Id}} "):
@@ -158,6 +166,29 @@ func commandError(argv []string) error {
 func (h *host) install() error {
 	h.t.Helper()
 	return Install()
+}
+
+func TestInstallDefersHelperWhenEngineIsUnavailable(t *testing.T) {
+	for _, step := range []string{"info", "build"} {
+		t.Run(step, func(t *testing.T) {
+			h := newHost(t)
+			h.fail = func(argv []string) error {
+				if argv[0] == "docker" && argv[1] == step {
+					if step == "info" {
+						return errs.FromOS(&os.PathError{Op: "exec", Path: "docker", Err: os.ErrNotExist})
+					}
+					return commandError(argv)
+				}
+				return nil
+			}
+			release := h.mustInstall()
+			if !isRegular(filepath.Join(release, "Dockerfile.volume-rsync")) ||
+				readFile(t, filepath.Join(release, "volume-helper-image")) != fmt.Sprintf("{\"tag\":\"%s\"}\n", tagOf(release)) ||
+				!strings.Contains(h.err.String(), "first named-volume use") {
+				t.Fatalf("missing lazy helper artifacts or warning: %s", h.err.String())
+			}
+		})
+	}
 }
 
 func (h *host) mustInstall() string {
@@ -273,13 +304,6 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 
 	dockerfile := filepath.Join(release, "Dockerfile.volume-rsync")
 	got := h.fake.Argvs()
-	wantPrefix := [][]string{
-		{"apt-get", "update"},
-		append([]string{"apt-get", "install", "-y"}, Packages...),
-	}
-	if !reflect.DeepEqual(got[:2], wantPrefix) {
-		t.Fatalf("first commands = %q", got[:2])
-	}
 	// The Dockerfile goes in on stdin with no build context: a snap docker
 	// CLI cannot see paths under /usr/local/lib.
 	stdin, err := io.ReadAll(h.fake.Calls[2].Opts.Stdin)
@@ -289,7 +313,9 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	if want, _ := os.ReadFile(dockerfile); len(want) == 0 || !bytes.Equal(stdin, want) {
 		t.Errorf("docker build stdin = %q, want the bundled Dockerfile", stdin)
 	}
-	wantRest := [][]string{
+	wantCommands := [][]string{
+		{"docker", "info", "--format", "{{json .}}"},
+		{"docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"},
 		{"docker", "build", "-t", tagOf(release), "-"},
 		{"docker", "image", "inspect", "--format", "{{.Id}}", tagOf(release)},
 		{"docker", "run", "--rm", "--network", "none", fmt.Sprintf("sha256:%064x", 1), "rsync", "--version"},
@@ -297,8 +323,8 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 		{"systemctl", "daemon-reload"},
 		{"systemctl", "try-restart", WebService},
 	}
-	if len(got) != 2+len(wantRest) || !reflect.DeepEqual(got[2:], wantRest) {
-		t.Errorf("commands = %q\nwant %q", got[2:], wantRest)
+	if !reflect.DeepEqual(got, wantCommands) {
+		t.Errorf("commands = %q\nwant %q", got, wantCommands)
 	}
 	if entries := h.libEntries(); !reflect.DeepEqual(entries, []string{"current", "install.lock", "releases"}) {
 		t.Errorf("library root holds %v", entries)
@@ -308,21 +334,6 @@ func TestInstallPublishesTheBinaryAsOneRelease(t *testing.T) {
 	}
 	if h.err.String() != "" {
 		t.Errorf("stderr = %q", h.err.String())
-	}
-}
-
-// The APT list includes age and has no Python or minisign.
-func TestInstallerInstallsNoPythonRuntime(t *testing.T) {
-	joined := " " + strings.Join(Packages, " ") + " "
-	for _, want := range []string{" age ", " restic ", " rsync ", " util-linux "} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("Packages lacks%s", want)
-		}
-	}
-	for _, unwanted := range []string{"python", "minisign", "pip"} {
-		if strings.Contains(joined, unwanted) {
-			t.Errorf("Packages contains %s", unwanted)
-		}
 	}
 }
 
