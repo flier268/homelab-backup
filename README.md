@@ -500,6 +500,24 @@ sudo backupctl config export --rotate configs/homelab-backup-configs.zip.age
   不接受此欄位。
   完整欄位、writer 判定與 Btrfs 限制請見網頁介面的指南。
 
+## 單檔加密備份
+
+在 Linux 上下載對應架構的 `backupctl` 執行檔後，可直接建立、查看及解開備份。這三個指令不需要安裝、設定檔或外部工具，也不要求 root。若要讀取受保護的檔案，或在還原時保留原始 UID、GID 並建立裝置檔，請使用 `sudo`。
+
+```bash
+sudo ./backupctl archive create /mnt/photos /home/me/notes.txt -o photos.tar.gz.age
+sudo ./backupctl archive extract photos.tar.gz.age --to /tmp/out
+./backupctl archive list photos.tar.gz.age
+```
+
+建立時須在終端機輸入兩次相同的通關密語，查看及解開時各輸入一次。備份檔須使用新檔名，解開的目的地須為新目錄或空目錄。絕對路徑會移除開頭的 `/`，例如 `/mnt/photos` 會還原到 `/tmp/out/mnt/photos`。
+
+備份採用標準的 age 加密與 tar.gz 格式。如果還原主機只有 `age` 和 GNU `tar`，可在空目錄裡執行下列指令。GNU tar 預設只還原 `user.*` 延伸屬性。如需還原其他延伸屬性（包含 POSIX ACL），請加上 `--xattrs-include='*'` 並使用具備所需權限的帳號。 [GNU tar 手冊](https://www.gnu.org/software/tar/manual/html_node/Extended-File-Attributes.html)
+
+```bash
+age -d photos.tar.gz.age | tar --xattrs -xzpf -
+```
+
 ## 手動備份與空間保護
 
 ```bash

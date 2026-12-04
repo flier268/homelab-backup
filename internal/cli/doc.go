@@ -11,5 +11,7 @@
 // The "inventory" subcommand prints treelist's directory listing for the
 // config editor and needs neither root, config nor the lock.
 //
-// Allowed internal imports: backup, config, configops, errs, install, lock, maintenance, restore, runner, stdio, treelist, types, upgrade, version, web.
+// The "archive" subcommands also run before the root check, config and lock.
+//
+// Allowed internal imports: archive, backup, config, configops, errs, install, lock, maintenance, restore, runner, stdio, treelist, types, upgrade, version, web.
 package cli

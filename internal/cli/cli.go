@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/flier268/homelab-backup/internal/archive"
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/config"
 	"github.com/flier268/homelab-backup/internal/configops"
@@ -184,6 +185,14 @@ func undelivered(err error) error {
 }
 
 func dispatch(a *args) error {
+	switch a.cmd {
+	case "archive create":
+		return archive.Create(a.list("path"), a.value("output", ""))
+	case "archive extract":
+		return archive.Extract(a.one("archive"), a.value("to", ""))
+	case "archive list":
+		return archive.List(a.one("archive"))
+	}
 	if a.cmd == "inventory" {
 		// Reads only names and lstat metadata, so it works for whoever
 		// runs it in the service directory: no root, no config and no
