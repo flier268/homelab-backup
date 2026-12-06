@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/web/auth"
 	"github.com/flier268/homelab-backup/internal/web/tasks"
 )
@@ -133,8 +134,8 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 		}
 	}
 	if !tasks.ReadOnly(spec.Kind) {
-		if busy := s.lockBusy(); busy != "" {
-			writeError(w, http.StatusConflict, busy)
+		if holder := s.lockBusy(); holder != nil {
+			writeLockBusy(w, holder, "")
 			return
 		}
 	}
@@ -253,19 +254,53 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ string, _
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }
 
-// lockBusy describes the holder of the global lock, or returns "". A
-// writer task would otherwise wait for it (backup waits for hours behind
-// a running backup) while blocking every other writer task.
-func (s *Server) lockBusy() string {
-	c, err := s.loadConfig()
-	if err != nil {
-		return "" // the task itself reports the broken config
-	}
-	holder, err := s.lockHolder(str(c["lock_file"]))
-	if err != nil || holder == nil {
+// lockHolderDetail formats a non-nil HolderInfo as " (PID ... since ...)",
+// omitting zero PID or empty start time.
+func lockHolderDetail(holder *lock.HolderInfo) string {
+	if holder == nil {
 		return ""
 	}
-	return fmt.Sprintf("a backup, check or maintenance is running (PID %d since %s); try again when it has finished", holder.PID, holder.Started)
+	switch {
+	case holder.PID > 0 && holder.Started != "":
+		return fmt.Sprintf(" (PID %d since %s)", holder.PID, holder.Started)
+	case holder.PID > 0:
+		return fmt.Sprintf(" (PID %d)", holder.PID)
+	case holder.Started != "":
+		return fmt.Sprintf(" (since %s)", holder.Started)
+	default:
+		return ""
+	}
+}
+
+// lockBusy returns the holder of the global lock, or nil when it is free.
+// A writer task would otherwise wait for it (backup waits for hours behind
+// a running backup) while blocking every other writer task.
+func (s *Server) lockBusy() *lock.HolderInfo {
+	c, err := s.loadConfig()
+	if err != nil {
+		return nil // the task itself reports the broken config
+	}
+	holder, err := s.lockHolder(str(c["lock_file"]))
+	if err != nil {
+		return nil
+	}
+	return holder
+}
+
+// lockBusyMessage describes a held global lock; extra (" and reads this
+// file") goes before the advice to retry.
+func lockBusyMessage(holder *lock.HolderInfo, extra string) string {
+	return "a backup, check or maintenance is running" + lockHolderDetail(holder) + extra + "; try again when it has finished"
+}
+
+// writeLockBusy answers 409 with lock_busy and, when known, the holder, so
+// the browser can tell a held lock from other conflicts.
+func writeLockBusy(w http.ResponseWriter, holder *lock.HolderInfo, extra string) {
+	body := map[string]any{"error": lockBusyMessage(holder, extra), "lock_busy": true}
+	if holder != nil {
+		body["lock"] = LockInfo{PID: holder.PID, Started: holder.Started}
+	}
+	writeJSON(w, http.StatusConflict, body)
 }
 
 // cancelChildTasks ends the tasks of the child executor when the server

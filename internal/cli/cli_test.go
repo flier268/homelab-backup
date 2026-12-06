@@ -262,8 +262,8 @@ func TestMainReloadsConfigIfLockFileChangesBeforeAcquisition(t *testing.T) {
 	tracking := &trackingLock{}
 	tracking.install(t)
 	var got []types.GlobalConfig
-	patchCommand(t, "services", func(c types.GlobalConfig, _ *args) error { got = append(got, c); return nil })
-	if code := Main([]string{"services"}); code != 0 {
+	patchCommand(t, "backup", func(c types.GlobalConfig, _ *args) error { got = append(got, c); return nil })
+	if code := Main([]string{"backup"}); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	if !reflect.DeepEqual(tracking.paths, []string{"/run/old.lock", "/run/current.lock"}) || loads != 2 {
@@ -413,9 +413,31 @@ func runLocked(t *testing.T, err error) (int, string) {
 	patch(t, &lockFile, func() (string, error) { return "/run/x.lock", nil })
 	patch(t, &cfg, func() (types.GlobalConfig, error) { return types.GlobalConfig{"lock_file": "/run/x.lock"}, nil })
 	(&trackingLock{}).install(t)
-	patchCommand(t, "services", func(types.GlobalConfig, *args) error { return err })
+	patchCommand(t, "backup", func(types.GlobalConfig, *args) error { return err })
 	_, errOut := capture(t)
-	return Main([]string{"services"}), errOut.String()
+	return Main([]string{"backup"}), errOut.String()
+}
+
+func TestReadOnlyCommandsBypassGlobalLock(t *testing.T) {
+	patch(t, &geteuid, func() int { return 0 })
+	patch(t, &lockFile, mustNotCall[string](t, "config_lock_file"))
+	refuseLock(t)
+	want := types.GlobalConfig{"host_id": "h", "docker_command": "docker"}
+	patch(t, &cfg, func() (types.GlobalConfig, error) { return want, nil })
+	for _, tc := range []struct {
+		key  string
+		argv []string
+	}{
+		{"services", []string{"services"}},
+		{"validate", []string{"validate"}},
+		{"repo test", []string{"repo", "test"}},
+	} {
+		var got types.GlobalConfig
+		patchCommand(t, tc.key, func(c types.GlobalConfig, _ *args) error { got = c; return nil })
+		if code := Main(tc.argv); code != 0 || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: exit %d, cfg %+v", tc.argv, code, got)
+		}
+	}
 }
 
 func TestErrorToExitMapping(t *testing.T) {

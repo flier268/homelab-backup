@@ -4,6 +4,7 @@
 
 import { ApiError, apiRequest, apiRequestWithETag } from '../api/client'
 import type { Dashboard, FileDoc, ManifestList } from '../api/types'
+import { formatTime } from './format'
 
 /** The If-Match value of a file that does not exist yet. */
 export const ABSENT = 'absent'
@@ -38,12 +39,41 @@ export async function saveFile(target: FileTarget, content: string, etag: string
   return data
 }
 
+export interface LockHolder {
+  pid: number
+  started: string
+}
+
 export type SaveFailure =
   | { kind: 'stale'; message: string; current: string | null }
   | { kind: 'invalid'; message: string; problems: string[] }
-  | { kind: 'locked'; message: string }
+  | { kind: 'locked'; message: string; lock: LockHolder | null }
   | { kind: 'signed-out' }
   | { kind: 'other'; message: string }
+
+/** Extracts the global lock holder from a 409 error response, if present. */
+export function lockHolderFromError(error: ApiError): LockHolder | null {
+  const raw = error.details.lock
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const rec = raw as Record<string, unknown>
+  const pid = typeof rec.pid === 'number' && Number.isFinite(rec.pid) && rec.pid > 0 ? rec.pid : 0
+  const started = typeof rec.started === 'string' ? rec.started : ''
+  return pid > 0 || started !== '' ? { pid, started } : null
+}
+
+/** Whether a 409 ApiError is caused by the global lock being held. */
+export function isLockBusyError(error: ApiError): boolean {
+  return error.status === 409 && error.details.lock_busy === true
+}
+
+/** Formats lock holder details for display, or "" when unknown. */
+export function formatLockHolder(lock: LockHolder | null | undefined): string {
+  if (!lock) return ''
+  if (lock.pid > 0 && lock.started) return `（PID ${lock.pid}，開始於 ${formatTime(lock.started)}）`
+  if (lock.pid > 0) return `（PID ${lock.pid}）`
+  if (lock.started) return `（開始於 ${formatTime(lock.started)}）`
+  return ''
+}
 
 /** What went wrong with a write, for the save panel. */
 export function classifySaveError(error: unknown): SaveFailure {
@@ -54,7 +84,10 @@ export function classifySaveError(error: unknown): SaveFailure {
     case 401:
       return { kind: 'signed-out' }
     case 409:
-      return { kind: 'locked', message: error.message }
+      if (isLockBusyError(error)) {
+        return { kind: 'locked', message: error.message, lock: lockHolderFromError(error) }
+      }
+      return { kind: 'other', message: error.message }
     case 412:
       return { kind: 'stale', message: error.message, current: error.etag }
     case 422:

@@ -5,8 +5,7 @@ import { apiRequest } from '../../api/client'
 import type { TaskInfo } from '../../api/types'
 import { routeHash } from '../../composables/useHashNavigation'
 import type { SetupStep } from '../../domain/setup'
-import { runTask, statusTag } from '../../domain/tasks'
-import { secretErrorText } from '../storage/secretError'
+import { runTask, statusTag, taskErrorText, timerErrorText } from '../../domain/tasks'
 
 defineProps<{ step: SetupStep; services: string[] }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -25,7 +24,7 @@ async function backup(): Promise<void> {
     if (info.exit_code === 0) ElMessage.success('第一次備份完成')
     emit('changed')
   } catch (e) {
-    error.value = secretErrorText(e)
+    error.value = taskErrorText(e)
   } finally {
     busy.value = false
   }
@@ -39,7 +38,7 @@ async function enableTimer(): Promise<void> {
     ElMessage.success('已啟用備份排程')
     emit('changed')
   } catch (e) {
-    error.value = secretErrorText(e)
+    error.value = timerErrorText(e)
   } finally {
     busy.value = false
   }

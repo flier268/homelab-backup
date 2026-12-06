@@ -251,6 +251,17 @@ func dispatch(a *args) error {
 		return cmdStatus(c, maintenance.StatusArgs{MaxAge: a.value("max-age", ""), Notify: a.flag("notify")})
 	}
 	command := commands[a.cmd]
+	if !needsGlobalLock(a.cmd) {
+		c, err := cfg()
+		if err != nil {
+			return err
+		}
+		dockerCommand, _ := c["docker_command"].(string)
+		previous := runner.DockerCommand()
+		runner.SetDockerCommand(dockerCommand)
+		defer runner.SetDockerCommand(previous)
+		return command(c, a)
+	}
 	opts := lock.Options{NonBlocking: nonblockingRequested(a), Retries: lockRetries(a)}
 	for {
 		selected, err := lockFile()
@@ -291,6 +302,17 @@ func absPath(p string) string {
 		return abs
 	}
 	return filepath.Clean(p)
+}
+
+// needsGlobalLock reports whether cmd serialises on the global lock.
+// Read-only commands (services, validate, repo test) must run even when
+// another backup, check, or maintenance process holds the lock.
+func needsGlobalLock(cmd string) bool {
+	switch cmd {
+	case "services", "validate", "repo test":
+		return false
+	}
+	return true
 }
 
 // nonblockingRequested reports whether the command must not wait for the

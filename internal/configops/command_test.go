@@ -707,6 +707,93 @@ func lockFree(t *testing.T, path string) bool {
 	return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil
 }
 
+func TestAcquireLockWritesHolderLineAndClearsOnRelease(t *testing.T) {
+	s := newSandbox(t)
+	path := filepath.Join(s.lockDir, "held.lock")
+	lock, err := acquireLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readText(t, path)
+	wantPrefix := "pid=" + strconv.Itoa(os.Getpid()) + " started="
+	if !strings.HasPrefix(got, wantPrefix) || !strings.HasSuffix(got, "\n") {
+		t.Fatalf("holder line = %q", got)
+	}
+	stamp := strings.TrimPrefix(strings.TrimSuffix(got, "\n"), wantPrefix)
+	if _, err := time.Parse("2006-01-02T15:04:05.999999999Z07:00", stamp); err != nil {
+		t.Fatalf("started %q: %v", stamp, err)
+	}
+	lock.release()
+	if got := readText(t, path); got != "" {
+		t.Fatalf("after release = %q", got)
+	}
+	if !lockFree(t, path) {
+		t.Fatal("lock still held after release")
+	}
+}
+
+func TestAcquireLockAnnouncesWaitForHeldLock(t *testing.T) {
+	s := newSandbox(t)
+	path := filepath.Join(s.lockDir, "busy.lock")
+	holder, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Flock(int(holder.Fd()), unix.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.WriteString("pid=4242 started=2026-12-03T11:00:00+00:00\n"); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { holder.Close() })
+	held, err := acquireLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.release()
+	want := "Waiting for the global lock " + path + " (PID 4242 since 2026-12-03T11:00:00+00:00)"
+	if !strings.Contains(s.err.String(), want) {
+		t.Fatalf("stderr = %q", s.err.String())
+	}
+}
+
+func TestConfigBackupDoesNotHoldGlobalLockWhilePrompting(t *testing.T) {
+	s := newSandbox(t)
+	holder, err := os.OpenFile(defaultLockFile, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Flock(int(holder.Fd()), unix.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	s.input("q\n")
+	if err := Backup(nil); err != nil || !strings.HasSuffix(s.out.String(), "Cancelled.\n") {
+		holder.Close()
+		t.Fatalf("cancel while locked: %v %q", err, s.out.String())
+	}
+	holder.Close()
+
+	fakeAge(t, `while [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; echo ciphertext > "$1"; }; shift; done`+"\n")
+	promptChecked := false
+	patch(t, &readRecipient, func() (string, error) {
+		if !lockFree(t, defaultLockFile) {
+			t.Error("global lock held while prompting for recipient")
+		}
+		promptChecked = true
+		return "ssh-ed25519 AAAAtest", nil
+	})
+	s.input("2\n")
+	if err := Backup(nil); err != nil {
+		t.Fatalf("timestamped backup: %v", err)
+	}
+	if !promptChecked {
+		t.Fatal("readRecipient was not called")
+	}
+	if !lockFree(t, defaultLockFile) {
+		t.Fatal("global lock held after backup finished")
+	}
+}
+
 // Exit status 75 (publication state uncertain) reaches the caller.
 func TestUncertainPublicationExits75(t *testing.T) {
 	s := newSandbox(t)

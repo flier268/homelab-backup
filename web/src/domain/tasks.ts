@@ -1,9 +1,10 @@
 // Task kinds, labels and the command a task runs, mirroring
 // internal/web/tasks (Argv) so the dialog can preview it.
 
-import { apiRequest } from '../api/client'
+import { ApiError, apiRequest } from '../api/client'
 import type { DestructiveKind, TaskInfo, TaskKind, TaskRequest, TaskStatus } from '../api/types'
 import { routeHash } from '../composables/useHashNavigation'
+import { formatLockHolder, isLockBusyError, lockHolderFromError } from './files'
 
 export const TASK_KINDS: { kind: TaskKind; label: string; hint: string }[] = [
   { kind: 'backup', label: '立即備份', hint: '不選服務時備份全部已啟用的服務。' },
@@ -127,3 +128,22 @@ export async function runTask(
 
 /** The exit status "backupctl repo test" uses for an uninitialised repository. */
 export const REPO_TEST_UNINITIALISED = 10
+
+/** The message to show when starting a task fails ("" for an ended session). */
+export function taskErrorText(e: unknown): string {
+  if (e instanceof ApiError && e.status === 401) return ''
+  if (e instanceof ApiError && isLockBusyError(e)) {
+    return `備份、檢查或維護正在執行${formatLockHolder(lockHolderFromError(e))}，請於完成後再啟動任務。`
+  }
+  if (e instanceof ApiError && e.status === 409) return `目前無法啟動任務：${e.message}`
+  return e instanceof Error ? e.message : String(e)
+}
+
+/** The message to show when toggling a systemd timer fails ("" for an ended session). */
+export function timerErrorText(e: unknown): string {
+  if (e instanceof ApiError && e.status === 401) return ''
+  if (e instanceof ApiError && e.status === 409 && e.message.includes('backup successfully first')) {
+    return '請先手動成功執行一次備份，再啟用備份排程。'
+  }
+  return e instanceof Error ? e.message : String(e)
+}

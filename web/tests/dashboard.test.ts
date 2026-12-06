@@ -52,6 +52,22 @@ describe('DashboardView', () => {
     expect(wrapper.text()).not.toContain('備份排程未啟用')
     wrapper.unmount()
   })
+
+  it('shows lslocks hint when the lock file has no holder metadata', async () => {
+    installFakeApi({
+      'GET /api/dashboard': () => ({
+        status: 200,
+        body: dashboardFixture({
+          lock: { pid: 0, started: '' },
+        }),
+      }),
+    })
+    const wrapper = mount(DashboardView, { props: { pollMs: 0 }, global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('PID —，開始於 —')
+    expect(wrapper.text()).toContain('sudo lslocks | grep backupctl.lock')
+    wrapper.unmount()
+  })
 })
 
 describe('SnapshotsView', () => {

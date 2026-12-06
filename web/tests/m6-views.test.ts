@@ -104,7 +104,7 @@ describe('M6 views', () => {
     signedInApi({
       'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [] } }),
       'GET /api/config': () => ({ status: 200, body: { path: 'c', exists: true, content: config, etag: 'e1' } }),
-      'PUT /api/config': () => ({ status: 409, body: { error: 'a backup is running' } }),
+      'PUT /api/config': () => ({ status: 409, body: { error: 'a backup is running', lock_busy: true } }),
     })
     await mountApp('#/editor/overview')
     button('從伺服器開啟').click()

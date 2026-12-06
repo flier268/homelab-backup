@@ -88,7 +88,7 @@ describe('rclone wizard helpers', () => {
   it('explains server errors', () => {
     expect(wizardErrorText(new ApiError(401, 'x'))).toBe('')
     expect(wizardErrorText(new ApiError(409, 'rclone_config is not set in config.yaml; set it there first'))).toContain('rclone_config')
-    expect(wizardErrorText(new ApiError(409, 'a backup, check or maintenance is running and reads this file; try again when it has finished'))).toContain('備份')
+    expect(wizardErrorText(new ApiError(409, 'a backup, check or maintenance is running and reads this file; try again when it has finished', null, [], null, { lock_busy: true }))).toContain('備份')
     expect(wizardErrorText(new ApiError(409, 'rclone is not waiting for a login'))).toContain('沒有在等待登入')
     expect(wizardErrorText(new ApiError(503, 'the configuration cannot be loaded: boom'))).toContain('全域設定')
     expect(wizardErrorText(new ApiError(503, 'cannot start rclone'))).toContain('貼上')

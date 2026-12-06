@@ -20,5 +20,5 @@
 //     run as the output user in a separate process (runuser), so root
 //     never opens a pathname the user chose.
 //
-// Allowed internal imports: config, errs, restic, runner, stdio.
+// Allowed internal imports: config, errs, lock, restic, runner, stdio.
 package configops

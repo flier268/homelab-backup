@@ -256,7 +256,7 @@ func TestWriterTasksWaitForNoOne(t *testing.T) {
 	h.server.lockHolder = func(string) (*lock.HolderInfo, error) {
 		return &lock.HolderInfo{PID: 77, Started: "2026-12-03T03:00:00+00:00"}, nil
 	}
-	if code, body := h.post("/api/tasks", `{"kind":"backup"}`, cookie, csrf); code != 409 || !strings.Contains(body["error"].(string), "PID 77") {
+	if code, body := h.post("/api/tasks", `{"kind":"backup"}`, cookie, csrf); code != 409 || !strings.Contains(body["error"].(string), "PID 77") || body["lock_busy"] != true {
 		t.Fatalf("%d %v", code, body)
 	}
 	if code, _ := h.post("/api/tasks", `{"kind":"validate"}`, cookie, csrf); code != 201 {
@@ -264,5 +264,20 @@ func TestWriterTasksWaitForNoOne(t *testing.T) {
 	}
 	if len(exec.launched) != 1 {
 		t.Fatal(exec.launched)
+	}
+}
+
+func TestLockBusyOmitsMissingHolderFields(t *testing.T) {
+	for _, tc := range []struct {
+		holder lock.HolderInfo
+		want   string
+	}{
+		{lock.HolderInfo{}, "a backup, check or maintenance is running; try again when it has finished"},
+		{lock.HolderInfo{PID: 88}, "a backup, check or maintenance is running (PID 88); try again when it has finished"},
+		{lock.HolderInfo{Started: "2026-12-03T03:00:00+00:00"}, "a backup, check or maintenance is running (since 2026-12-03T03:00:00+00:00); try again when it has finished"},
+	} {
+		if got := lockBusyMessage(&tc.holder, ""); got != tc.want {
+			t.Errorf("%+v: %q", tc.holder, got)
+		}
 	}
 }

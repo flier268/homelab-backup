@@ -3,7 +3,9 @@ import { ref } from 'vue'
 import { ApiError, apiRequest, apiRequestWithETag, apiText, configureClient } from '../src/api/client'
 import type { FileDoc } from '../src/api/types'
 import { useFileSave, type ServerSource } from '../src/composables/useFileSave'
-import { classifySaveError, hasComments, lineDiff, saveFile, waitForLockFree } from '../src/domain/files'
+import { classifySaveError, formatLockHolder, hasComments, lineDiff, saveFile, waitForLockFree } from '../src/domain/files'
+import { taskErrorText, timerErrorText } from '../src/domain/tasks'
+import { secretErrorText } from '../src/components/storage/secretError'
 import { dashboardFixture, installFakeApi } from './helpers/fakeApi'
 
 afterEach(() => {
@@ -56,7 +58,22 @@ describe('save outcomes', () => {
   it('classifies the write errors', () => {
     expect(classifySaveError(new ApiError(412, 'changed', null, [], 'cur'))).toEqual({ kind: 'stale', message: 'changed', current: 'cur' })
     expect(classifySaveError(new ApiError(422, 'bad', null, ['x']))).toEqual({ kind: 'invalid', message: 'bad', problems: ['x'] })
-    expect(classifySaveError(new ApiError(409, 'busy')).kind).toBe('locked')
+    expect(classifySaveError(new ApiError(409, 'a backup is running')).kind).toBe('other')
+    expect(classifySaveError(new ApiError(409, 'another conflict'))).toEqual({ kind: 'other', message: 'another conflict' })
+    expect(
+      classifySaveError(
+        new ApiError(409, 'a backup is running', null, [], null, {
+          lock_busy: true,
+          lock: { pid: 4242, started: '2026-12-03T11:00:00Z' },
+        }),
+      ),
+    ).toEqual({
+      kind: 'locked',
+      message: 'a backup is running',
+      lock: { pid: 4242, started: '2026-12-03T11:00:00Z' },
+    })
+    expect(formatLockHolder({ pid: 4242, started: '' })).toBe('（PID 4242）')
+    expect(formatLockHolder({ pid: 0, started: '' })).toBe('')
     expect(classifySaveError(new ApiError(401, 'gone')).kind).toBe('signed-out')
     expect(classifySaveError(new Error('boom'))).toEqual({ kind: 'other', message: 'boom' })
   })
@@ -147,7 +164,7 @@ describe('useFileSave', () => {
   it('retries a 409 with the same If-Match once the lock is free', async () => {
     const { source, yaml } = setup()
     const save = vi.fn()
-      .mockRejectedValueOnce(new ApiError(409, 'busy'))
+      .mockRejectedValueOnce(new ApiError(409, 'busy', null, [], null, { lock_busy: true }))
       .mockResolvedValueOnce(doc('a: 2\n', 'e2'))
     const wait = vi.fn(async () => true)
     const s = useFileSave(source, yaml, { save, wait })
@@ -156,5 +173,31 @@ describe('useFileSave', () => {
     expect(await s.saveWhenUnlocked()).toBe(true)
     expect(save.mock.calls.map((c) => c[2])).toEqual(['e1', 'e1'])
     expect(s.waiting.value).toBe(false)
+  })
+})
+
+describe('error helpers', () => {
+  it('classifies secretErrorText 409 variants accurately', () => {
+    expect(
+      secretErrorText(
+        new ApiError(409, 'busy', null, [], null, {
+          lock_busy: true,
+          lock: { pid: 4242, started: '' },
+        }),
+      ),
+    ).toBe('備份、檢查或維護正在執行（PID 4242），請稍後再試。')
+    expect(secretErrorText(new ApiError(409, 'rclone_config is not set in config.yaml'))).toContain('設定編輯器')
+    expect(secretErrorText(new ApiError(409, 'no password', null, [], null, { no_password: true }))).toContain('passkey')
+    expect(secretErrorText(new ApiError(409, 'some other 409'))).toBe('some other 409')
+  })
+
+  it('formats taskErrorText and timerErrorText without misreporting lock errors', () => {
+    expect(taskErrorText(new ApiError(401, 'expired'))).toBe('')
+    expect(taskErrorText(new ApiError(409, 'task T is still running'))).toBe('目前無法啟動任務：task T is still running')
+    expect(timerErrorText(new ApiError(401, 'expired'))).toBe('')
+    expect(timerErrorText(new ApiError(409, 'run a backup successfully first (a manual backup task)'))).toBe(
+      '請先手動成功執行一次備份，再啟用備份排程。',
+    )
+    expect(timerErrorText(new ApiError(409, 'other timer error'))).toBe('other timer error')
   })
 })

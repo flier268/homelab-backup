@@ -6,6 +6,7 @@
 
 import { ApiError, apiRequest } from '../api/client'
 import type { RcloneProvider, RcloneWizardQuestion, RcloneWizardStep, SecretWritten } from '../api/types'
+import { formatLockHolder, isLockBusyError, lockHolderFromError } from './files'
 
 /** A remote name rclone and the server accept (storage.go rcloneName). */
 export const RCLONE_REMOTE_NAME = /^[\p{L}\p{N}_.+@]([\p{L}\p{N}_.+@ -]*[\p{L}\p{N}_.+@-])?$/u
@@ -97,7 +98,7 @@ export function wizardErrorText(e: unknown): string {
       if (e.message.includes('still has questions')) return 'rclone 還有問題沒回答完。'
       if (e.message.includes('moved on')) return '精靈已在其他分頁繼續，已重新載入目前的問題。'
       if (e.message.includes('not waiting for a login')) return 'rclone 目前沒有在等待登入，已重新載入目前的步驟。'
-      if (/lock|held|running/i.test(e.message)) return '備份、檢查或維護正在執行，暫時無法寫入 rclone.conf，請稍後再試。'
+      if (isLockBusyError(e)) return `備份、檢查或維護正在執行${formatLockHolder(lockHolderFromError(e))}，暫時無法寫入 rclone.conf，請稍後再試。`
       return e.message
     case 412:
       return 'rclone.conf 在頁面載入後被修改過，已重新載入，請再按一次寫入。'

@@ -3,7 +3,7 @@ import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api/client'
 import type { CronPreview, ManifestFile, ScheduleEdit } from '../../api/types'
-import { classifySaveError, loadFile, type SaveFailure } from '../../domain/files'
+import { classifySaveError, formatLockHolder, loadFile, type SaveFailure } from '../../domain/files'
 import { formatTime } from '../../domain/format'
 import {
   debounce,
@@ -119,7 +119,7 @@ async function save(): Promise<void> {
       type="error"
       :closable="false"
       show-icon
-      :title="failure.kind === 'stale' ? '檔案在載入後被修改過，請重新載入後再改。' : failure.kind === 'locked' ? '備份或維護正在執行，請稍後再儲存。' : failure.message"
+      :title="failure.kind === 'stale' ? '檔案在載入後被修改過，請重新載入後再改。' : failure.kind === 'locked' ? `備份或維護正在執行${formatLockHolder(failure.lock)}，請稍後再儲存。` : failure.message"
     >
       <ul v-if="failure.kind === 'invalid'" class="problem-list">
         <li v-for="p in failure.problems" :key="p">{{ p }}</li>

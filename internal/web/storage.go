@@ -189,7 +189,7 @@ func (s *Server) writeSecret(w http.ResponseWriter, r *http.Request, path string
 	}
 	content, buildErr := build(current)
 	validate := func([]byte) error { return buildErr }
-	if !s.commit(w, r, path, action, []byte(current), version != absentETag, content, validate) {
+	if !s.commit(w, r, path, action, true, []byte(current), version != absentETag, content, validate) {
 		return
 	}
 	version, modified, _ := secretVersion(path)

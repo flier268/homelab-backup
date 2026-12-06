@@ -2,7 +2,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import type { DocumentKind, ValidationIssue } from '../../domain/types'
-import { targetLabel } from '../../domain/files'
+import { formatLockHolder, targetLabel } from '../../domain/files'
 import { useFileSave, type ServerSource } from '../../composables/useFileSave'
 import DiffDialog from './DiffDialog.vue'
 
@@ -152,7 +152,7 @@ function download(): void {
           type="warning"
           :closable="false"
           show-icon
-          title="備份、檢查或維護正在執行，現在不能寫入設定。草稿仍保留著。"
+          :title="`備份、檢查或維護正在執行${formatLockHolder(failure.lock)}，現在不能寫入設定。草稿仍保留著。`"
         >
           <div class="button-row top-gap">
             <el-button v-if="!waiting" size="small" type="primary" :disabled="issues.length > 0 || checking" @click="waitAndSave">儲存於鎖釋放後</el-button>

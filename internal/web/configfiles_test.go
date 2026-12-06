@@ -334,6 +334,72 @@ func TestScheduleEditKeepsTheRestOfTheFile(t *testing.T) {
 	}
 }
 
+func TestGlobalLockBlocksConfigAndManifestButAllowsSchedule(t *testing.T) {
+	f := newFilesFixture(t)
+	if err := os.WriteFile(f.cfg, []byte(f.configText("a")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(f.lockFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(f.lockFile, unix.O_RDWR|unix.O_CREAT, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Flock(fd, unix.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	line := "pid=4242 started=2026-12-03T11:00:00+00:00\n"
+	if err := unix.Ftruncate(fd, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unix.Pwrite(fd, []byte(line), 0); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgETag := etagOf([]byte(f.configText("a")))
+	w := f.do(req{
+		method:  "PUT",
+		path:    "/api/config",
+		body:    fmt.Sprintf(`{"content":%q}`, f.configText("b")),
+		cookie:  f.cookie,
+		headers: map[string]string{csrfHeader: f.csrf, "If-Match": `"` + cfgETag + `"`},
+	})
+	if w.Code != 409 {
+		t.Fatalf("config under lock: %d %s", w.Code, w.Body)
+	}
+	var busy struct {
+		Error    string    `json:"error"`
+		LockBusy bool      `json:"lock_busy"`
+		Lock     *LockInfo `json:"lock"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &busy); err != nil {
+		t.Fatal(err)
+	}
+	if !busy.LockBusy || busy.Lock == nil || busy.Lock.PID != 4242 || !strings.Contains(busy.Error, "PID 4242") {
+		t.Fatalf("busy body = %+v", busy)
+	}
+
+	schedGot := f.call("PUT", "/api/manifest/schedule?dir=app", etagOf([]byte(appManifest)), ScheduleEdit{Cron: "30 3 * * *", Enabled: false})
+	if schedGot.Code != 200 {
+		t.Fatalf("schedule under lock: %+v", schedGot)
+	}
+	manifestPath := filepath.Join(f.services, "app", "backup.yaml")
+	if !strings.Contains(readFile(t, manifestPath), "enabled: false") {
+		t.Fatalf("schedule update not persisted:\n%s", readFile(t, manifestPath))
+	}
+
+	updatedManifest := strings.Replace(schedGot.Doc.Content, "name: App", "name: App Updated", 1)
+	manGot := f.call("PUT", "/api/manifest?dir=app", schedGot.ETag, fileWrite{updatedManifest})
+	if manGot.Code != 409 {
+		t.Fatalf("manifest under lock: %+v", manGot)
+	}
+	if strings.Contains(readFile(t, manifestPath), "name: App Updated") {
+		t.Fatalf("manifest written under lock:\n%s", readFile(t, manifestPath))
+	}
+}
+
 func TestReplaceTopLevel(t *testing.T) {
 	block := "schedule:\n  enabled: false\n"
 	for _, tc := range []struct{ name, in, want string }{

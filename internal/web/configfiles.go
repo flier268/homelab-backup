@@ -88,7 +88,7 @@ func ifMatch(r *http.Request) string {
 // writeEditable is the write path for config files the browser edits as
 // text: If-Match must equal the current content's ETag (412 otherwise:
 // someone else changed the file), then commit.
-func (s *Server) writeEditable(w http.ResponseWriter, r *http.Request, path, action string, content []byte, validate func([]byte) error) {
+func (s *Server) writeEditable(w http.ResponseWriter, r *http.Request, path, action string, requireGlobalLock bool, content []byte, validate func([]byte) error) {
 	content = normalizeNewlines(content)
 	if len(content) > maxConfigFile {
 		writeError(w, http.StatusRequestEntityTooLarge, "the file is too large")
@@ -106,7 +106,7 @@ func (s *Server) writeEditable(w http.ResponseWriter, r *http.Request, path, act
 		writeError(w, http.StatusPreconditionFailed, "the file changed since it was loaded (by the CLI, an editor or another browser); reload it and apply your changes again")
 		return
 	}
-	if !s.commit(w, r, path, action, current, etag != absentETag, content, validate) {
+	if !s.commit(w, r, path, action, requireGlobalLock, current, etag != absentETag, content, validate) {
 		return
 	}
 	newETag := etagOf(content)
@@ -124,29 +124,34 @@ func normalizeNewlines(data []byte) []byte {
 // precondition, holding writeMu. It writes the error response itself and
 // reports success:
 //  1. validate must accept the new content (422);
-//  2. the global lock must be free (409: a backup or maintenance reads
-//     these files; the browser keeps the draft and can retry);
+//  2. when requireGlobalLock is true, the global lock must be free (409:
+//     a backup or maintenance reads these files; the browser keeps the
+//     draft and can retry);
 //  3. the old version (current, when existed) is kept as
 //     NAME.bak.TIMESTAMP, the newest 5;
 //  4. the new content is written atomically (0600, fsync);
 //  5. it is read back and compared.
 //
 // The audit record names the previous version's file, never the content.
-func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action string, current []byte, existed bool, content []byte, validate func([]byte) error) bool {
+func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action string, requireGlobalLock bool, current []byte, existed bool, content []byte, validate func([]byte) error) bool {
 	if err := validate(content); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, writeProblem{Error: "the file is not valid; nothing was written", Problems: []string{err.Error() + errs.Suggestion(err)}})
 		return false
 	}
-	held, err := lock.Acquire(s.lockPath(), lock.Options{NonBlocking: true})
-	if errors.Is(err, lock.ErrBusy) {
-		writeError(w, http.StatusConflict, "a backup, check or maintenance is running and reads this file; try again when it has finished")
-		return false
+	if requireGlobalLock {
+		lockPath := s.lockPath()
+		held, err := lock.Acquire(lockPath, lock.Options{NonBlocking: true})
+		if errors.Is(err, lock.ErrBusy) {
+			holder, _ := s.lockHolder(lockPath)
+			writeLockBusy(w, holder, " and reads this file")
+			return false
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "global lock: "+err.Error())
+			return false
+		}
+		defer held.Release()
 	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "global lock: "+err.Error())
-		return false
-	}
-	defer held.Release()
 	detail := path
 	if existed {
 		backup := s.backupName(path)
@@ -220,7 +225,7 @@ func (s *Server) handleConfigPut(w http.ResponseWriter, r *http.Request, _ strin
 		writeError(w, http.StatusBadRequest, "expected {\"content\": \"...\"}")
 		return
 	}
-	s.writeEditable(w, r, s.configPath, "config.write", []byte(req.Content), func(data []byte) error {
+	s.writeEditable(w, r, s.configPath, "config.write", true, []byte(req.Content), func(data []byte) error {
 		_, _, err := config.Parse(data, s.configPath)
 		return err
 	})
@@ -321,7 +326,7 @@ func (s *Server) handleManifestPut(w http.ResponseWriter, r *http.Request, _ str
 		writeError(w, http.StatusUnprocessableEntity, "a new backup.yaml goes next to the service's Compose file; this directory has none")
 		return
 	}
-	s.writeEditable(w, r, path, "manifest.write", []byte(req.Content), func(data []byte) error {
+	s.writeEditable(w, r, path, "manifest.write", true, []byte(req.Content), func(data []byte) error {
 		m, err := s.validateManifestCandidate(c, path, data)
 		if err != nil || !manifest.RequiresDocker(m) {
 			return err

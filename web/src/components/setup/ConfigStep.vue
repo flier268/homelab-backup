@@ -2,7 +2,7 @@
 import { ElMessage } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
 import { GLOBAL_PATH_DEFAULTS } from '../../domain/defaults'
-import { ABSENT, classifySaveError, saveFile } from '../../domain/files'
+import { ABSENT, classifySaveError, formatLockHolder, saveFile } from '../../domain/files'
 import {
   buildRepository,
   emptyRepositoryForm,
@@ -45,6 +45,7 @@ async function write(): Promise<void> {
     const f = classifySaveError(e)
     if (f.kind === 'signed-out') return
     if (f.kind === 'stale') error.value = 'config.yaml 剛被其他人修改（CLI 或另一個瀏覽器），請重新整理精靈。'
+    else if (f.kind === 'locked') error.value = `備份、檢查或維護正在執行${formatLockHolder(f.lock)}，暫時無法寫入 config.yaml，請稍後再試。`
     else if (f.kind === 'invalid') {
       error.value = f.message
       problems.value = f.problems

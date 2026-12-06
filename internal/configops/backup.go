@@ -57,16 +57,8 @@ func Backup(args []string) error {
 		return errs.Exit(2)
 	}
 
-	lock, err := acquireConsistentGlobalLock()
-	if err != nil {
+	if err := checkConfigSources(); err != nil {
 		return err
-	}
-	defer lock.release()
-
-	for _, member := range configSources() {
-		if source := filepath.Join(configDir, member.installed); !regularNoSymlink(source) {
-			return die("required source is missing or is a symlink: %s", source)
-		}
 	}
 	if !isTerminal(stdin) {
 		return die("an interactive terminal is required to choose the output and paste a public key.")
@@ -106,6 +98,32 @@ func configSources() []configMember {
 		sources = append(sources, m)
 	}
 	return sources
+}
+
+// checkConfigSources verifies that every live config file to bundle is a
+// regular non-symlink file.
+func checkConfigSources() error {
+	for _, member := range configSources() {
+		if source := filepath.Join(configDir, member.installed); !regularNoSymlink(source) {
+			return die("required source is missing or is a symlink: %s", source)
+		}
+	}
+	return nil
+}
+
+// snapshotPlainArchive acquires the live global lock only while checking and
+// archiving the configuration files, so interactive prompts and Git pushes do
+// not hold the global lock.
+func (s *session) snapshotPlainArchive() (string, error) {
+	lock, err := acquireConsistentGlobalLock()
+	if err != nil {
+		return "", err
+	}
+	defer lock.release()
+	if err := checkConfigSources(); err != nil {
+		return "", err
+	}
+	return s.createPlainArchive()
 }
 
 // acquireConsistentGlobalLock takes the global operation lock named by the
@@ -184,7 +202,7 @@ func (s *session) timestampedBackup(root, timestamp string) error {
 	if err != nil {
 		return err
 	}
-	plain, err := s.createPlainArchive()
+	plain, err := s.snapshotPlainArchive()
 	if err != nil {
 		return err
 	}
@@ -331,7 +349,7 @@ func (s *session) gitBackup(root, timestamp string) error {
 	if err != nil {
 		return err
 	}
-	plain, err := s.createPlainArchive()
+	plain, err := s.snapshotPlainArchive()
 	if err != nil {
 		return err
 	}

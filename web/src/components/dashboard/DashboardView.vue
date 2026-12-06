@@ -168,10 +168,15 @@ function unitActive(u: UnitStatus): boolean {
           <h3>全域鎖</h3>
           <p v-if="data.lock_error" class="error-text">{{ data.lock_error }}</p>
           <p v-else-if="!data.lock"><el-tag type="success">閒置</el-tag></p>
-          <p v-else>
-            <el-tag type="warning">執行中</el-tag>
-            PID {{ data.lock.pid || '—' }}，開始於 {{ formatTime(data.lock.started) }}
-          </p>
+          <template v-else>
+            <p>
+              <el-tag type="warning">執行中</el-tag>
+              PID {{ data.lock.pid || '—' }}，開始於 {{ formatTime(data.lock.started) }}
+            </p>
+            <p v-if="!data.lock.pid && !data.lock.started" class="muted small">
+              鎖檔未記錄持有者資訊，可在主機執行 <code>sudo lslocks | grep backupctl.lock</code> 確認。
+            </p>
+          </template>
         </section>
         <section class="panel dashboard-card">
           <h3>服務</h3>

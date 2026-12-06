@@ -7,6 +7,7 @@ import { nextTick } from 'vue'
 import type { TaskInfo, TaskRequest } from '../src/api/types'
 import AuditView from '../src/components/audit/AuditView.vue'
 import DashboardView from '../src/components/dashboard/DashboardView.vue'
+import FinishSteps from '../src/components/setup/FinishSteps.vue'
 import TaskDetailView from '../src/components/tasks/TaskDetailView.vue'
 import TaskDialog from '../src/components/tasks/TaskDialog.vue'
 import TasksView from '../src/components/tasks/TasksView.vue'
@@ -230,5 +231,39 @@ describe('AuditView', () => {
     expect(text).toContain('登入失敗')
     expect(text).toContain('backupctl validate')
     wrapper.unmount()
+  })
+})
+
+describe('FinishSteps errors', () => {
+  it('shows accurate 409 messages for timer enable and manual backup', async () => {
+    signedInApi({
+      'POST /api/timers/homelab-backup.timer': () => ({
+        status: 409,
+        body: { error: 'run a backup successfully first (a manual backup task), then enable the schedule' },
+      }),
+      'POST /api/tasks': () => ({
+        status: 409,
+        body: { error: 'another task is running' },
+      }),
+    })
+    const timerWrapper = mount(FinishSteps, {
+      props: { step: 'timer', services: ['demo'] },
+      global: { plugins: [ElementPlus] },
+    })
+    await timerWrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(timerWrapper.text()).toContain('請先手動成功執行一次備份，再啟用備份排程。')
+    expect(timerWrapper.text()).not.toContain('備份、檢查或維護正在執行')
+    timerWrapper.unmount()
+
+    const backupWrapper = mount(FinishSteps, {
+      props: { step: 'backup', services: ['demo'] },
+      global: { plugins: [ElementPlus] },
+    })
+    await backupWrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(backupWrapper.text()).toContain('目前無法啟動任務：another task is running')
+    expect(backupWrapper.text()).not.toContain('備份、檢查或維護正在執行')
+    backupWrapper.unmount()
   })
 })

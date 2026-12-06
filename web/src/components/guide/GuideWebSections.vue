@@ -22,7 +22,7 @@
       <li><strong>本機 YAML</strong>：可在瀏覽器獨立建立、匯入或下載 YAML 草稿。需要分組時可在主機服務目錄執行 <code>backupctl inventory</code>（不需 root），再貼上或匯入輸出的 JSON Lines（只含相對路徑與類型，不跟隨 symlink）。</li>
     </ul>
     <div class="box warn">
-      網頁寫入設定前會比對載入時的 ETag（<code>If-Match</code>）與驗證結果，全域鎖被佔用時拒絕覆寫並保留草稿；寫入前在同目錄保留最新 5 份 <code>檔名.bak.時間</code>，以 <code>0600</code> 原子寫入。瀏覽器無法檢查主機權限、filesystem 與 Compose 插值，存檔後請執行 <code>sudo backupctl validate</code>。
+      網頁寫入設定前會比對載入時的 ETag（<code>If-Match</code>）與驗證結果，全域鎖被佔用時會拒絕覆寫 <code>config.yaml</code>、<code>backup.yaml</code> 與儲存憑證並保留草稿（只改排程不受全域鎖阻擋）；寫入前在同目錄保留最新 5 份 <code>檔名.bak.時間</code>，以 <code>0600</code> 原子寫入。瀏覽器無法檢查主機權限、filesystem 與 Compose 插值，存檔後請執行 <code>sudo backupctl validate</code>。
     </div>
     <p>
       網頁任務預設以 <code>systemd-run</code> 啟動為獨立 transient unit（<code>homelab-backup-task-&lt;ID&gt;.service</code>，需 systemd 240+），重啟或升級網頁服務不中斷任務；無 systemd 環境可使用 <code>backupctl web serve --task-backend=child</code>。

@@ -2,8 +2,7 @@
 import { ref } from 'vue'
 import type { TaskInfo, TaskKind } from '../../api/types'
 import { routeHash } from '../../composables/useHashNavigation'
-import { REPO_TEST_UNINITIALISED, runTask, statusTag } from '../../domain/tasks'
-import { secretErrorText } from '../storage/secretError'
+import { REPO_TEST_UNINITIALISED, runTask, statusTag, taskErrorText } from '../../domain/tasks'
 
 defineProps<{ repository: string | null }>()
 const emit = defineEmits<{ ready: [] }>()
@@ -22,7 +21,7 @@ async function run(kind: TaskKind): Promise<TaskInfo | null> {
       task.value = info
     })
   } catch (e) {
-    error.value = secretErrorText(e)
+    error.value = taskErrorText(e)
     return null
   } finally {
     running.value = false

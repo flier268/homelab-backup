@@ -29,7 +29,5 @@ f 0644 0:0 /srv/parity/data/demo/a.txt (unchanged)
 d 0755 0:0 /srv/parity/services (unchanged)
 d 0755 0:0 /srv/parity/services/demo (unchanged)
 f 0600 0:0 /srv/parity/services/demo/backup.yaml (unchanged)
-d 0700 0:0 /run/homelab-backup
-f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
 d 0755 0:0 /srv/parity-btrfs (unchanged)
 /tmp entries: (none)

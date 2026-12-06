@@ -3,6 +3,7 @@ package lock
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -242,11 +243,53 @@ func TestHolderHeldFileReportsPIDAndStarted(t *testing.T) {
 	if err != nil || info == nil || *info != (HolderInfo{PID: 4242, Started: "2026-10-11T00:00:00+08:00"}) {
 		t.Fatalf("%v %v", info, err)
 	}
-	// Garbage fields leave the zero values.
+	// Garbage fields leave the zero values when /proc/locks is unavailable.
+	prevProcLocks := procLocksPath
+	procLocksPath = ""
+	t.Cleanup(func() { procLocksPath = prevProcLocks })
 	other := lockPath(t)
 	hold(t, other, "pid=abc started=garbage extra\n")
 	if info, _ := Holder(other); info == nil || info.PID != 0 || info.Started != "garbage" {
 		t.Fatalf("%v", info)
+	}
+}
+
+func TestHolderFallsBackToProcLocks(t *testing.T) {
+	if _, err := os.ReadFile("/proc/locks"); err == nil {
+		path := lockPath(t)
+		hold(t, path, "")
+		info, err := Holder(path)
+		if err != nil || info == nil || info.PID != os.Getpid() || info.Started != "" {
+			t.Fatalf("real /proc/locks fallback: %+v %v", info, err)
+		}
+	}
+
+	path := lockPath(t)
+	hold(t, path, "")
+	var st unix.Stat_t
+	if err := unix.Lstat(path, &st); err != nil {
+		t.Fatal(err)
+	}
+	devID := fmt.Sprintf("%02x:%02x:%d", unix.Major(uint64(st.Dev)), unix.Minor(uint64(st.Dev)), st.Ino)
+	locksFile := filepath.Join(t.TempDir(), "locks")
+	content := strings.Join([]string{
+		fmt.Sprintf("1: -> FLOCK  ADVISORY  WRITE 1111 %s 0 EOF", devID),
+		fmt.Sprintf("2: FLOCK  ADVISORY  READ  2222 %s 0 EOF", devID),
+		fmt.Sprintf("3: POSIX  ADVISORY  WRITE 3333 %s 0 EOF", devID),
+		fmt.Sprintf("4: FLOCK  ADVISORY  WRITE -1 %s 0 EOF", devID),
+		"5: FLOCK  ADVISORY  WRITE 4444 ff:ff:999999 0 EOF",
+		fmt.Sprintf("6: FLOCK  ADVISORY  WRITE 9876 %s 0 EOF", devID),
+	}, "\n") + "\n"
+	if err := os.WriteFile(locksFile, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prev := procLocksPath
+	procLocksPath = locksFile
+	t.Cleanup(func() { procLocksPath = prev })
+
+	info, err := Holder(path)
+	if err != nil || info == nil || info.PID != 9876 || info.Started != "" {
+		t.Fatalf("synthetic /proc/locks fallback: %+v %v", info, err)
 	}
 }
 

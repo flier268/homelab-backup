@@ -5,7 +5,7 @@ import type { SecretFile, TaskKind } from '../../api/types'
 import { formatTime } from '../../domain/format'
 import { forgetReauth, reauthLive, reauthRequired } from '../../domain/mfa'
 import { writeResticPassword } from '../../domain/storage'
-import { startTask } from '../../domain/tasks'
+import { startTask, taskErrorText } from '../../domain/tasks'
 import ReauthStep from '../settings/ReauthStep.vue'
 import { secretErrorText } from './secretError'
 
@@ -72,7 +72,8 @@ async function run(kind: TaskKind): Promise<void> {
   try {
     await startTask({ kind })
   } catch (e) {
-    ElMessage.error(secretErrorText(e) || '請重新登入')
+    const msg = taskErrorText(e)
+    if (msg) ElMessage.error(msg)
   }
 }
 </script>

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
@@ -303,14 +304,35 @@ type lockFile struct{ f *os.File }
 
 func (l *lockFile) release() {
 	if l != nil && l.f != nil {
+		_ = unix.Ftruncate(int(l.f.Fd()), 0)
+		_ = unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
 		l.f.Close()
 		l.f = nil
 	}
 }
 
+// holderDetail describes who holds the lock at path, as " (PID n since t)",
+// or "" when unknown.
+func holderDetail(path string) string {
+	holder, err := lock.Holder(path)
+	if err != nil || holder == nil {
+		return ""
+	}
+	switch {
+	case holder.PID > 0 && holder.Started != "":
+		return fmt.Sprintf(" (PID %d since %s)", holder.PID, holder.Started)
+	case holder.PID > 0:
+		return fmt.Sprintf(" (PID %d)", holder.PID)
+	case holder.Started != "":
+		return fmt.Sprintf(" (since %s)", holder.Started)
+	}
+	return ""
+}
+
 // acquireLock validates the lock path, opens (creating 0600) and takes an
 // exclusive flock on it, waiting as `flock -x` does; an interrupt ends
-// the wait. It interoperates with backupctl's own global lock.
+// the wait. It interoperates with backupctl's own global lock and writes
+// the same pid/started holder line.
 func acquireLock(path string) (*lockFile, error) {
 	if err := ValidateLockPath(path); err != nil {
 		return nil, err
@@ -323,6 +345,9 @@ func acquireLock(path string) (*lockFile, error) {
 	if err := f.Chmod(0o600); err != nil {
 		f.Close()
 		return nil, errs.FromOS(err)
+	}
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err == unix.EWOULDBLOCK {
+		fmt.Fprintf(stdio.Err, "Waiting for the global lock %s%s (a backup, check or maintenance is running)...\n", path, holderDetail(path))
 	}
 	result := make(chan error, 1)
 	go func() {
@@ -341,6 +366,15 @@ func acquireLock(path string) (*lockFile, error) {
 	if flockErr != nil {
 		f.Close()
 		return nil, osErr("flock", path, flockErr)
+	}
+	line := fmt.Sprintf("pid=%d started=%s\n", unix.Getpid(), now().Format("2006-01-02T15:04:05.000000-07:00"))
+	if err := unix.Ftruncate(fd, 0); err != nil {
+		f.Close()
+		return nil, errs.FromOS(err)
+	}
+	if _, err := unix.Pwrite(fd, []byte(line), 0); err != nil {
+		f.Close()
+		return nil, errs.FromOS(err)
 	}
 	return &lockFile{f: f}, nil
 }

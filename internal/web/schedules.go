@@ -154,8 +154,10 @@ func (s *Server) handleScheduleEdit(w http.ResponseWriter, r *http.Request, _ st
 		return
 	}
 	// writeEditable checks If-Match again under its lock, so a change in
-	// between is still a 412.
-	s.writeEditable(w, r, path, "schedule.write", []byte(updated), func(data []byte) error {
+	// between is still a 412. Unlike a full backup.yaml write it does not
+	// wait for the global lock: a running backup copies this file into the
+	// snapshot's _meta, but the schedule block does not affect a restore.
+	s.writeEditable(w, r, path, "schedule.write", false, []byte(updated), func(data []byte) error {
 		_, err := s.validateManifestCandidate(c, path, data)
 		return err
 	})

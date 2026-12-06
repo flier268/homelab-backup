@@ -3,6 +3,7 @@ package lock
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -257,5 +258,47 @@ func Holder(path string) (*HolderInfo, error) {
 			info.Started = value
 		}
 	}
+	if info.PID == 0 {
+		info.PID = procLockHolderPID(uint64(st.Dev), st.Ino)
+	}
 	return info, nil
+}
+
+// procLocksPath is Linux's procfs lock table; tests replace it.
+var procLocksPath = "/proc/locks"
+
+// procLockHolderPID inspects /proc/locks for an active FLOCK WRITE holder on
+// (dev, ino), returning its PID or 0 when unavailable or hidden across PID namespaces.
+func procLockHolderPID(dev, ino uint64) int {
+	if procLocksPath == "" {
+		return 0
+	}
+	data, err := os.ReadFile(procLocksPath)
+	if err != nil {
+		return 0
+	}
+	wantMaj, wantMin := unix.Major(dev), unix.Minor(dev)
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[1] != "FLOCK" || fields[3] != "WRITE" {
+			continue
+		}
+		parts := strings.Split(fields[5], ":")
+		if len(parts) != 3 {
+			continue
+		}
+		maj, err1 := strconv.ParseUint(parts[0], 16, 32)
+		min, err2 := strconv.ParseUint(parts[1], 16, 32)
+		gotIno, err3 := strconv.ParseUint(parts[2], 10, 64)
+		if err1 != nil || err2 != nil || err3 != nil {
+			continue
+		}
+		if uint32(maj) != wantMaj || uint32(min) != wantMin || gotIno != ino {
+			continue
+		}
+		if pid, err := strconv.Atoi(fields[4]); err == nil && pid > 0 {
+			return pid
+		}
+	}
+	return 0
 }
