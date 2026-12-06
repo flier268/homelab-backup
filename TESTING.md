@@ -19,9 +19,9 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64   # parity harness，�
 `go test ./...` 也包含 `internal/shelltest`：`scripts/*.sh`、systemd units、
 helper Dockerfile、CI workflow 與文件 app 的 repository 合約。
 `backupctl install`／`uninstall` 的測試在 `internal/install`（以 fake runner 取代
-apt-get、docker、systemctl，於暫存 root 下執行完整安裝、rollback、pruning 與 lease
+`apt-get`、`dnf`、`zypper`、`pacman`、`docker`／`podman`、`systemctl`，於暫存 root 下執行完整安裝、rollback、pruning 與 lease
 檢查），`backupctl config export`／`import` 的測試在 `internal/configops`（真實的
-`age`、`ssh-keygen` 與 `git`，或注入失敗的假 `age`）。需要 root 或 `runuser` 的案例
+`age`、`ssh-keygen` 與 `git`，或注入失敗的假 `age`），網頁後端／任務執行器／TOTP／Passkey 測試在 `internal/web` 與 `internal/web/auth`，免設定單檔備份測試在 `internal/archive`。需要 root 或 `runuser` 的案例
 在非 root 時明確 skip，於 VM 內以 root 執行。
 
 Rootful Docker 與 Btrfs 真實整合測試為 opt-in（root、Linux 上的 Go）：
@@ -40,6 +40,18 @@ Release workflow 以 `scripts/build-release-assets.sh VERSION REV BIN_DIR OUT_DI
 產生 release assets（兩個 binary、`SHA256SUMS` 與 `VERSION`）。`backupctl upgrade`
 的下載、驗證與安裝流程由 `internal/upgrade` 的單元測試與 parity 的 `upgrade-*`
 情境涵蓋。
+
+## Web UI 測試與建置
+
+在 `web/` 目錄執行前端型別檢查、Vitest 單元測試與正式打包（輸出複製至 `webui/dist/`）：
+
+```bash
+cd web
+pnpm install --frozen-lockfile
+pnpm run check
+```
+
+Vitest 測試涵蓋 YAML 解析與 schema 驗證、inventory 分組、檔案編輯器、儀表板、任務、排程、儲存與 rclone 精靈、首次設定精靈、session 逾時、TOTP 與 Passkey／只用 Passkey 登入等模組。若要驗證帶有內嵌 Web UI 的完整靜態執行檔建置，先執行 `pnpm run build` 再於 repo 根目錄執行 `HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build`。
 
 ## rclone 相容性
 
@@ -71,18 +83,18 @@ maintenance、finally 清理與 capture inventory 驗證。
 信任檢查，以及 root staging／Docker volume helper 不降權，確保備份與還原能保存
 數字 UID/GID、mode、ACL、xattr 與 hardlink。
 
-仍需在實際主機執行：
+仍需在實際主機（或真實互動操作）確認的項目：
 
-1. `sudo backupctl validate`
-2. 建立測試 snapshot
-3. 執行 `sudo backupctl restore <service>`，確認只下載到 private restore workspace，
+1. `sudo backupctl validate`、`sudo backupctl repo test` 與測試 snapshot 備份
+2. 執行 `sudo backupctl restore <service>`，確認只下載到 private restore workspace，
    不會發布或修改 live manifest／Compose／payload
-4. 在隔離環境準備所有 target 均不存在的狀態，執行 `restore --apply`，確認資料
-   完成後才發布 Compose files 與 manifest
-5. 執行互動式 `sudo backupctl restore`，確認預設全選與鍵盤操作
-6. 在隔離環境測試 `--apply --start`
-7. 以測試 SSH key 執行 `backupctl config export`、`backupctl config import` 與
-   `config export --rotate`
+3. 在隔離環境準備所有 target 均不存在的狀態，執行兩階段重建（`restore apply --start --yes`），確認資料
+   完成後才發布 Compose files 與 manifest；並以 `--from-host` 驗證跨主機還原
+4. 執行互動式 `sudo backupctl restore`，確認預設全選與鍵盤操作
+5. 透過瀏覽器驗證 Web UI：首次設定精靈、儀表板啟用／停用 timers、設定編輯器儲存、rclone OAuth 精靈、TOTP／Passkey 註冊與登入、破壞性操作再確認
+6. 執行 `sudo backupctl archive create/extract/list`，確認免設定單檔加密備份與還原
+7. 以測試 SSH key 執行 `sudo backupctl config export`、`sudo backupctl config import` 與
+   `sudo backupctl config export --rotate`
 
 ## 一次性 QEMU VM
 
@@ -154,7 +166,7 @@ mount 覆蓋的直譯器），在只剩 Go 版執行的時點重新啟用並再�
 指令，不與其他實作比對。
 
 接著建立 files、stop、hooks、live、Btrfs snapshot 等真實 Docker Compose 服務與
-本機 restic repository，逐項驗證：唯讀指令、備份內容與 inventory、服務狀態、
+本機 restic repository，逐項驗證：唯讀指令、Web UI 冒煙測試（啟動 `homelab-backup-web.service`、登入、寫入 `config.yaml` 與服務排程並檢查 `.bak`／`If-Match`、讀取 unit journal 與儲存狀態、執行任務並以密碼再確認清理還原）、備份內容與 inventory、服務狀態、
 交叉還原與重建、鎖、排程、maintenance、`run_as` 身分、SIGINT、每個 systemd unit
 的 `systemctl start`、`backupctl config export`／`import`（timestamped archive、
 還原、`--rotate` 換 KEY 與錯誤 KEY、被竄改的 archive 被拒）、launcher（重新安裝時

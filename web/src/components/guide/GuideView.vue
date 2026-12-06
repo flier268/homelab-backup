@@ -5,6 +5,7 @@ import GuideBackupSections from './GuideBackupSections.vue'
 import GuideConfigSections from './GuideConfigSections.vue'
 import GuideOperationsSections from './GuideOperationsSections.vue'
 import GuideSetupSections from './GuideSetupSections.vue'
+import GuideWebSections from './GuideWebSections.vue'
 
 const props = defineProps<{
   section?: string
@@ -16,38 +17,29 @@ const emit = defineEmits<{
 
 const chapters = [
   ['goal', '1. 目標與架構'],
-  ['editor', '設定檔編輯器'],
-  ['requirements', '2. 前置條件'],
-  ['docker', '3. 容器引擎（Compose 服務用）'],
-  ['directories', '4. 建立 Compose 服務目錄'],
-  ['git', '5. 可選：用 Git 保存 stacks'],
-  ['install', '6. 首次設定'],
-  ['storage', '7. 選擇備份目的地'],
-  ['global-config', '8. 設定本機 repository'],
-  ['config-backup', '9. 備份災難復原必要設定'],
-  ['manifest', '10. backup.yaml'],
-  ['consistency', '11. 一致性模式'],
-  ['sources', '12. Bind 與 Volume'],
-  ['cron', '13. Cron 排程'],
-  ['retention', '14. 保留策略'],
-  ['examples', '15. 服務範例'],
-  ['validate', '16. 驗證並初始化 repository'],
-  ['first-backup', '17. 首次備份'],
-  ['restore-test', '18. 還原、選取與一次還原全部服務'],
-  ['enable', '19. 啟用自動排程'],
-  ['monitor', '20. 監控與 repository 維護'],
-  ['secrets', '21. 災難復原必要材料'],
-  ['disaster', '22. 主機全毀後的最短重建流程'],
+  ['setup', '2. 安裝與首次設定'],
+  ['directories', '3. 服務目錄與權限'],
+  ['web-ui', '4. 網頁介面與設定編輯器'],
+  ['web-security', '5. 遠端存取、反向代理與 2FA'],
+  ['storage', '6. 備份目的地與憑證'],
+  ['global-config', '7. 全域設定 config.yaml'],
+  ['manifest', '8. 服務設定 backup.yaml'],
+  ['consistency', '9. 一致性模式與 Actions'],
+  ['sources', '10. Bind mount 與 named volume'],
+  ['examples', '11. 服務範例'],
+  ['backup-and-snapshots', '12. 驗證、備份與快照管理'],
+  ['restore-test', '13. 還原與跨主機還原'],
+  ['schedule-and-monitor', '14. 自動排程、告警與維護'],
+  ['disaster', '15. 災難復原與單檔備份'],
+  ['upgrade', '16. 升級、指令變更與解除安裝'],
 ] as const
 
 const editorTargets: Record<string, EditorSection> = {
-  editor: 'overview',
+  'web-ui': 'overview',
   'global-config': 'global',
   manifest: 'overview',
   consistency: 'actions',
   sources: 'sources',
-  cron: 'overview',
-  retention: 'overview',
   examples: 'overview',
 }
 
@@ -83,7 +75,7 @@ onMounted(() => scrollToSection(props.section ?? 'goal'))
     <div class="guide-main">
       <section class="guide-hero">
         <div>
-          <el-tag effect="dark" round>GUIDE</el-tag>
+          <p class="eyebrow">GUIDE</p>
           <h1>從部署到災難復原，和設定編輯器放在同一個地方。</h1>
           <p>閱讀規則時直接打開對應表單；編輯設定時也能回到完整背景與風險說明。</p>
         </div>
@@ -107,6 +99,7 @@ onMounted(() => scrollToSection(props.section ?? 'goal'))
 
       <article class="guide-content">
         <GuideSetupSections />
+        <GuideWebSections />
         <GuideConfigSections />
         <GuideBackupSections />
         <GuideOperationsSections />

@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 
 // `pnpm run dev` proxies /api to a running `backupctl web serve`. The
 // server checks the Host header, so add the dev server's host
-// (localhost:5173) to trusted_hosts in web.yaml; see webui/README.md.
+// (localhost:5173) to trusted_hosts in web.yaml; see DEVELOPMENT.md.
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}
 
 export default defineConfig({

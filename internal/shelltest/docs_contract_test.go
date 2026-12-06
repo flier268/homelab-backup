@@ -80,6 +80,7 @@ func TestGuideIsComposedFromVueComponents(t *testing.T) {
 	}
 	for _, name := range []string{
 		"GuideSetupSections.vue",
+		"GuideWebSections.vue",
 		"GuideConfigSections.vue",
 		"GuideBackupSections.vue",
 		"GuideOperationsSections.vue",

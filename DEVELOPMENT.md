@@ -1,8 +1,9 @@
 # Development conventions
 
-How the Go code in `cmd/backupctl` and `internal/` is organised and tested.
-`TESTING.md` (Traditional Chinese) covers the test suites, the parity
-harness and the VM end-to-end tests.
+How the Go code in `cmd/backupctl` and `internal/` and the Web UI in `web/` and
+`webui/` are organised, built, and tested. User-facing documentation lives in
+`README.md` and `docs/`; `TESTING.md` (Traditional Chinese) covers the test
+suites, the parity harness and the VM end-to-end tests.
 
 ## Running tests and builds
 
@@ -11,6 +12,7 @@ scripts/go-test.sh                                  # gofmt check, go vet ./...,
 scripts/go-test.sh -run TestRun -v ./internal/runner # any go test arguments (no vet)
 scripts/go-test.sh fmt                              # gofmt -w in place
 scripts/go-test.sh build                            # dist/backupctl-linux-{amd64,arm64}, static
+HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build    # fail if webui/dist is missing
 parity/run.sh verify --binary dist/backupctl-linux-amd64
 ```
 
@@ -18,6 +20,53 @@ parity/run.sh verify --binary dist/backupctl-linux-amd64
 `golang` image plus rsync, git, acl and attr, as an unprivileged user with a
 private `TMPDIR`, and feeds the tree in over a tar pipe (no bind mounts). CI
 runs the same script. Do not add a dependency without a reason in the PR.
+
+## Web UI development
+
+`backupctl web serve` serves the files embedded via `assets.go` (`WebUI`) from
+`webui/`:
+
+- `webui/placeholder/` is committed: a fallback page saying the build has no web
+  UI, so Go builds and tests never need Node.
+- `webui/dist/` is the built web app (`pnpm run build` in `web/` copies it there
+  with `web/scripts/copy-to-webui.mjs`). It is gitignored; release builds
+  require it.
+
+```sh
+cd web
+pnpm install --frozen-lockfile
+pnpm run dev      # http://localhost:5173, proxies /api to backupctl web serve
+pnpm run check    # typecheck (vue-tsc), Vitest suite, and production build -> webui/dist/
+```
+
+To build a Linux binary with the web app embedded, run `pnpm run build` in
+`web/`, then run `HOMELAB_REQUIRE_WEBUI=1 scripts/go-test.sh build` from the
+repository root. The resulting `dist/backupctl-linux-<arch>` binaries can be
+installed on a target host with `sudo ./backupctl-linux-<arch> install`.
+
+`pnpm run dev` proxies `/api` to `http://127.0.0.1:8765` (override with `HB_API`).
+Because the proxy preserves the browser's `Host` header and the server refuses
+unknown hosts (HTTP 421), add the dev server to `/etc/homelab-backup-web/web.yaml`
+on the machine running the server:
+
+```yaml
+trusted_hosts: [localhost:5173]
+```
+
+The backend only runs on Linux. On macOS or another OS, `scripts/dev-backend.sh`
+runs `dist/backupctl-linux-amd64` inside a throwaway Debian container with
+restic, rclone, an initialised local repository, a demo service, and password
+`dev password 123` (`--task-backend=child` on `127.0.0.1:8765`; `Ctrl-C` removes
+the container). Set `HB_DEV_DLV` to a `linux/amd64` Delve binary to debug under
+Delve on port 2345 (with `-gcflags='all=-N -l'`, without `-trimpath`). For a
+remote Docker host reached over SSH, `scripts/dev-tunnel.sh` forwards both
+ports.
+
+VS Code (`.vscode/`): the task `"dev: backend + web dev server"` starts the
+tunnel, the backend and Vite; the launch configuration `"full stack: debug
+backend + Chrome"` debugs the Go server and the web app together. Go tests
+only run on Linux, so on macOS the editor type-checks as `GOOS=linux` and
+the `"go: test"` tasks run them in Docker.
 
 ## Package boundaries
 
@@ -165,7 +214,7 @@ from `Version` or from the built binary's `--version`, builds the two static
 binaries with the tested web app embedded, and publishes a GitHub Release with
 generated notes and these assets: `backupctl-linux-amd64`,
 `backupctl-linux-arm64`, `SHA256SUMS` (both binaries) and `VERSION` (the
-version number, read by `backupctl upgrade`). Ordinary pushes and pull
-requests run CI only. Each binary is a complete installer
+version number, read by `backupctl upgrade`). Ordinary pushes and pull requests run CI only. Each binary is a complete installer
 (`sudo ./backupctl-linux-amd64 install`); the user-facing steps are in
-`README.md`.
+`README.md`, and upgrade/rollback notes for older versions are in
+`docs/migration.md`.

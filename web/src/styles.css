@@ -568,6 +568,7 @@ main {
 
 .guide-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -597,10 +598,8 @@ main {
 }
 
 .guide-content table {
-  display: block;
   width: 100%;
   margin: 1rem 0;
-  overflow-x: auto;
   border-collapse: collapse;
 }
 
@@ -653,6 +652,8 @@ main {
 
 .guide-content .flow {
   padding: 1rem;
+  color: inherit;
+  line-height: 1.7;
   overflow: auto;
   border: 1px dashed #8aa29a;
   border-radius: 10px;
@@ -715,6 +716,11 @@ footer {
 }
 
 @media (max-width: 700px) {
+  .guide-content table {
+    display: block;
+    overflow-x: auto;
+  }
+
   .app-header,
   .section-heading,
   .subheading,

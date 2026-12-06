@@ -157,7 +157,7 @@ var parserCommands = []command{
 		positionals: []positional{{name: "action", nargs: "1", help: "export or import; see backupctl config --help"}}},
 	// Listed for the help; cli.Main hands "web ..." to web.Command.
 	{name: "web",
-		help:        "run the web UI or set its password (web serve, web passwd, web url)",
+		help:        "run the web UI or manage its sign-in settings (web serve, web passwd, web 2fa, web url)",
 		positionals: []positional{{name: "action", nargs: "1", help: "serve, passwd, 2fa or url; see backupctl web --help"}}},
 	{name: "upgrade", help: "install the latest stable GitHub release if it is newer"},
 	{name: "install",
@@ -172,10 +172,10 @@ var parserCommands = []command{
 		help: "remove the systemd units, launcher, releases and helper images (run as root)",
 		description: "Stop and disable the timers and services, then remove the systemd units, /usr/local/sbin/backupctl, " +
 			"every installed release and its helper image. Refuses while a backupctl process uses a release. " +
-			"/etc/homelab-backup, /var/lib/homelab-backup and /var/cache/homelab-backup are preserved unless --purge is given; " +
+			"/etc/homelab-backup, /etc/homelab-backup-web, /var/lib/homelab-backup and /var/cache/homelab-backup are preserved unless --purge is given; " +
 			"Restic repositories, data below /srv and system packages are never removed.",
 		options: []option{
-			{name: "purge", help: "also remove /etc/homelab-backup, /var/lib/homelab-backup and /var/cache/homelab-backup"},
+			{name: "purge", help: "also remove /etc/homelab-backup, /etc/homelab-backup-web, /var/lib/homelab-backup and /var/cache/homelab-backup"},
 		}},
 	// Run by the systemd units, not by hand: parsed but left out of the help.
 	{name: "run-due", hidden: true},

@@ -188,8 +188,8 @@ None of these needs a code seam.
 - **HTTP.** `entry.sh` creates a throwaway CA, adds it to the system trust
   store (`update-ca-certificates`) and serves HTTPS on 127.0.0.1:443.
   `/etc/hosts` maps `hc-ping.com` and `github.com` to it. `localhost/ping/…`
-  covers self-hosted healthchecks URLs. Upgrade scenarios generate a real
-  release tarball and `SHA256SUMS` under
+  covers self-hosted healthchecks URLs. Upgrade scenarios serve a fake
+  release binary, `VERSION` and `SHA256SUMS` under
   `/flier268/homelab-backup/releases/latest/download/`.
 - **Root and control paths.** Real root in the container. The tree is
   `chown -R 0:0` and `chmod -R go-w` on arrival. The sandbox follows the

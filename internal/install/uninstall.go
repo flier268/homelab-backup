@@ -162,7 +162,7 @@ func Uninstall(purge bool) error {
 		fmt.Fprintln(stdio.Out, "Uninstalled homelab-backup and purged its local configuration and working data.")
 	} else {
 		fmt.Fprintln(stdio.Out, "Uninstalled homelab-backup.")
-		fmt.Fprintln(stdio.Out, "Preserved /etc/homelab-backup, /var/lib/homelab-backup, and /var/cache/homelab-backup.")
+		fmt.Fprintln(stdio.Out, "Preserved /etc/homelab-backup, /etc/homelab-backup-web, /var/lib/homelab-backup, and /var/cache/homelab-backup.")
 	}
 	fmt.Fprintln(stdio.Out, "System packages, Restic repositories, and data below /srv were not removed.")
 	return nil

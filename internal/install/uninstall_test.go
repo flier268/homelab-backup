@@ -25,7 +25,7 @@ func installedHost(t *testing.T) (*host, []string) {
 		h.active[unit], h.enabled[unit] = true, true
 	}
 	h.active["homelab-backup.service"] = true
-	for _, rel := range []string{"var/lib/homelab-backup/state/svc.json", "var/cache/homelab-backup/restic/x", "srv/stacks/app/backup.yaml", "srv/data/blob"} {
+	for _, rel := range []string{"etc/homelab-backup-web/web.yaml", "var/lib/homelab-backup/state/svc.json", "var/cache/homelab-backup/restic/x", "srv/stacks/app/backup.yaml", "srv/data/blob"} {
 		must(t, os.MkdirAll(filepath.Dir(h.path(rel)), 0o755))
 		must(t, os.WriteFile(h.path(rel), []byte("x"), 0o600))
 	}
@@ -70,6 +70,7 @@ func TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault(t *testing.T
 	}
 	for _, kept := range []string{
 		"etc/homelab-backup/config.yaml", "etc/homelab-backup/restic-password",
+		"etc/homelab-backup-web/web.yaml",
 		"var/lib/homelab-backup/state/svc.json", "var/cache/homelab-backup/restic/x",
 		"srv/stacks/app/backup.yaml", "srv/data/blob",
 	} {
@@ -83,7 +84,7 @@ func TestUninstallerRemovesInstalledAssetsButPreservesDataByDefault(t *testing.T
 		}
 	}
 	want := "Uninstalled homelab-backup.\n" +
-		"Preserved /etc/homelab-backup, /var/lib/homelab-backup, and /var/cache/homelab-backup.\n" +
+		"Preserved /etc/homelab-backup, /etc/homelab-backup-web, /var/lib/homelab-backup, and /var/cache/homelab-backup.\n" +
 		"System packages, Restic repositories, and data below /srv were not removed.\n"
 	if h.out.String() != want {
 		t.Errorf("stdout = %q", h.out.String())

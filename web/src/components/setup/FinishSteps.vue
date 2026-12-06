@@ -52,7 +52,7 @@ async function enableTimer(): Promise<void> {
       <h3>建立第一個服務</h3>
       <ol class="small">
         <li>到 <a :href="routeHash('editor', 'overview')">設定編輯器</a>，在「從伺服器開啟」選擇服務目錄的「backup.yaml（新建）」。</li>
-        <li>填寫服務識別、排程，並在「備份來源與分組」用「在伺服器掃描」挑選要備份的目錄。</li>
+        <li>填寫服務識別、排程，並在「備份來源與分組」按「從伺服器檔案建立」挑選要備份的目錄。</li>
         <li>按「儲存到伺服器」，再回到這裡。</li>
       </ol>
       <el-button @click="emit('changed')">重新檢查</el-button>
