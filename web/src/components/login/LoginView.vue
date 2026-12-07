@@ -82,7 +82,7 @@ async function withPasskey(): Promise<void> {
 <template>
   <main class="login-view">
     <section class="panel login-panel">
-      <span class="brand-mark">HB</span>
+      <img class="brand-mark" src="/favicon.svg" alt="" width="42" height="42" />
       <h2>登入 homelab-backup</h2>
       <template v-if="ticket">
         <TotpCodeStep

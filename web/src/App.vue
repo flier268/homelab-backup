@@ -84,7 +84,7 @@ onMounted(() => {
   <div class="app-shell">
     <header class="app-header">
       <div class="brand">
-        <span class="brand-mark">HB</span>
+        <img class="brand-mark" src="/favicon.svg" alt="" width="42" height="42" />
         <div>
           <p>homelab-backup</p>
           <h1>備份管理</h1>

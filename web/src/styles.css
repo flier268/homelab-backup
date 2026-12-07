@@ -65,15 +65,11 @@ pre,
 }
 
 .brand-mark {
-  display: grid;
+  display: block;
+  flex: none;
   width: 42px;
   height: 42px;
-  place-items: center;
-  border-radius: 13px;
-  color: white;
-  background: var(--accent);
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  border-radius: 10px;
   box-shadow: 0 8px 22px rgba(15, 118, 110, 0.25);
 }
 
