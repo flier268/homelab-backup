@@ -3,8 +3,9 @@
 // outcomes a save can have.
 
 import { ApiError, apiRequest, apiRequestWithETag } from '../api/client'
-import type { Dashboard, FileDoc, ManifestList } from '../api/types'
+import type { Dashboard, FileDoc, ManifestList, PermissionFix } from '../api/types'
 import { formatTime } from './format'
+import { permissionFixOf } from './permissions'
 
 /** The If-Match value of a file that does not exist yet. */
 export const ABSENT = 'absent'
@@ -46,10 +47,10 @@ export interface LockHolder {
 
 export type SaveFailure =
   | { kind: 'stale'; message: string; current: string | null }
-  | { kind: 'invalid'; message: string; problems: string[] }
+  | { kind: 'invalid'; message: string; problems: string[]; fix?: PermissionFix }
   | { kind: 'locked'; message: string; lock: LockHolder | null }
   | { kind: 'signed-out' }
-  | { kind: 'other'; message: string }
+  | { kind: 'other'; message: string; fix?: PermissionFix }
 
 /** Extracts the global lock holder from a 409 error response, if present. */
 export function lockHolderFromError(error: ApiError): LockHolder | null {
@@ -80,6 +81,7 @@ export function classifySaveError(error: unknown): SaveFailure {
   if (!(error instanceof ApiError)) {
     return { kind: 'other', message: error instanceof Error ? error.message : String(error) }
   }
+  const fix = permissionFixOf(error) ?? undefined
   switch (error.status) {
     case 401:
       return { kind: 'signed-out' }
@@ -91,9 +93,9 @@ export function classifySaveError(error: unknown): SaveFailure {
     case 412:
       return { kind: 'stale', message: error.message, current: error.etag }
     case 422:
-      return { kind: 'invalid', message: error.message, problems: error.problems }
+      return { kind: 'invalid', message: error.message, problems: error.problems, fix }
     default:
-      return { kind: 'other', message: error.message }
+      return { kind: 'other', message: error.message, fix }
   }
 }
 

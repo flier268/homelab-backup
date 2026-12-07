@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useOpenServiceInventory } from '../../composables/useServiceInventory'
+import { useOpenComposeSummary } from '../../composables/useComposeSummary'
 import type { RetentionConfig, ServiceManifest, ValidationIssue } from '../../domain/types'
 import StringListEditor from '../shared/StringListEditor.vue'
 
@@ -9,6 +10,7 @@ const { entries, error, loading, refresh } = useOpenServiceInventory()
 const composeFiles = computed(() => (entries.value ?? [])
   .filter((entry) => entry.type === 'file' && entry.path !== 'backup.yaml' && /\.ya?ml$/i.test(entry.path))
   .map((entry) => entry.path))
+const { summary: compose, error: composeReadError } = useOpenComposeSummary()
 const composeErrors = computed(() => props.fileIssues?.filter((issue) => issue.path.startsWith('compose.files')) ?? [])
 
 const model = defineModel<ServiceManifest>({ required: true })
@@ -66,7 +68,7 @@ function ensureCompose(): void {
         <div class="form-grid">
           <el-form-item label="穩定 Service ID">
             <el-input v-model="model.service" placeholder="minecraft" />
-            <div class="field-help">用於 CLI、Restic tag 與狀態；移動目錄時不要更改。</div>
+            <div class="field-help">這份備份設定的識別碼，用於 CLI、Restic tag 與備份狀態；不是 Docker 服務名稱，也不影響容器啟停。建立後（包括移動目錄時）不要更改。</div>
           </el-form-item>
           <el-form-item label="顯示名稱（選填）">
             <el-input v-model="model.name" placeholder="Minecraft Server" />
@@ -151,6 +153,11 @@ function ensureCompose(): void {
             </el-select>
             <p v-for="issue in composeErrors" :key="issue.path" class="error-text small">{{ issue.message }}</p>
             <p v-if="error" class="error-text small">{{ error }}</p>
+            <p v-if="composeReadError && !composeErrors.length" class="error-text small">無法讀取 Compose 內容：{{ composeReadError }}</p>
+            <div class="field-help">
+              多個檔案會依序合併成同一個 Compose project。
+              <template v-if="compose?.services.length">Docker 服務：{{ compose.services.join('、') }}</template>
+            </div>
             <el-button text :loading="loading" @click="refresh?.()">重新掃描檔案</el-button>
           </template>
           <StringListEditor

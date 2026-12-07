@@ -168,6 +168,27 @@ export interface FileDoc {
   etag: string
   /** config.yaml only: still the example "install" wrote. */
   is_example?: boolean
+  /** A backup.yaml that does not exist yet: what to prefill. */
+  compose?: ComposeSummary
+}
+
+/** How to repair an unsafe owner or mode of control files. */
+export interface PermissionFix {
+  fix_commands?: string[]
+  /** A directory above services_root needs a look; no command for it. */
+  manual_review?: boolean
+}
+
+/** GET /api/compose: names and paths the Compose files declare. */
+export interface ComposeSummary extends PermissionFix {
+  files: string[]
+  env_file: string
+  services: string[]
+  /** name is set for external volumes only. */
+  volumes: Array<{ key: string; name?: string }>
+  paths: Array<{ path: string; file: boolean; services: string[] }>
+  skipped: Array<{ value: string; reason: string }>
+  error: string
 }
 
 export interface ManifestFile extends ManifestRemediation {

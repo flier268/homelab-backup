@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/password", s.authed(s.handlePasswordChange))
 	mux.Handle("GET /api/storage", s.authed(s.handleStorage))
 	mux.Handle("GET /api/inventory", s.authed(s.handleInventory))
+	mux.Handle("GET /api/compose", s.authed(s.handleCompose))
 	mux.Handle("GET /api/restores", s.authed(s.handleRestores))
 	mux.Handle("GET /api/units/{unit}/log", s.authed(s.handleUnitLog))
 	mux.Handle("GET /api/rclone/providers", s.authed(s.handleRcloneProviders))

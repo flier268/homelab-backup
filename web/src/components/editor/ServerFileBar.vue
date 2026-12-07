@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { ApiError } from '../../api/client'
 import type { FileDoc, ManifestFile } from '../../api/types'
 import { listManifests, loadFile, targetLabel, type FileTarget } from '../../domain/files'
+import { permissionFixOf, showPermissionFix } from '../../domain/permissions'
 import type { ServerSource } from '../../composables/useFileSave'
 
 const props = defineProps<{
@@ -67,14 +68,20 @@ async function open(): Promise<void> {
       return
     }
   }
-  const target = targetOf(selected.value)
+  await load(targetOf(selected.value))
+}
+
+async function load(target: FileTarget): Promise<void> {
   loading.value = true
   try {
     emit('open', target, await loadFile(target))
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 401)) {
-      ElMessage.error(e instanceof Error ? e.message : String(e))
-    }
+    loading.value = false
+    if (e instanceof ApiError && e.status === 401) return
+    const message = e instanceof Error ? e.message : String(e)
+    const fix = permissionFixOf(e)
+    if (!fix) ElMessage.error(message)
+    else if (await showPermissionFix(message, fix)) await load(target)
   } finally {
     loading.value = false
   }

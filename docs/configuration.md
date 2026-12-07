@@ -59,7 +59,7 @@ service: advent-of-ascension-plus-2026
 name: "Advent of Ascension Plus-2026"
 ```
 
-- `service` 是用於 CLI、Restic tag 與本機 state 的穩定唯一 ID，只能包含英數、`.`、`_`、`-`；不同分類目錄下也不得重複。
+- `service` 是用於 CLI、Restic tag 與本機 state 的穩定唯一 ID，與 Docker 服務名稱及容器啟停無關；只能包含英數、`.`、`_`、`-`；不同分類目錄下也不得重複。
 - `name` 為選填顯示文字，可在單字間使用單一空白，不影響備份身分。
 - 專供 root 存取的控制目錄建議使用 `0700`（讓 root 能進入），`backup.yaml` 與秘密檔案須為 `root:root`、`0600`。**既有容器資料請保留服務原本的 UID/GID 與權限，切勿遞迴更改。**
 - 每份 `backup.yaml` 會自動保存到 snapshot 的 `_meta/backup.yaml`（附帶相對目錄資訊供人工重建參考），不需列入 `sources.paths`；repository 內的 manifest 本身不會自動取得 root 寫入授權。

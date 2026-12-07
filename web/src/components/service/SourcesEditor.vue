@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useOpenComposeSummary } from '../../composables/useComposeSummary'
 import { useStableObjectKey } from '../../composables/useStableObjectKey'
 import type {
   PathSource,
   ServiceManifest,
   VolumeSource,
 } from '../../domain/types'
-import { composeControlFiles } from '../../domain/validation'
+import { missingComposeSources, skippedText } from '../../domain/compose'
+import { composeControlFiles, pathsOverlap, servicePath } from '../../domain/validation'
 import StringListEditor from '../shared/StringListEditor.vue'
 import InventoryWorkspace from './InventoryWorkspace.vue'
 
-defineProps<{ serviceDir?: string | null; inventoryRoot?: string }>()
+const props = defineProps<{ serviceDir?: string | null; inventoryRoot?: string }>()
 const model = defineModel<ServiceManifest>({ required: true })
+const { summary: compose } = useOpenComposeSummary()
+// A path outside the service directory is settled once a source covers it.
+const skipped = computed(() => (compose.value?.skipped ?? []).filter((item) => item.reason !== 'outside'
+  || !model.value.sources?.paths.some((source) => source.path
+    && pathsOverlap(servicePath(source.path, props.inventoryRoot ?? ''), servicePath(item.value, props.inventoryRoot ?? '')))))
 const inventoryOpen = ref(false)
 const sourceKey = useStableObjectKey('source')
 const controls = computed(() => [
@@ -22,6 +30,24 @@ const controls = computed(() => [
 function sources() {
   model.value.sources ??= { paths: [], volumes: [] }
   return model.value.sources
+}
+
+function addFromCompose(): void {
+  if (!compose.value) return
+  const added = missingComposeSources(model.value, compose.value, props.inventoryRoot ?? '')
+  sources().paths.push(...added.paths)
+  sources().volumes.push(...added.volumes)
+  const count = added.paths.length + added.volumes.length
+  ElMessage.success(count ? `已加入 ${count} 個來源` : 'Compose 使用的來源都已加入')
+}
+
+function suggestPaths(_query: string, done: (items: { value: string }[]) => void): void {
+  done((compose.value?.paths ?? []).map(({ path }) => ({ value: path })))
+}
+
+function suggestVolumes(external: boolean, done: (items: { value: string }[]) => void): void {
+  done((compose.value?.volumes ?? []).filter((volume) => !!volume.name === external)
+    .map((volume) => ({ value: volume.name ?? volume.key })))
 }
 
 function addPath(): void {
@@ -77,6 +103,16 @@ function applyInventory(pathSources: PathSource[]): void {
       show-icon
     />
 
+    <el-alert
+      v-if="skipped.length"
+      title="Compose 中有未自動帶入的項目"
+      type="warning"
+      :closable="false"
+      show-icon
+    >
+      <div v-for="item in skipped" :key="`${item.reason}:${item.value}`">{{ skippedText(item) }}</div>
+    </el-alert>
+
     <section class="panel">
       <div class="section-heading">
         <div>
@@ -84,6 +120,11 @@ function applyInventory(pathSources: PathSource[]): void {
           <h2>檔案與目錄</h2>
         </div>
         <div class="button-row">
+          <el-button
+            v-if="serviceDir && model.consistency?.mode !== 'files'"
+            :disabled="!compose"
+            @click="addFromCompose"
+          >從 Compose 加入缺少的來源</el-button>
           <el-button @click="inventoryOpen = true">{{ serviceDir ? '從伺服器檔案建立' : '從檔案清單分組' }}</el-button>
           <el-button type="primary" @click="addPath">新增 Path</el-button>
         </div>
@@ -108,7 +149,11 @@ function applyInventory(pathSources: PathSource[]): void {
             <el-input v-model="source.id" />
           </el-form-item>
           <el-form-item label="來源路徑">
-            <el-input v-model="source.path" placeholder="./data" />
+            <el-autocomplete
+              v-model="source.path"
+              :fetch-suggestions="suggestPaths"
+              placeholder="./data"
+            />
           </el-form-item>
         </div>
         <el-checkbox v-model="source.required">來源不存在時中止備份</el-checkbox>
@@ -176,14 +221,16 @@ function applyInventory(pathSources: PathSource[]): void {
           <el-form-item
             :label="source.name !== undefined ? 'Docker volume 名稱' : 'Compose volume key'"
           >
-            <el-input
+            <el-autocomplete
               v-if="source.name !== undefined"
               v-model="source.name"
+              :fetch-suggestions="(_query: string, done: (items: { value: string }[]) => void) => suggestVolumes(true, done)"
               placeholder="company_shared_data"
             />
-            <el-input
+            <el-autocomplete
               v-else
               v-model="source.compose_volume"
+              :fetch-suggestions="(_query: string, done: (items: { value: string }[]) => void) => suggestVolumes(false, done)"
               placeholder="db-data"
             />
           </el-form-item>

@@ -39,6 +39,9 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 編輯器提供兩種模式：
 
 - **伺服器設定**：進入頁面時載入主機上的檔案清單。開啟服務的 `backup.yaml` 後，編輯器可掃描該服務目錄，讓你選擇 Compose 檔案並在「備份來源與分組」按下「從伺服器檔案建立」挑選目錄與規則；也可手動輸入 Compose 路徑，伺服器寫入前會檢查填寫的 Compose 檔案與環境檔是否可用。選取 Compose 控制檔時，來源分組會建立精確的檔案來源。`backup.yaml` 會自動保存於 snapshot 的 `_meta/backup.yaml`。儲存前會預覽差異；**整份存檔會移除 YAML 註解**，若只想調整排程與重試設定，建議改用「排程」頁。
+  - **擁有者與權限**：開啟或儲存時若 `services_root`、服務目錄或控制檔的擁有者／權限不安全，會以對話框一次列出需要執行的 `chown`／`chmod` 指令，執行後可按「重試」。伺服器不會自行變更權限；`services_root` 的上層目錄可能與其他程式共用，不提供指令。
+  - **從 Compose 帶入**：新建 `backup.yaml` 時，會依服務目錄的 Compose 檔案（含 override 與 `.env` 的 `COMPOSE_FILE`）預先填入 Service ID、Compose files、環境檔、服務目錄內的 bind mount／設定檔與 named volumes。Path source 依類別命名：`compose` 是 Compose 檔案；`config` 是服務目錄第一層的掛載檔案、`*.env` 與路徑含 `config` 的項目；其餘為 `data`。每個 source 只能有一個路徑；有多個 `config` 或 `data` 時，同類全部命名為 `<類別>-<服務名稱>`（如 `data-db`）：只有一個 Docker 服務使用時用該服務名稱，專案的環境檔與多個服務共用的項目則用這份設定的 Service ID。同一個服務有多個同類項目時再加上檔案或目錄名稱（如 `data-web-uploads`）；仍重複才加編號。編輯既有設定時，來源路徑與 volumes 會有輸入建議，也可按「從 Compose 加入缺少的來源」。伺服器只靜態解析檔案、不呼叫 Docker；`include`、`extends`、匿名 volume、服務目錄外的路徑與無法解析的變數不會帶入，頁面會列出；`build` context 也不會自動加入。
+  - **多個 Compose 檔案與服務**：一份 `backup.yaml` 對應一個 Compose project；`compose.files` 可列多個檔案依序合併，專案內所有服務一起處理。各自獨立的 project 請放在不同目錄並各建一份 `backup.yaml`。
 - **本機 YAML**：可在瀏覽器獨立建立、匯入及下載 `config.yaml` 或 `backup.yaml` 草稿。需要從檔案清單分組時，可在目標主機的服務目錄執行 `backupctl inventory`（不需 root 權限），再貼上或匯入輸出的 JSON Lines；來源分組會讀取並更新現有的 Path sources。`inventory` 只輸出相對路徑和檔案類型，不讀取內容，也不跟隨 symlink。
 
 瀏覽器無法驗證主機檔案權限、filesystem 邊界、Compose 插值、Docker volume 或 action executable。儲存後可在目標主機執行驗證：
