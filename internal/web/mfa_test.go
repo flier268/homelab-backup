@@ -10,10 +10,13 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -505,4 +508,223 @@ func TestPasswordRemoval(t *testing.T) {
 	if w := h.send("/api/login", `{"password":"a brand new password"}`, "", ""); w.Code != 200 {
 		t.Errorf("sign in with the new password: %d %s", w.Code, w.Body)
 	}
+}
+
+type notifyReader struct {
+	r    io.Reader
+	once sync.Once
+	read chan struct{}
+}
+
+func (n *notifyReader) Read(p []byte) (int, error) {
+	n.once.Do(func() { close(n.read) })
+	return n.r.Read(p)
+}
+
+func TestTOTPConcurrentRequestsRecheckTicketAndThrottle(t *testing.T) {
+	queueTOTP := func(h *harness, ticket, code string) (*httptest.ResponseRecorder, <-chan struct{}) {
+		body := &notifyReader{
+			r:    strings.NewReader(`{"ticket":"` + ticket + `","code":"` + code + `"}`),
+			read: make(chan struct{}),
+		}
+		hr := httptest.NewRequest("POST", "/api/login/totp", body)
+		hr.Host = "127.0.0.1:8765"
+		hr.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.handler.ServeHTTP(rec, hr)
+		}()
+		<-body.read
+		// Give the request goroutine a moment to reach factorsMu.Lock().
+		time.Sleep(15 * time.Millisecond)
+		return rec, done
+	}
+
+	t.Run("ticket exhausted while queued on factorsMu", func(t *testing.T) {
+		h := defaultHarness(t)
+		h.server.throttle.PerClient = 100
+		h.server.throttle.GlobalFailures = 100
+		cookie, csrf := h.login()
+		secret := h.enableTOTP(cookie, csrf)
+		h.clock.add(30 * time.Second)
+		code, err := auth.TOTPCode(secret, h.clock.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket := decode(t, h.send("/api/login", `{"password":"`+testPassword+`"}`, "", ""))["ticket"].(string)
+
+		h.server.factorsMu.Lock()
+		rec, done := queueTOTP(h, ticket, code)
+		h.server.mfa.mu.Lock()
+		h.server.mfa.tickets[digest(ticket)].attempts = ticketAttempts
+		delete(h.server.mfa.tickets, digest(ticket))
+		h.server.mfa.mu.Unlock()
+		h.server.factorsMu.Unlock()
+		<-done
+
+		if rec.Code != http.StatusUnauthorized || hasSessionCookie(rec) {
+			t.Fatalf("queued request got %d %s (cookie=%v), want 401 without session", rec.Code, rec.Body, hasSessionCookie(rec))
+		}
+	})
+
+	t.Run("ticket attempts exhausted in place while queued on factorsMu", func(t *testing.T) {
+		h := defaultHarness(t)
+		h.server.throttle.PerClient = 100
+		h.server.throttle.GlobalFailures = 100
+		cookie, csrf := h.login()
+		secret := h.enableTOTP(cookie, csrf)
+		h.clock.add(30 * time.Second)
+		code, err := auth.TOTPCode(secret, h.clock.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket := decode(t, h.send("/api/login", `{"password":"`+testPassword+`"}`, "", ""))["ticket"].(string)
+
+		h.server.factorsMu.Lock()
+		rec, done := queueTOTP(h, ticket, code)
+		h.server.mfa.mu.Lock()
+		h.server.mfa.tickets[digest(ticket)].attempts = ticketAttempts
+		h.server.mfa.mu.Unlock()
+		h.server.factorsMu.Unlock()
+		<-done
+
+		if rec.Code != http.StatusUnauthorized || hasSessionCookie(rec) {
+			t.Fatalf("queued request got %d %s (cookie=%v), want 401 without session", rec.Code, rec.Body, hasSessionCookie(rec))
+		}
+	})
+
+	t.Run("throttle lockout while queued on factorsMu", func(t *testing.T) {
+		h := defaultHarness(t)
+		cookie, csrf := h.login()
+		secret := h.enableTOTP(cookie, csrf)
+		h.clock.add(30 * time.Second)
+		code, err := auth.TOTPCode(secret, h.clock.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket := decode(t, h.send("/api/login", `{"password":"`+testPassword+`"}`, "", ""))["ticket"].(string)
+
+		h.server.factorsMu.Lock()
+		rec, done := queueTOTP(h, ticket, code)
+		for range 5 {
+			h.server.throttle.Failure("192.0.2.1")
+		}
+		h.server.factorsMu.Unlock()
+		<-done
+
+		if rec.Code != http.StatusTooManyRequests || hasSessionCookie(rec) {
+			t.Fatalf("queued request got %d %s (cookie=%v), want 429 without session", rec.Code, rec.Body, hasSessionCookie(rec))
+		}
+	})
+}
+
+func TestPasswordRemovalDoesNotReviveOldPasskeySession(t *testing.T) {
+	const host, origin = "localhost:8765", "http://localhost:8765"
+	registerAndSwitchToPasskeyOnly := func(t *testing.T) (*harness, *testPasskey, string, string) {
+		t.Helper()
+		h := defaultHarness(t)
+		cookie, csrf := h.login()
+		h.send("/api/reauth", `{"password":"`+testPassword+`"}`, cookie, csrf, host)
+
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk := &testPasskey{key: key, credID: []byte("cred-revive")}
+		der, err := x509.MarshalPKIXPublicKey(&pk.key.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := h.send("/api/mfa/passkeys/options", `{}`, cookie, csrf, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("options: %d %s", w.Code, w.Body)
+		}
+		challenge := decode(t, w)["challenge"].(string)
+		body, _ := json.Marshal(map[string]any{
+			"challenge": challenge, "name": "key", "id": b64(pk.credID),
+			"client_data_json":   b64(client("webauthn.create", challenge, origin)),
+			"authenticator_data": b64(pk.authData("localhost", true)),
+			"public_key":         b64(der), "public_key_algorithm": auth.AlgES256,
+		})
+		if w := h.send("/api/mfa/passkeys", string(body), cookie, csrf, host); w.Code != http.StatusOK {
+			t.Fatalf("register: %d %s", w.Code, w.Body)
+		}
+		w = h.send("/api/password/remove", `{}`, cookie, csrf, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("remove: %d %s", w.Code, w.Body)
+		}
+		cookie, csrf = sessionFrom(t, w)
+		return h, pk, cookie, csrf
+	}
+
+	confirmPasskey := func(t *testing.T, h *harness, pk *testPasskey, cookie, csrf string) {
+		t.Helper()
+		w := h.send("/api/reauth/passkey/options", "", cookie, csrf, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("reauth options: %d %s", w.Code, w.Body)
+		}
+		c := decode(t, w)["challenge"].(string)
+		w = h.send("/api/reauth/passkey", pk.assertion(c, origin, "localhost"), cookie, csrf, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("reauth passkey: %d %s", w.Code, w.Body)
+		}
+	}
+
+	t.Run("web password set then remove", func(t *testing.T) {
+		h, pk, oldCookie, _ := registerAndSwitchToPasskeyOnly(t)
+
+		// Sign in on a second browser while passkeys-only, set a password, then remove it.
+		c := decode(t, h.send("/api/login/passkey/options", "", "", "", host))["challenge"].(string)
+		w := h.send("/api/login/passkey", pk.assertion(c, origin, "localhost"), "", "", host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("second login: %d %s", w.Code, w.Body)
+		}
+		adminCookie, adminCSRF := sessionFrom(t, w)
+		confirmPasskey(t, h, pk, adminCookie, adminCSRF)
+
+		w = h.send("/api/password", `{"new":"temporary password 1"}`, adminCookie, adminCSRF, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("set password: %d %s", w.Code, w.Body)
+		}
+		adminCookie, adminCSRF = sessionFrom(t, w)
+		w = h.send("/api/reauth", `{"password":"temporary password 1"}`, adminCookie, adminCSRF, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("reauth password: %d %s", w.Code, w.Body)
+		}
+		w = h.send("/api/password/remove", `{}`, adminCookie, adminCSRF, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("remove password again: %d %s", w.Code, w.Body)
+		}
+
+		// oldCookie was never used while the password existed and is still within idle timeout.
+		if w := h.do(req{method: "GET", path: "/api/session", cookie: oldCookie, host: host}); w.Code != http.StatusUnauthorized {
+			t.Fatalf("old passkey-only session revived: %d %s", w.Code, w.Body)
+		}
+	})
+
+	t.Run("cli password set then web remove", func(t *testing.T) {
+		h, _, oldCookie, _ := registerAndSwitchToPasskeyOnly(t)
+		if err := h.password.Write("cli set password 1"); err != nil {
+			t.Fatal(err)
+		}
+		w := h.send("/api/login", `{"password":"cli set password 1"}`, "", "", host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("login after cli passwd: %d %s", w.Code, w.Body)
+		}
+		adminCookie, adminCSRF := sessionFrom(t, w)
+		w = h.send("/api/reauth", `{"password":"cli set password 1"}`, adminCookie, adminCSRF, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("reauth: %d %s", w.Code, w.Body)
+		}
+		w = h.send("/api/password/remove", `{}`, adminCookie, adminCSRF, host)
+		if w.Code != http.StatusOK {
+			t.Fatalf("remove password: %d %s", w.Code, w.Body)
+		}
+
+		if w := h.do(req{method: "GET", path: "/api/session", cookie: oldCookie, host: host}); w.Code != http.StatusUnauthorized {
+			t.Fatalf("old passkey-only session revived after cli passwd: %d %s", w.Code, w.Body)
+		}
+	})
 }

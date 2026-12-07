@@ -217,24 +217,32 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "malformed request body")
 		return
 	}
-	now := s.now()
 	key := digest(req.Ticket)
+	s.factorsMu.Lock()
+	defer s.factorsMu.Unlock()
+	if s.throttled(w, client) {
+		return
+	}
+	now := s.now()
 	s.mfa.mu.Lock()
 	s.mfa.pruneLocked(now)
 	ticket := s.mfa.tickets[key]
+	validTicket := ticket != nil && ticket.client == client && now.Before(ticket.expires) && ticket.attempts < ticketAttempts
+	var expectedIdentity auth.Identity
+	if validTicket {
+		expectedIdentity = ticket.identity
+	}
 	s.mfa.mu.Unlock()
-	if ticket == nil || ticket.client != client {
+	if !validTicket {
 		writeError(w, http.StatusUnauthorized, "the sign-in has expired; enter the password again")
 		return
 	}
-	s.factorsMu.Lock()
-	defer s.factorsMu.Unlock()
 	factors, ok := s.loadFactors(w)
 	if !ok {
 		return
 	}
 	identity, err := s.password.Identity()
-	if factors.TOTP == nil || err != nil || identity != ticket.identity {
+	if factors.TOTP == nil || err != nil || identity != expectedIdentity {
 		s.dropTicket(key)
 		writeError(w, http.StatusUnauthorized, "the sign-in has expired; enter the password again")
 		return
@@ -244,9 +252,11 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		s.throttle.Failure(client)
 		s.audit.Record(client, "login.totp.failed", "")
 		s.mfa.mu.Lock()
-		ticket.attempts++
-		if ticket.attempts >= ticketAttempts {
-			delete(s.mfa.tickets, key)
+		if current := s.mfa.tickets[key]; current != nil {
+			current.attempts++
+			if current.attempts >= ticketAttempts {
+				delete(s.mfa.tickets, key)
+			}
 		}
 		s.mfa.mu.Unlock()
 		writeError(w, http.StatusUnauthorized, "wrong code")
@@ -389,6 +399,9 @@ func (s *Server) verifyPasskey(w http.ResponseWriter, r *http.Request, req passk
 	}
 	s.factorsMu.Lock()
 	defer s.factorsMu.Unlock()
+	if s.throttled(w, client) {
+		return false
+	}
 	factors, ok := s.loadFactors(w)
 	if !ok {
 		return false

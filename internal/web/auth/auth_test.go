@@ -128,6 +128,31 @@ func TestSessionsIdleAbsoluteAndPasswordChange(t *testing.T) {
 	}
 }
 
+func TestSessionsDoNotReviveAcrossPasswordModes(t *testing.T) {
+	c := newClock()
+	s := NewSessions(15*time.Minute, time.Hour)
+	s.Now = c.Now
+
+	oldID, _ := s.Create(Identity{})
+	newID, _ := s.Rotate(Identity{Ino: 2})
+	if _, ok := s.Get(newID, Identity{Ino: 2}, true); !ok {
+		t.Fatal("rotated session missing")
+	}
+	s.Rotate(Identity{})
+	if _, ok := s.Get(oldID, Identity{}, true); ok {
+		t.Fatal("old zero-identity session revived after Rotate cycle")
+	}
+
+	// Out-of-band password creation observed through any Get purges old sessions.
+	oldID, _ = s.Create(Identity{})
+	if _, ok := s.Get("unrelated", Identity{Ino: 3}, false); ok {
+		t.Fatal("unexpected session")
+	}
+	if _, ok := s.Get(oldID, Identity{}, true); ok {
+		t.Fatal("old zero-identity session survived out-of-band identity change")
+	}
+}
+
 func TestThrottlePerClientAndGlobal(t *testing.T) {
 	c := newClock()
 	th := NewThrottle()

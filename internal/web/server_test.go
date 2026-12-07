@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -422,5 +423,51 @@ func TestEmbeddedWebApp(t *testing.T) {
 	data, err := fs.ReadFile(app, "index.html")
 	if err != nil || !strings.Contains(strings.ToLower(string(data)), "<html") {
 		t.Fatalf("%v %q", err, data)
+	}
+}
+
+type blockingReader struct {
+	reading chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingReader) Read([]byte) (int, error) {
+	b.once.Do(func() { close(b.reading) })
+	<-b.release
+	return 0, io.EOF
+}
+
+func TestSlowLoginBodyDoesNotBlockOtherLogins(t *testing.T) {
+	h := defaultHarness(t)
+	body := &blockingReader{reading: make(chan struct{}), release: make(chan struct{})}
+	hr := httptest.NewRequest("POST", "/api/login", body)
+	hr.Host = "127.0.0.1:8765"
+	hr.RemoteAddr = "198.51.100.10:1234"
+	hr.Header.Set("Content-Type", "application/json")
+	slowRec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.handler.ServeHTTP(slowRec, hr)
+	}()
+	<-body.reading
+
+	fast := h.do(req{
+		method: "POST",
+		path:   "/api/login",
+		body:   `{"password":"` + testPassword + `"}`,
+		remote: "198.51.100.20:1234",
+	})
+	if fast.Code != http.StatusOK {
+		close(body.release)
+		<-done
+		t.Fatalf("normal login blocked or failed: %d %s", fast.Code, fast.Body)
+	}
+
+	close(body.release)
+	<-done
+	if slowRec.Code != http.StatusBadRequest {
+		t.Fatalf("slow malformed login got %d %s, want 400", slowRec.Code, slowRec.Body)
 	}
 }
