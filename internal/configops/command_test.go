@@ -122,7 +122,10 @@ func newSandbox(t *testing.T) *sandbox {
 	// Every lock_file below /run/homelab-backup is the sandbox's.
 	patch(t, &configLockPath, func(path string) (string, error) {
 		lock, err := ConfigLockPath(path)
-		return strings.Replace(lock, "/run/homelab-backup", s.lockDir, 1), err
+		if name, ok := strings.CutPrefix(lock, "/run/homelab-backup/"); ok {
+			lock = filepath.Join(s.lockDir, name)
+		}
+		return lock, err
 	})
 	t.Cleanup(stdio.Swap(s.out, s.err))
 	return s
@@ -729,6 +732,31 @@ func TestAcquireLockWritesHolderLineAndClearsOnRelease(t *testing.T) {
 	}
 	if !lockFree(t, path) {
 		t.Fatal("lock still held after release")
+	}
+}
+
+// The state after a reboot with the example config: no lock_file setting and
+// no lock directory below /run.
+func TestGlobalLockUsesDefaultAndCreatesMissingDirectory(t *testing.T) {
+	s := newSandbox(t)
+	writeFile(t, filepath.Join(s.config, "config.yaml"), "version: 1\n")
+	if err := os.RemoveAll(s.lockDir); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := acquireConsistentGlobalLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.release()
+	if lockFree(t, defaultLockFile) {
+		t.Error("default lock not held")
+	}
+	info, err := os.Stat(s.lockDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o700 {
+		t.Errorf("lock directory mode %o, want 700", mode)
 	}
 }
 

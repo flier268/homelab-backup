@@ -24,7 +24,7 @@ func exit(format string, args ...any) error {
 }
 
 // ConfigLockPath returns the lock_file of a protected config.yaml, which
-// must be an absolute path.
+// must be an absolute path; a config that omits it uses the default lock.
 func ConfigLockPath(configPath string) (string, error) {
 	v, err := config.LoadYAML(configPath, true)
 	if errs.Is(err, errs.OS) || errs.Is(err, errs.Invalid) || errs.Is(err, config.YAMLFailed) {
@@ -33,8 +33,15 @@ func ConfigLockPath(configPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m, _ := v.(map[string]any)
-	lock, ok := m["lock_file"].(string)
+	m, ok := v.(map[string]any)
+	if !ok {
+		return "", exit("%s must contain a YAML mapping", configPath)
+	}
+	value, present := m["lock_file"]
+	if !present {
+		return defaultLockFile, nil
+	}
+	lock, ok := value.(string)
 	if !ok || !strings.HasPrefix(lock, "/") {
 		return "", exit("config lock_file must be an absolute path")
 	}
