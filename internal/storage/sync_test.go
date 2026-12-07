@@ -142,7 +142,7 @@ func TestDirectoryCopyStaysOnOneFilesystemAndKeepsSpecialFiles(t *testing.T) {
 	fd, st := openSource(t, source)
 	fake := runnertest.Install(t, &run)
 	stage := filepath.Join(root, "stage")
-	kind, err := copyOpenPathSource(source, stage, src("id", "source"), fd, st)
+	kind, err := copyOpenPathSource(source, stage, src("id", "source"), fd, st, "")
 	must(t, err)
 	want := []string{"rsync", "-aHAX", "--numeric-ids", "--delete", "--one-file-system",
 		fmt.Sprintf("/proc/self/fd/%d/", fd), stage + "/"}
@@ -160,7 +160,7 @@ func TestFileSourceIsCopiedThroughPinnedDescriptor(t *testing.T) {
 	fd, st := openSource(t, file)
 	fake := runnertest.Install(t, &run)
 	stage := filepath.Join(root, "stage", "paths", "single")
-	kind, err := copyOpenPathSource(file, stage, src("id", "single"), fd, st)
+	kind, err := copyOpenPathSource(file, stage, src("id", "single"), fd, st, "")
 	must(t, err)
 	want := []string{"rsync", "-aHAX", "--numeric-ids", "--copy-unsafe-links",
 		fmt.Sprintf("/proc/self/fd/%d", fd), filepath.Join(stage, "single.conf")}
@@ -366,8 +366,8 @@ func TestAncestorRenameAfterCopyFailsTheBackup(t *testing.T) {
 	parent := filepath.Join(root, "demo", "parent")
 	write(t, filepath.Join(parent, "data", "value"), "snapshot")
 	previous := copyPathSource
-	copyPathSource = func(s, dst string, source map[string]any, fd int, st unix.Stat_t) (string, error) {
-		kind, err := previous(s, dst, source, fd, st)
+	copyPathSource = func(s, dst string, source map[string]any, fd int, st unix.Stat_t, method string) (string, error) {
+		kind, err := previous(s, dst, source, fd, st, method)
 		must(t, os.Rename(parent, parent+"-original"))
 		must(t, os.Mkdir(parent, 0o755))
 		return kind, err
@@ -487,7 +487,7 @@ func TestRequiredSourceDisappearingDuringSyncIsARegularFailure(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(root, "demo", "data"), 0o755))
 	m := withSources(t, root, []any{src("id", "data", "path", "data")}, nil)
 	previous := copyPathSource
-	copyPathSource = func(string, string, map[string]any, int, unix.Stat_t) (string, error) {
+	copyPathSource = func(string, string, map[string]any, int, unix.Stat_t, string) (string, error) {
 		return "", &os.PathError{Op: "open", Path: "x", Err: unix.ENOENT}
 	}
 	t.Cleanup(func() { copyPathSource = previous })
@@ -538,7 +538,7 @@ func TestMountAppearingDuringCopyFailsTheBackup(t *testing.T) {
 	}
 	t.Cleanup(func() { validateDataMountBoundary = previous })
 	runnertest.Install(t, &run)
-	_, err := copyOpenPathSource(source, filepath.Join(root, "stage"), src("id", "source"), fd, st)
+	_, err := copyOpenPathSource(source, filepath.Join(root, "stage"), src("id", "source"), fd, st, "")
 	wantKind(t, err, errs.Invalid)
 	if calls != 2 {
 		t.Fatal(calls)
@@ -752,4 +752,28 @@ func TestValidatePathPayloads(t *testing.T) {
 	must(t, ValidatePathPayloads(noConfig, m, true))
 	must(t, os.Mkdir(filepath.Join(root, "demo", "missing"), 0o755))
 	must(t, ValidatePathPayloads(noConfig, m, false))
+}
+
+func TestOnlyBestEffortCopiesAcceptVanishedFiles(t *testing.T) {
+	quiet(t)
+	root := t.TempDir()
+	write(t, filepath.Join(root, "demo", "data", "file"), "x")
+	m := withSources(t, root, []any{src("id", "data", "path", "data")}, nil)
+	for method, ok := range map[string]bool{"best-effort": true, "quiesced-copy": false} {
+		fake := runnertest.Install(t, &run)
+		fake.Push(runner.Result{}, &runner.CommandError{Cmd: []string{"rsync"}, ReturnCode: 24})
+		_, err := SyncPaths(noConfig, m, filepath.Join(root, method), SyncOptions{CaptureMethods: map[string]string{"data": method}})
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+	for stderr, ok := range map[string]bool{
+		"du: cannot access '/src/a': No such file or directory\n": true, "du: cannot read '/src/a': I/O error\n": false, "": false,
+	} {
+		fake := runnertest.Install(t, &run)
+		fake.Push(runner.Result{}, &runner.CommandError{Cmd: []string{"du"}, ReturnCode: 1, Stdout: "4096\t/src\n", Stderr: stderr})
+		if result, err := runDu([]string{"du"}); (err == nil) != ok || ok && result.Stdout != "4096\t/src\n" {
+			t.Errorf("%q: %v", stderr, err)
+		}
+	}
 }

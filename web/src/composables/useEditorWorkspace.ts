@@ -2,6 +2,7 @@ import { computed, ref, type ComputedRef } from 'vue'
 import type { FileDoc } from '../api/types'
 import type { FileTarget } from '../domain/files'
 import type { ServerSource } from './useFileSave'
+import { manifestFromCompose } from '../domain/compose'
 import { createGlobalConfig, createServiceManifest } from '../domain/defaults'
 import type { DocumentKind, EditorDocument } from '../domain/types'
 import { validateDocument } from '../domain/validation'
@@ -58,7 +59,7 @@ export function useEditorWorkspace(directory?: ComputedRef<string | undefined>) 
 
   /**
    * Opens a server file. A file that does not exist yet starts from the
-   * defaults; saving creates it. Throws when the text cannot be parsed.
+   * defaults and the directory's Compose files; saving creates it. Throws when the text cannot be parsed.
    */
   function loadFromServer(target: FileTarget, doc: FileDoc): void {
     const kind: DocumentKind = target.kind
@@ -66,6 +67,10 @@ export function useEditorWorkspace(directory?: ComputedRef<string | undefined>) 
       importYaml(doc.content, kind)
     } else {
       create(kind)
+      if (target.kind === 'service' && doc.compose) {
+        const directory = doc.path.slice(0, doc.path.lastIndexOf('/'))
+        document.value = { kind: 'service', value: manifestFromCompose(target.dir, directory, doc.compose) }
+      }
     }
     opened.value = {
       target,

@@ -11,7 +11,9 @@ import SourcesEditor from '../service/SourcesEditor.vue'
 import type { DocumentKind } from '../../domain/types'
 import type { FileDoc } from '../../api/types'
 import { loadFile, type FileTarget } from '../../domain/files'
+import { permissionFixOf, showPermissionFix } from '../../domain/permissions'
 import { SERVICE_INVENTORY, useServiceInventory } from '../../composables/useServiceInventory'
+import { COMPOSE_SUMMARY, useComposeSummary } from '../../composables/useComposeSummary'
 import { composeInventoryIssues } from '../../domain/inventory'
 import type { EditorSection } from '../../composables/useHashNavigation'
 
@@ -43,6 +45,11 @@ const serviceDir = computed(() => {
 })
 const inventory = useServiceInventory(serviceDir)
 provide(SERVICE_INVENTORY, inventory)
+provide(COMPOSE_SUMMARY, useComposeSummary(
+  serviceDir,
+  computed(() => document.value.kind === 'service' ? document.value.value : null),
+  inventory.entries,
+))
 
 const composeIssues = computed(() => document.value.kind === 'service' && serviceDir.value
   ? composeInventoryIssues(document.value.value, serverDirectory.value ?? '', inventory.entries.value)
@@ -56,12 +63,19 @@ function setMode(value: 'server' | 'local'): void {
   emit('sectionChange', document.value.kind === 'global' ? 'global' : activeServiceTab.value)
 }
 
-function openServerFile(target: FileTarget, doc: FileDoc): void {
+async function openServerFile(target: FileTarget, doc: FileDoc): Promise<void> {
   try {
     server.loadFromServer(target, doc)
     serverPath.value = doc.path
     emit('sectionChange', target.kind === 'global' ? 'global' : activeServiceTab.value)
-    ElMessage.success(doc.exists ? `已開啟 ${doc.path}` : `${doc.path} 尚不存在，已從預設值開始`)
+    const fix = permissionFixOf(doc.compose)
+    if (doc.compose && fix) {
+      if (await showPermissionFix(`無法讀取 Compose 內容，目前只帶入檔名：${doc.compose.error}`, fix)) await reloadServerFile()
+      return
+    }
+    if (doc.exists) ElMessage.success(`已開啟 ${doc.path}`)
+    else if (doc.compose?.error) ElMessage.warning(`無法讀取 Compose 內容，只帶入檔名：${doc.compose.error}`)
+    else ElMessage.success(`${doc.path} 尚不存在，已從${doc.compose ? ' Compose 檔案預先填好，請確認後儲存' : '預設值開始'}`)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
@@ -71,9 +85,12 @@ async function reloadServerFile(): Promise<void> {
   const target = source.value?.target
   if (!target) return
   try {
-    openServerFile(target, await loadFile(target))
+    await openServerFile(target, await loadFile(target))
   } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : String(e))
+    const message = e instanceof Error ? e.message : String(e)
+    const fix = permissionFixOf(e)
+    if (!fix) ElMessage.error(message)
+    else if (await showPermissionFix(message, fix)) await reloadServerFile()
   }
 }
 const activeServiceTab = ref<Exclude<EditorSection, 'global'>>('overview')
@@ -230,7 +247,7 @@ async function importYamlFile(event: Event): Promise<void> {
           <SourcesEditor v-model="document.value" :service-dir="serviceDir" :inventory-root="serviceDir ? serverDirectory : undefined" />
         </el-tab-pane>
         <el-tab-pane label="模式與執行指令" name="actions">
-          <ConsistencyActionsEditor v-model="document.value" />
+          <ConsistencyActionsEditor v-model="document.value" :directory="serviceDir ? serverDirectory : undefined" />
         </el-tab-pane>
       </el-tabs>
 

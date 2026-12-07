@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { parse } from 'yaml'
 import App from '../src/App.vue'
 import type { FileDoc, Storage } from '../src/api/types'
 import { resetSessionForTests } from '../src/composables/useSession'
@@ -301,6 +302,98 @@ describe('M6 views', () => {
     await wrapper!.find('input[type="radio"][value="server"]').setValue(true)
     expect(wrapper!.text()).toContain('未儲存')
     expect(wrapper!.find('input[placeholder="minecraft"]').element).toHaveProperty('value', 'web')
+  })
+
+  it('prefills a new backup.yaml from Compose and adds missing sources', async () => {
+    const path = '/srv/stacks/apps/shop/backup.yaml'
+    const compose = {
+      files: ['docker-compose.yml', 'compose.override.yml'], env_file: '.env', services: ['web', 'db'],
+      volumes: [{ key: 'db-data' }, { key: 'shared', name: 'company_shared' }], paths: [
+        { path: 'app.env', file: true, services: ['web'] }, { path: 'conf/site', file: false, services: ['web'] },
+        { path: 'data', file: false, services: ['db'] }, { path: 'db-config', file: false, services: ['db'] },
+        { path: 'settings.json', file: true, services: ['web'] }, { path: 'shared.json', file: true, services: ['db', 'web'] },
+      ],
+      skipped: [{ value: '/mnt/nas', reason: 'outside' }, { value: '/mnt/pg', reason: 'outside', database: 'pg' }], error: '',
+      databases: [{ service: 'pg', kind: 'postgres', volumes: [{ key: 'pg-data' }], paths: [] }],
+    }
+    const { requests } = signedInApi({
+      'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
+        { dir: 'apps/shop', path, exists: false, service: null, error: null },
+      ] } }),
+      'GET /api/manifest': () => ({ status: 200, body: { path, exists: false, content: '', etag: 'absent', compose } }),
+      'GET /api/compose': () => ({ status: 200, body: { ...compose, volumes: [...compose.volumes, { key: 'data' }] } }),
+      'GET /api/inventory': () => ({ status: 200, text: '{"format":"homelab-backup-inventory","version":1,"root":"."}\n'
+        + ['docker-compose.yml', 'compose.override.yml', '.env'].map((file) => `{"path":"${file}","type":"file"}\n`).join('') }),
+      'PUT /api/manifest': () => ({ status: 200, body: { path, exists: true, content: '', etag: 'm1' } }),
+    })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await mountApp('#/editor/sources')
+    wrapper!.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'service:apps/shop')
+    await flushPromises()
+    button('從伺服器開啟').click()
+    await flushPromises()
+    vi.advanceTimersByTime(400)
+    await flushPromises()
+    vi.useRealTimers()
+    expect(requests.find((r) => r.path.startsWith('/api/compose'))!.path)
+      .toBe('/api/compose?dir=apps%2Fshop&file=docker-compose.yml&file=compose.override.yml&env_file=.env')
+    expect(wrapper!.text()).toContain('/mnt/nas：位於服務目錄外')
+    expect(wrapper!.text()).not.toContain('/mnt/pg')
+    expect(wrapper!.text()).toContain('已有資料庫腳本：pg（PostgreSQL）')
+    expect(wrapper!.text()).not.toContain('未儲存')
+    button('從 Compose 加入缺少的來源').click()
+    await flushPromises()
+    expect(wrapper!.text()).toContain('未儲存')
+    button('儲存到伺服器').click()
+    await flushPromises()
+    button('寫入伺服器').click()
+    await flushPromises()
+    const { content } = requests.find((r) => r.method === 'PUT')!.body as { content: string }
+    expect(parse(content)).toMatchObject({
+      service: 'shop',
+      consistency: { mode: 'live' },
+      actions: { backup: { before: [{ name: 'database-backup-pg' }] }, restore: { after: [{ name: 'database-restore-pg' }] } },
+      compose: { files: ['docker-compose.yml', 'compose.override.yml'], env_file: '.env' },
+      sources: {
+        paths: [
+          { id: 'compose', path: 'docker-compose.yml' }, { id: 'compose-2', path: 'compose.override.yml' },
+          { id: 'config-shop-env', path: '.env' }, { id: 'config-web-app.env', path: 'app.env' },
+          { id: 'config-db', path: 'db-config' }, { id: 'config-web-settings.json', path: 'settings.json' },
+          { id: 'config-shop-shared.json', path: 'shared.json' },
+          { id: 'data-web', path: 'conf/site' }, { id: 'data-db', path: 'data' },
+          { id: 'database-dumps', path: 'backup-dumps', required: false },
+        ],
+        volumes: [
+          { id: 'db-data', compose_volume: 'db-data' }, { id: 'shared', name: 'company_shared' },
+          { id: 'data', compose_volume: 'data' },
+        ],
+      },
+    })
+  }, 20_000) // Renders the whole editor several times; slow on CI.
+
+  it('shows permission commands in a dialog and retries', async () => {
+    const path = '/srv/stacks/OpenVAS/backup.yaml'
+    const command = 'sudo chmod go-w -- /srv/stacks/OpenVAS'
+    let fixed = false
+    const { requests } = signedInApi({
+      'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
+        { dir: 'OpenVAS', path, exists: true, service: 'openvas', error: null },
+      ] } }),
+      'GET /api/manifest': () => fixed
+        ? { status: 200, body: { path, exists: true, content: 'version: 1\nservice: openvas\nconsistency:\n  mode: files\n', etag: 'm1' } }
+        : { status: 400, body: { error: 'control directory is group/world writable: /srv/stacks/OpenVAS', fix_commands: [command] } },
+    })
+    await mountApp('#/editor/overview')
+    wrapper!.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'service:OpenVAS')
+    await flushPromises()
+    button('從伺服器開啟').click()
+    await flushPromises()
+    expect(document.body.querySelector('.el-message-box')!.textContent).toContain(command)
+    fixed = true
+    button('重試').click()
+    await vi.waitFor(() => expect(requests.filter((r) => r.path.startsWith('/api/manifest?'))).toHaveLength(2))
+    await flushPromises()
+    expect(wrapper!.find('input[placeholder="minecraft"]').element).toHaveProperty('value', 'openvas')
   })
 
   it('scans the open service directory on the server', async () => {

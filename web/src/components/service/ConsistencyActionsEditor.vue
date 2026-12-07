@@ -8,7 +8,9 @@ import type {
   ServiceManifest,
 } from '../../domain/types'
 import ActionPhaseEditor from './ActionPhaseEditor.vue'
+import DatabaseActions from './DatabaseActions.vue'
 
+defineProps<{ directory?: string }>()
 const model = defineModel<ServiceManifest>({ required: true })
 
 const modes: {
@@ -21,7 +23,7 @@ const modes: {
   {
     id: 'stop',
     title: 'Stop',
-    badge: '建議預設',
+    badge: '最保守',
     description: '停止原本運行的整個 Compose project，完成 staging 後恢復。',
     suitable: '持續寫入的遊戲伺服器、raw database volume。',
   },
@@ -42,9 +44,9 @@ const modes: {
   {
     id: 'live',
     title: 'Live',
-    badge: 'Best effort',
-    description: '不中斷 writer 直接複製；有 writer 時一致性降級。',
-    suitable: '可接受 fuzzy copy、容易重建的非關鍵內容。',
+    badge: '預設',
+    description: '不停止服務直接複製；寫入中的來源標為 best-effort。',
+    suitable: '一般服務；資料庫須搭配 dump 腳本，不可只複製資料目錄。',
   },
   {
     id: 'snapshot',
@@ -171,6 +173,7 @@ function setPhase(
         :closable="false"
         show-icon
       />
+      <DatabaseActions v-else v-model="model" :directory="directory" />
       <div class="mode-grid">
         <button
           v-for="item in modes"
@@ -184,7 +187,7 @@ function setPhase(
             <strong>{{ item.title }}</strong>
             <el-tag
               size="small"
-              :type="item.id === 'stop' ? 'success' : item.id === 'live' ? 'warning' : 'info'"
+              :type="item.id === 'live' ? 'success' : 'info'"
             >
               {{ item.badge }}
             </el-tag>

@@ -45,7 +45,7 @@ export function createServiceManifest(): ServiceManifest {
       files: ['compose.yaml'],
     },
     consistency: {
-      mode: 'stop',
+      mode: 'live',
       timeout: 120,
     },
     actions: {

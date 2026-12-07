@@ -18,6 +18,10 @@
 //   - api_tasks.go, api_timers.go, audit.go: tasks (package tasks runs
 //     them), enabling and disabling the timers, and the audit log in
 //     /var/lib/homelab-backup/web/audit.log.
+//   - compose.go: GET /api/compose, what the service editor suggests from a
+//     service's Compose files (parsed without running Docker).
+//   - permissions.go: the chown and chmod commands suggested for a service's
+//     control files and directories.
 //   - snapshots.go: GET /api/snapshots, "restic snapshots --no-lock" (no
 //     global lock, so it works during a backup; one run at a time, 60s).
 //

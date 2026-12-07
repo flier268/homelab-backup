@@ -40,7 +40,7 @@ describe('files mode editor', () => {
 
     await filesButton.trigger('click')
     expect(confirm).toHaveBeenCalledOnce()
-    expect(manifest.consistency!.mode).toBe('stop')
+    expect(manifest.consistency!.mode).toBe('live')
     expect(manifest.compose).toBeDefined()
     expect(manifest.sources!.volumes).toHaveLength(1)
 

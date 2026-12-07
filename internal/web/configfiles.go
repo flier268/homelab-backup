@@ -45,6 +45,8 @@ type fileDoc struct {
 	// IsExample: config.yaml is still the example "install" wrote (the
 	// first-run wizard replaces it).
 	IsExample bool `json:"is_example"`
+	// Compose prefills a backup.yaml that does not exist yet.
+	Compose *composeSummary `json:"compose,omitempty"`
 }
 
 type fileWrite struct {
@@ -55,6 +57,7 @@ type fileWrite struct {
 type writeProblem struct {
 	Error    string   `json:"error"`
 	Problems []string `json:"problems"`
+	permissionFix
 }
 
 // readEditable returns the content and ETag of path ("" and absentETag
@@ -68,16 +71,6 @@ func readEditable(path string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return []byte(text), etagOf([]byte(text)), nil
-}
-
-func (s *Server) serveEditable(w http.ResponseWriter, path string) {
-	data, etag, err := readEditable(path)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	w.Header().Set("ETag", `"`+etag+`"`)
-	writeJSON(w, http.StatusOK, fileDoc{Path: path, Exists: etag != absentETag, Content: string(data), ETag: etag})
 }
 
 // ifMatch returns the request's If-Match ETag without quotes.
@@ -135,7 +128,11 @@ func normalizeNewlines(data []byte) []byte {
 // The audit record names the previous version's file, never the content.
 func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action string, requireGlobalLock bool, current []byte, existed bool, content []byte, validate func([]byte) error) bool {
 	if err := validate(content); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, writeProblem{Error: "the file is not valid; nothing was written", Problems: []string{err.Error() + errs.Suggestion(err)}})
+		problem := writeProblem{Error: "the file is not valid; nothing was written", Problems: []string{err.Error() + errs.Suggestion(err)}}
+		if c, loadErr := s.loadConfig(); loadErr == nil && path != s.configPath {
+			problem.permissionFix = servicePermissionFix(err, str(c["services_root"]), filepath.Dir(path))
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, problem)
 		return false
 	}
 	if requireGlobalLock {
@@ -300,16 +297,30 @@ func (s *Server) manifestPath(w http.ResponseWriter, r *http.Request) (types.Glo
 		return nil, "", false
 	}
 	if _, err := security.ValidateControlDirectory(dir, false); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeServiceError(w, http.StatusBadRequest, err, str(c["services_root"]), dir)
 		return nil, "", false
 	}
 	return c, filepath.Join(dir, "backup.yaml"), true
 }
 
 func (s *Server) handleManifestGet(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
-	if _, path, ok := s.manifestPath(w, r); ok {
-		s.serveEditable(w, path)
+	c, path, ok := s.manifestPath(w, r)
+	if !ok {
+		return
 	}
+	root, dir := str(c["services_root"]), filepath.Dir(path)
+	data, etag, err := readEditable(path)
+	if err != nil {
+		writeServiceError(w, http.StatusInternalServerError, err, root, dir)
+		return
+	}
+	doc := fileDoc{Path: path, Exists: etag != absentETag, Content: string(data), ETag: etag}
+	if !doc.Exists && hasCompose(dir) {
+		doc.Compose = ptr(detectCompose(dir))
+		doc.Compose.permissionFix = servicePermissionFix(doc.Compose.err, root, dir)
+	}
+	w.Header().Set("ETag", `"`+etag+`"`)
+	writeJSON(w, http.StatusOK, doc)
 }
 
 func (s *Server) handleManifestPut(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
@@ -368,10 +379,5 @@ func (s *Server) validateManifestCandidate(c types.GlobalConfig, path string, da
 
 // hasCompose reports whether dir holds a Compose file.
 func hasCompose(dir string) bool {
-	for _, name := range []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"} {
-		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
-			return true
-		}
-	}
-	return false
+	return firstRegular(dir, composeNames...) != ""
 }

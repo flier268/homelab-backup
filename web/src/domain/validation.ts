@@ -9,7 +9,7 @@ import type {
 } from './types'
 import { GLOBAL_PATH_DEFAULTS } from './defaults'
 
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
+export const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const DISPLAY_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?: [A-Za-z0-9][A-Za-z0-9_.-]*)*$/
 const DURATION = /^[1-9]\d*[mhdw]$/
 const VOLUME_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/

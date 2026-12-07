@@ -59,7 +59,7 @@ service: advent-of-ascension-plus-2026
 name: "Advent of Ascension Plus-2026"
 ```
 
-- `service` 是用於 CLI、Restic tag 與本機 state 的穩定唯一 ID，只能包含英數、`.`、`_`、`-`；不同分類目錄下也不得重複。
+- `service` 是用於 CLI、Restic tag 與本機 state 的穩定唯一 ID，與 Docker 服務名稱及容器啟停無關；只能包含英數、`.`、`_`、`-`；不同分類目錄下也不得重複。
 - `name` 為選填顯示文字，可在單字間使用單一空白，不影響備份身分。
 - 專供 root 存取的控制目錄建議使用 `0700`（讓 root 能進入），`backup.yaml` 與秘密檔案須為 `root:root`、`0600`。**既有容器資料請保留服務原本的 UID/GID 與權限，切勿遞迴更改。**
 - 每份 `backup.yaml` 會自動保存到 snapshot 的 `_meta/backup.yaml`（附帶相對目錄資訊供人工重建參考），不需列入 `sources.paths`；repository 內的 manifest 本身不會自動取得 root 寫入授權。
@@ -78,9 +78,11 @@ name: "Advent of Ascension Plus-2026"
 | `stop` | 停止原本執行中的整個 Compose project，完成 staging 後重啟 | 持續寫入的服務、遊戲伺服器、raw database volume |
 | `hooks` | 依賴 `actions.backup.before` / `finally` 產生一致性快照並清理 | SQL logical dump、RCON save、應用內建快照 |
 | `external` | 不啟停容器，但若偵測到 Docker writer 則拒絕備份 | 已由外部編排器靜止的服務或唯讀資料 |
-| `live` | 直接同步；若偵測到 Docker writer 會將該備份標為 `best-effort` | 可接受 fuzzy copy 的可重建資料 |
+| `live` | 直接同步；若偵測到 Docker writer 會將該備份標為 `best-effort`，複製途中被服務刪除的檔案只記錄警告 | Web UI 新建設定的預設；資料庫須搭配 dump actions，不可只複製資料目錄 |
 | `snapshot` | 若宣告的資料 path 本身是 Btrfs subvolume，從唯讀 filesystem snapshot staging；若只是普通目錄仍直接 staging，偵測到 writer 時標為 `best-effort` | 低停機需求的檔案型服務 |
 | `files` | 純檔案模式；只備份 `sources.paths`，禁止 `compose` 與 Docker `volumes`，不呼叫 Docker、不偵測 writer，inventory 一律標為 `best-effort`。不啟停外部服務且不可搭配 `--start`；若搭配 Actions 協調外部服務，需自行保存與恢復原始狀態 | 非 Docker 服務、主機設定檔、一般目錄 |
+
+Web UI 新建的 `backup.yaml` 會寫入 `mode: live`，並為偵測到的資料庫加入 dump／還原 actions（見[資料庫備份還原腳本](web-ui.md#資料庫備份還原腳本)）。手寫的 `backup.yaml` 省略 `consistency.mode` 時仍為 `stop`，既有設定的行為不變。
 
 ### Sources 與 Actions
 
@@ -88,7 +90,7 @@ name: "Advent of Ascension Plus-2026"
 - **`sources.volumes`**：支援 `compose_volume`（Compose 頂層邏輯 key，由 `docker compose config --format json` 解析實際名稱）或 `name`（Docker 管理的外部具名 volume）。匿名 volume 無法安全宣告。
 - **`actions.backup` / `actions.restore`**：各有 `before`、`after`、`finally`、`on_success`、`on_failure` 五個階段。
   - 每項必須擇一使用不經 shell 的 `command` argv，或以 `/bin/bash -euo pipefail -c` 執行的 inline `script`。
-  - 每個 action 皆須明確指定 `run_as`（本機帳號或 `"UID:GID"`）；不得將密碼或 token 直接寫入 `command` argv。
+  - 設定了 `docker_command` 時，action 可從環境變數 `BACKUPCTL_DOCKER_COMMAND` 取得。每個 action 皆須明確指定 `run_as`（本機帳號或 `"UID:GID"`）；不得將密碼或 token 直接寫入 `command` argv。
   - `actions.backup` 可選設定 `skip_if_not_running: <容器名稱>`（或名稱清單）：執行前先檢查容器狀態，僅在確定容器不存在或未執行時略過該 action 並記錄警告，備份照常進行但標記為 `best-effort`（例如服務停用時的 `docker exec ... pg_dump`）；若無法判斷容器狀態（例如 Docker daemon 無回應）仍會執行該 action 並發出警告。`actions.restore` 不接受此欄位。
 
 ## 服務範例

@@ -7,12 +7,12 @@
         <tr><td><code>stop</code></td><td>停止原本運行的 Compose services，完成 staging 後重啟。</td><td>持續寫入檔案、raw database volume。</td></tr>
         <tr><td><code>hooks</code></td><td>由 <code>actions.backup.before/finally</code> 產生一致資料並清理。</td><td>SQL dump、RCON save、應用快照。</td></tr>
         <tr><td><code>external</code></td><td>不控制服務，偵測到 Docker writer 時拒絕備份。</td><td>外部編排器已靜止的服務、唯讀資料。</td></tr>
-        <tr><td><code>live</code></td><td>直接同步；偵測到 writer 時標成 <code>best-effort</code>。</td><td>可接受 fuzzy copy 的可重建內容。</td></tr>
+        <tr><td><code>live</code></td><td>直接同步；偵測到 writer 時標成 <code>best-effort</code>。</td><td>編輯器新建設定的預設；資料庫須搭配 dump actions。</td></tr>
         <tr><td><code>snapshot</code></td><td>對 Btrfs subvolume 建唯讀 snapshot，其餘來源直接同步；有 writer 時非 subvolume 來源標為 <code>best-effort</code>。</td><td>需要低停機時間的檔案型服務。</td></tr>
         <tr><td><code>files</code></td><td>只同步 path sources，不呼叫 Docker；inventory 保守標為 <code>best-effort</code>。</td><td>主機檔案與由 Actions 協調的非 Docker 服務。</td></tr>
       </tbody>
     </table>
-    <div class="box warn">不確定時先使用 <code>stop</code>。它最保守，也最容易驗證還原結果。<code>files</code> 模式禁止 <code>compose</code> 與 Docker <code>volumes</code>，不啟停外部服務且不可搭配 <code>--start</code>。</div>
+    <div class="box warn">編輯器新建的設定預設使用 <code>live</code>，並為 PostgreSQL、MySQL、MariaDB、MongoDB、SQL Server 與 Redis／Valkey 的官方 image 自動加入資料庫腳本。其他資料庫請自行加入 dump actions 或改用最保守的 <code>stop</code>。手寫設定省略 <code>mode</code> 時仍為 <code>stop</code>。<code>files</code> 模式禁止 <code>compose</code> 與 Docker <code>volumes</code>，不啟停外部服務且不可搭配 <code>--start</code>。</div>
 
     <h3>統一的 Backup／Restore actions</h3>
     <p>

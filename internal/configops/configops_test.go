@@ -125,6 +125,22 @@ func TestLockPathRequiresAnAbsoluteValue(t *testing.T) {
 	writeFile(t, config, "lock_file: relative.lock\n")
 	_, err = ConfigLockPath(config)
 	wantExit(t, err, 1, "absolute path")
+	writeFile(t, config, "lock_file:\n")
+	_, err = ConfigLockPath(config)
+	wantExit(t, err, 1, "absolute path")
+	writeFile(t, config, "- item\n")
+	_, err = ConfigLockPath(config)
+	wantExit(t, err, 1, "YAML mapping")
+}
+
+// lock_file is optional: config.yaml.example leaves it commented out.
+func TestLockPathDefaultsWhenOmitted(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	writeFile(t, config, "version: 1\n")
+	got, err := ConfigLockPath(config)
+	if err != nil || got != "/run/homelab-backup/backupctl.lock" {
+		t.Fatalf("got %q, %v", got, err)
+	}
 }
 
 func TestLockPathRejectsSymlinkedConfig(t *testing.T) {

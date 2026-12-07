@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onBeforeUnmount, ref, toRef } from 'vue'
+import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import type { DocumentKind, ValidationIssue } from '../../domain/types'
 import { formatLockHolder, targetLabel } from '../../domain/files'
+import { showPermissionFix } from '../../domain/permissions'
 import { useFileSave, type ServerSource } from '../../composables/useFileSave'
 import DiffDialog from './DiffDialog.vue'
 
@@ -31,6 +32,12 @@ const { failure, saving, waiting, save, rebase, saveWhenUnlocked, stopWaiting } 
 )
 const diffOpen = ref(false)
 onBeforeUnmount(stopWaiting)
+
+watch(failure, async (value) => {
+  if (!value || !('fix' in value) || !value.fix) return
+  const message = value.kind === 'invalid' ? value.problems[0]?.split('\n')[0] ?? value.message : value.message
+  if (await showPermissionFix(message, value.fix)) await confirmSave()
+})
 
 const fileName = computed(() => (props.kind === 'global' ? 'config.yaml' : 'backup.yaml'))
 

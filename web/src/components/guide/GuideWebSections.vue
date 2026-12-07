@@ -18,7 +18,7 @@
 
     <h3>設定檔編輯器的兩種方式</h3>
     <ul>
-      <li><strong>伺服器設定</strong>：列出主機的 <code>config.yaml</code> 與服務目錄；開啟服務的 <code>backup.yaml</code> 後可掃描目錄選擇 Compose 檔案，並在「備份來源與分組」按「從伺服器檔案建立」挑選目錄規則。儲存前會預覽差異；整份存檔會移除 YAML 註解，只改排程請用「排程」頁。</li>
+      <li><strong>伺服器設定</strong>：列出主機的 <code>config.yaml</code> 與服務目錄；開啟服務的 <code>backup.yaml</code> 後可掃描目錄選擇 Compose 檔案，並在「備份來源與分組」按「從伺服器檔案建立」挑選目錄規則。新建時會依目錄內的 Compose 檔案預先填好服務、來源與 volumes，既有設定可按「從 Compose 加入缺少的來源」；一份 <code>backup.yaml</code> 對應一個 Compose project，可合併多個 Compose 檔案並包含多個服務。儲存前會預覽差異；整份存檔會移除 YAML 註解，只改排程請用「排程」頁。</li>
       <li><strong>本機 YAML</strong>：可在瀏覽器獨立建立、匯入或下載 YAML 草稿。需要分組時可在主機服務目錄執行 <code>backupctl inventory</code>（不需 root），再貼上或匯入輸出的 JSON Lines（只含相對路徑與類型，不跟隨 symlink）。</li>
     </ul>
     <div class="box warn">

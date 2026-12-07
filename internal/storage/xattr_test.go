@@ -57,7 +57,7 @@ func stageBothWays(t *testing.T, root, file string) (single, inDirectory string)
 	quiet(t)
 	fd, st := openSource(t, file)
 	stage := filepath.Join(root, "stage", "paths", "single")
-	kind, err := copyOpenPathSource(file, stage, src("id", "single"), fd, st)
+	kind, err := copyOpenPathSource(file, stage, src("id", "single"), fd, st, "")
 	must(t, err)
 	if kind != "file" {
 		t.Fatal(kind)
@@ -65,7 +65,7 @@ func stageBothWays(t *testing.T, root, file string) (single, inDirectory string)
 	dir := filepath.Dir(file)
 	dirFD, dirST := openSource(t, dir)
 	dirStage := filepath.Join(root, "stage", "paths", "data")
-	if _, err := copyOpenPathSource(dir, dirStage, src("id", "data"), dirFD, dirST); err != nil {
+	if _, err := copyOpenPathSource(dir, dirStage, src("id", "data"), dirFD, dirST, ""); err != nil {
 		t.Fatal(err)
 	}
 	return filepath.Join(stage, filepath.Base(file)), filepath.Join(dirStage, filepath.Base(file))
@@ -136,7 +136,7 @@ func TestFileSourceOnFilesystemWithoutXattrs(t *testing.T) {
 	}
 	flistxattr = func(int, []byte) (int, error) { return 0, unix.EIO }
 	fd, st := openSource(t, file)
-	_, err := copyOpenPathSource(file, filepath.Join(root, "stage2"), src("id", "single"), fd, st)
+	_, err := copyOpenPathSource(file, filepath.Join(root, "stage2"), src("id", "single"), fd, st, "")
 	if !errors.Is(err, unix.EIO) {
 		t.Fatalf("want EIO, got %v", err)
 	}

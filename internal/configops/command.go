@@ -17,6 +17,7 @@ import (
 
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/lock"
+	"github.com/flier268/homelab-backup/internal/security"
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
@@ -332,8 +333,14 @@ func holderDetail(path string) string {
 // acquireLock validates the lock path, opens (creating 0600) and takes an
 // exclusive flock on it, waiting as `flock -x` does; an interrupt ends
 // the wait. It interoperates with backupctl's own global lock and writes
-// the same pid/started holder line.
+// the same pid/started holder line. A missing lock directory is created, as
+// lock.Acquire does: /run is empty after a reboot.
 func acquireLock(path string) (*lockFile, error) {
+	if dir := filepath.Dir(path); !exists(dir) {
+		if _, err := security.EnsureControlDirectory(dir); err != nil {
+			return nil, err
+		}
+	}
 	if err := ValidateLockPath(path); err != nil {
 		return nil, err
 	}
