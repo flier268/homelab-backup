@@ -75,6 +75,9 @@ type Server struct {
 	factorsPath string
 	factorsMu   sync.Mutex
 	mfa         *mfaState
+
+	// certs serves the TLS certificate (nil without TLS and in tests).
+	certs *certReloader
 }
 
 // NewServer returns a server for settings, the password file at

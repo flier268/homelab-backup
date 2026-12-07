@@ -6,6 +6,8 @@
 //   - settings.go: /etc/homelab-backup-web/web.yaml (listen address,
 //     session timeouts, remote access and TLS). The directory is separate
 //     from /etc/homelab-backup because "config import" replaces that one.
+//   - tlsreload.go, selfsigned.go: the TLS certificate, reloaded when its
+//     files change, and the self-signed one used while there is none.
 //   - server.go, middleware.go: the handler, security headers, Host and
 //     Origin checks, body limits, sessions and CSRF.
 //   - api_session.go: sign-in, sign-out and the session endpoints.
