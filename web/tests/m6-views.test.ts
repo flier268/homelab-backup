@@ -369,7 +369,7 @@ describe('M6 views', () => {
         ],
       },
     })
-  })
+  }, 20_000) // Renders the whole editor several times; slow on CI.
 
   it('shows permission commands in a dialog and retries', async () => {
     const path = '/srv/stacks/OpenVAS/backup.yaml'

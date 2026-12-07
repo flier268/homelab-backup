@@ -88,7 +88,8 @@ describe('database scripts', () => {
     // Only the fake docker is on PATH, never a real one.
     return spawnSync('/bin/bash', ['-euo', 'pipefail', '-c', script!], {
       cwd: root, encoding: 'utf8', input: 'not for the database',
-      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, LOG: join(root, 'log'), LIST: list, FAIL: fail },
+      // Node's stdin is a socket; Debian's bash takes that for rshd and reads bash.bashrc unless it is a nested shell.
+      env: { SHLVL: '1', PATH: `${join(root, 'bin')}:/usr/bin:/bin`, LOG: join(root, 'log'), LIST: list, FAIL: fail },
     })
   }
   const log = () => readFileSync(join(root, 'log'), 'utf8')
