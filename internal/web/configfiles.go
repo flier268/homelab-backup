@@ -91,7 +91,7 @@ func (s *Server) writeEditable(w http.ResponseWriter, r *http.Request, path, act
 	defer s.writeMu.Unlock()
 	current, etag, err := readEditable(path)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	if want := ifMatch(r); want != etag {
@@ -144,7 +144,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action str
 			return false
 		}
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "global lock: "+err.Error())
+			writeErrorFrom(w, http.StatusInternalServerError, "global lock: ", err)
 			return false
 		}
 		defer held.Release()
@@ -153,14 +153,14 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action str
 	if existed {
 		backup := s.backupName(path)
 		if err := security.AtomicWriteFile(backup, current); err != nil {
-			writeError(w, http.StatusInternalServerError, "cannot keep the previous version: "+err.Error())
+			writeErrorFrom(w, http.StatusInternalServerError, "cannot keep the previous version: ", err)
 			return false
 		}
 		pruneBackups(path)
 		detail += " (previous version: " + filepath.Base(backup) + ")"
 	}
 	if err := security.AtomicWriteFile(path, content); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return false
 	}
 	written, err := security.ReadControlText(path, security.ControlFileOptions{})
@@ -207,7 +207,7 @@ func (s *Server) lockPath() string {
 func (s *Server) handleConfigGet(w http.ResponseWriter, _ *http.Request, _ string, _ auth.Session) {
 	data, etag, err := readEditable(s.configPath)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	example, _ := homelabbackup.Files.ReadFile("config.yaml.example")
@@ -236,7 +236,7 @@ type ManifestFile struct {
 	Exists  bool    `json:"exists"`
 	Service *string `json:"service"`
 	Error   *string `json:"error"`
-	ManifestRemediation
+	Remediation
 }
 
 // handleManifestList is GET /api/manifests: every backup.yaml, plus the
@@ -244,7 +244,7 @@ type ManifestFile struct {
 func (s *Server) handleManifestList(w http.ResponseWriter, _ *http.Request, _ string, _ auth.Session) {
 	c, err := s.loadConfig()
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 		return
 	}
 	root := str(c["services_root"])
@@ -253,10 +253,10 @@ func (s *Server) handleManifestList(w http.ResponseWriter, _ *http.Request, _ st
 	ms, err := s.manifests(c, true, func(path string, err error) {
 		rel, _ := filepath.Rel(root, filepath.Dir(path))
 		seen[rel] = true
-		out = append(out, ManifestFile{Dir: rel, Path: path, Exists: true, Error: ptr(err.Error()), ManifestRemediation: manifestRemediation(err)})
+		out = append(out, ManifestFile{Dir: rel, Path: path, Exists: true, Error: ptr(err.Error()), Remediation: remediationOf(err)})
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	for _, m := range ms {
@@ -283,12 +283,12 @@ func (s *Server) handleManifestList(w http.ResponseWriter, _ *http.Request, _ st
 func (s *Server) manifestPath(w http.ResponseWriter, r *http.Request) (types.GlobalConfig, string, bool) {
 	c, err := s.loadConfig()
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 		return nil, "", false
 	}
 	rel := r.URL.Query().Get("dir")
 	if _, err := manifest.ValidateServiceRelativeDirectory(rel, "dir"); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorFrom(w, http.StatusBadRequest, "", err)
 		return nil, "", false
 	}
 	dir := filepath.Join(str(c["services_root"]), rel)

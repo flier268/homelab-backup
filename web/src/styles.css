@@ -1352,3 +1352,24 @@ footer {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+.webhook-editor {
+  margin-top: 0.9rem;
+  padding: 1rem 1rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.event-tag {
+  margin: 0 0.3rem 0.3rem 0;
+}
+
+.mono-input textarea {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.85rem;
+}
+
+.template-field {
+  margin-right: 0.35rem;
+}

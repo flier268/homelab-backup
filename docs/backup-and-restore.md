@@ -131,6 +131,17 @@ sudo backupctl repo unlock          # 僅於確認無其他 restic 程序執行�
 - 任一排程 service 失敗會即時觸發 `homelab-backup-notify@`，於 journal 記錄 `ALERT:` 並將 unit 名稱、結果與最後 30 行 journal 送至 `/fail`。
 - 問題排除後，可等待下一次 status timer 或手動執行 `sudo systemctl start homelab-backup-status.service` 送出恢復 ping。未設定 URL 或格式無效時會印出 `WARNING:` 並略過外部通知，本機 journal `ALERT:` 與結束碼（逾期／卡鎖回傳 `2`）維持不變。
 
+### Webhook 事件通知
+
+除了 healthchecks，也可以在 `alert.webhooks` 設定多個 webhook（Discord、Slack／Mattermost、Microsoft Teams、Telegram、ntfy、Gotify 或通用 JSON），每個 webhook 依 `min_level` 與 `events` 篩選備份成功／失敗、維護、檢查、狀態檢查與 systemd 單元失敗等事件。設定方式、事件清單與等級見[設定參考](configuration.md#webhook-事件通知alertwebhooks)。
+
+```bash
+sudo backupctl notify test              # 傳送測試通知到所有 webhook
+sudo backupctl notify test ops-discord  # 只測試一個
+```
+
+`notify-failure` 只要 healthchecks 或任一 webhook 送達即視為已通知；兩者都未送達才會印出 `WARNING: failure notification was not delivered`。
+
 ## 災難復原必要設定與全毀重建
 
 ### 加密備份設定（`config export` / `config import`）

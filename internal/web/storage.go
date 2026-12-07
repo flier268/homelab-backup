@@ -37,6 +37,13 @@ type SecretFile struct {
 	Version    string     `json:"version"`
 	ModifiedAt *time.Time `json:"modified_at"`
 	Error      *string    `json:"error"`
+	// How to fix Error (e.g. the chmod for a file others can read).
+	Remediation
+}
+
+// fail records err (and its fix) as the file's problem.
+func (f *SecretFile) fail(err error) {
+	f.Error, f.Remediation = ptr(err.Error()), remediationOf(err)
 }
 
 // RcloneRemote is one section of rclone.conf.
@@ -49,6 +56,7 @@ type RcloneRemote struct {
 type Storage struct {
 	Repository     *string        `json:"repository"` // credentials hidden
 	ConfigError    *string        `json:"config_error"`
+	ConfigFix      *Remediation   `json:"config_fix,omitempty"`
 	Password       SecretFile     `json:"password_file"`
 	EnvFile        SecretFile     `json:"repository_env_file"`
 	EnvKeys        []string       `json:"env_keys"`
@@ -77,20 +85,34 @@ func secretVersion(path string) (string, *time.Time, error) {
 	return hex.EncodeToString(sum[:12]), &modified, nil
 }
 
-func secretFile(c types.GlobalConfig, field string) SecretFile {
+func secretFile(c types.GlobalConfig, field string, private bool) (SecretFile, string) {
+	return secretFileAt(field, str(c[field]), private)
+}
+
+// secretFileAt is the metadata of the secret file at path ("": not
+// configured) and its text; field names it. An existing file is checked
+// the way the CLI reads it (private: no group/other access at all), so a
+// file the CLI would refuse shows the error and the command that fixes it.
+func secretFileAt(field, path string, private bool) (SecretFile, string) {
 	f := SecretFile{Field: field, Version: absentETag}
-	path := str(c[field])
 	if path == "" {
-		return f
+		return f, ""
 	}
 	f.Path = ptr(path)
 	version, modified, err := secretVersion(path)
 	if err != nil {
-		f.Error = ptr(err.Error())
-		return f
+		f.fail(err)
+		return f, ""
 	}
 	f.Version, f.ModifiedAt, f.Exists = version, modified, version != absentETag
-	return f
+	if !f.Exists {
+		return f, ""
+	}
+	text, err := readSecretFile(path, private)
+	if err != nil {
+		f.fail(err)
+	}
+	return f, text
 }
 
 // readSecretFile returns the text of a configured secret file ("" when it
@@ -112,18 +134,17 @@ func (s *Server) handleStorage(w http.ResponseWriter, _ *http.Request, _ string,
 	out := Storage{EnvKeys: []string{}, RcloneRemotes: []RcloneRemote{}}
 	c, err := s.loadConfig()
 	if err != nil {
-		out.ConfigError = ptr(err.Error())
+		out.ConfigError, out.ConfigFix = ptr(err.Error()), fixOf(err)
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	out.Repository = ptr(backup.RedactRepository(str(c["repository"])))
-	out.Password = secretFile(c, "password_file")
-	out.EnvFile = secretFile(c, "repository_env_file")
-	if out.EnvFile.Exists {
-		if text, err := readSecretFile(*out.EnvFile.Path, true); err != nil {
-			out.EnvFile.Error = ptr(err.Error())
-		} else if env, err := restic.ParseEnvFile(*out.EnvFile.Path, text); err != nil {
-			out.EnvFile.Error = ptr(err.Error())
+	out.Password, _ = secretFile(c, "password_file", false)
+	var text string
+	out.EnvFile, text = secretFile(c, "repository_env_file", true)
+	if out.EnvFile.Exists && out.EnvFile.Error == nil {
+		if env, err := restic.ParseEnvFile(*out.EnvFile.Path, text); err != nil {
+			out.EnvFile.fail(err)
 		} else {
 			for k := range env {
 				out.EnvKeys = append(out.EnvKeys, k)
@@ -131,12 +152,10 @@ func (s *Server) handleStorage(w http.ResponseWriter, _ *http.Request, _ string,
 			sort.Strings(out.EnvKeys)
 		}
 	}
-	out.RcloneConfig = secretFile(c, "rclone_config")
-	if out.RcloneConfig.Exists {
-		if text, err := readSecretFile(*out.RcloneConfig.Path, false); err != nil {
-			out.RcloneConfig.Error = ptr(err.Error())
-		} else if sections, err := parseRcloneConf(text); err != nil {
-			out.RcloneConfig.Error = ptr(err.Error())
+	out.RcloneConfig, text = secretFile(c, "rclone_config", false)
+	if out.RcloneConfig.Exists && out.RcloneConfig.Error == nil {
+		if sections, err := parseRcloneConf(text); err != nil {
+			out.RcloneConfig.fail(err)
 		} else {
 			for _, sec := range sections {
 				out.RcloneRemotes = append(out.RcloneRemotes, RcloneRemote{Name: sec.name, Type: sec.value("type")})
@@ -156,7 +175,7 @@ func (s *Server) handleStorage(w http.ResponseWriter, _ *http.Request, _ string,
 func (s *Server) secretTarget(w http.ResponseWriter, field string) (types.GlobalConfig, string, bool) {
 	c, err := s.loadConfig()
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 		return nil, "", false
 	}
 	path := str(c[field])
@@ -174,7 +193,7 @@ func (s *Server) writeSecret(w http.ResponseWriter, r *http.Request, path string
 	defer s.writeMu.Unlock()
 	version, _, err := secretVersion(path)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	if ifMatch(r) != version {
@@ -184,7 +203,7 @@ func (s *Server) writeSecret(w http.ResponseWriter, r *http.Request, path string
 	}
 	current, err := readSecretFile(path, private)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	content, buildErr := build(current)

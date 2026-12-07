@@ -180,6 +180,37 @@ identifiers freely, never those strings; `TestExternalNames` in
 - Other exit codes: 2 for a stale `status`, 75 when `config export` or
   `config import` cannot tell whether it published.
 
+## Permission checks say how to fix them
+
+Design rule: every failed permission, ownership or mode check tells the user
+how to fix it, with text or a dialog. A bare "mode 0644 is not allowed" is a
+bug. Keep the fix intact all the way from the check to the screen:
+
+- **The check** returns `errs.NewRemediableCommand(message, argv...)`, with
+  the exact command (`sudo chmod 600 -- <path>`, quoted by `shlex.Join`), or
+  `errs.NewRemediableAction(message, action)` when no single command is safe.
+  `internal/security` already does this for control files and directories.
+- **Wrapping** uses `%w`, never `%v` or `err.Error()`, so `errs.Remediation`
+  still finds the fix.
+- **CLI output**: `cli.Main` prints the fix for a returned error. Warnings
+  and per-item errors that are printed and not returned append it with
+  `err.Error() + errs.Suggestion(err)`, or use `errs.FormatRemediable`.
+- **Web API**: an error answer uses `writeErrorFrom(w, status, prefix, err)`,
+  which adds `suggested_command` / `suggested_action` (`Remediation`) next to
+  `error`. A status field that reports a failed check carries the fix beside
+  it: `SecretFile` embeds `Remediation`, and `config_error` / `lock_error`
+  come with `config_fix` / `lock_fix`. Check a secret file the same way the
+  CLI reads it (`Private` where the CLI requires it), so the page shows the
+  problem before a backup or a notification fails.
+- **Web UI**: a refused request carrying a fix opens the "需要調整擁有者或權限"
+  dialog with a copy button (`onRemediation` in `api/client.ts`, installed in
+  `main.ts`; background polls are left to the page). An error shown on a page
+  puts `<FixHint :remediation="...">` next to it. Never show only the raw
+  error.
+
+Tests pin the fix, not only the error: assert the `suggested_command` (Go) or
+that the command text is rendered (Vitest).
+
 ## Root and non-root
 
 Every `geteuid() != 0` relaxation goes through a package variable

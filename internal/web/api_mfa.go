@@ -405,7 +405,7 @@ func (s *Server) verifyPasskey(w http.ResponseWriter, r *http.Request, req passk
 		s.throttle.Failure(client)
 		s.audit.Record(client, action+".failed", factors.Passkeys[i].Name)
 		s.log.Printf("passkey from %s refused: %v", client, err)
-		writeError(w, refused, "the passkey was refused: "+err.Error())
+		writeErrorFrom(w, refused, "the passkey was refused: ", err)
 		return false
 	}
 	now := s.now()
@@ -602,7 +602,7 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, id stri
 	}
 	secret, err := auth.NewTOTPSecret()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	now := s.now()
@@ -705,7 +705,7 @@ func (s *Server) handlePasskeyOptions(w http.ResponseWriter, r *http.Request, id
 	if user == "" {
 		var err error
 		if user, err = auth.NewUserID(); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeErrorFrom(w, http.StatusInternalServerError, "", err)
 			return
 		}
 	}
@@ -782,7 +782,7 @@ func (s *Server) handlePasskeyAdd(w http.ResponseWriter, r *http.Request, id str
 	}
 	reg, err := auth.VerifyRegistration(rpID, origin, req.Challenge, clientData, authData, spki, req.PublicKeyAlgorithm)
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "the passkey was refused: "+err.Error())
+		writeErrorFrom(w, http.StatusUnprocessableEntity, "the passkey was refused: ", err)
 		return
 	}
 	credID := base64.RawURLEncoding.EncodeToString(reg.CredentialID)

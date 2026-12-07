@@ -136,7 +136,7 @@ func (s *Server) handleScheduleEdit(w http.ResponseWriter, r *http.Request, _ st
 	}
 	current, etag, err := readEditable(path)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	if etag == absentETag {

@@ -14,3 +14,24 @@ rclone:
   bwlimit: ""
 check:
   read_data_subset: 5%
+alert:
+  max_success_age: 36h
+  notify_url_file: /etc/homelab-backup/notify-url
+  webhooks:
+    - name: ops-discord
+      type: discord
+      url_file: /etc/homelab-backup/webhook-ops-discord.url
+      min_level: warning
+    - name: teams-errors
+      type: teams
+      url_file: /etc/homelab-backup/webhook-teams-errors.url
+      min_level: error
+      events: [backup.failed, unit.failed]
+      enabled: false
+    - name: custom-hook
+      type: custom
+      url_file: /etc/homelab-backup/webhook-custom-hook.url
+      method: POST
+      content_type: application/json
+      body: |
+        {"text": {{json .title}}, "detail": {{json .message}}, "level": "{{.level}}"}

@@ -95,6 +95,9 @@ var commands = map[string]commandFunc{
 		return maintenance.CmdCheck(c, maintenance.CheckArgs{NoWait: a.flag("no-wait")})
 	},
 	"repo unlock": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdUnlock(c) },
+	"notify test": func(c types.GlobalConfig, a *args) error {
+		return maintenance.CmdNotifyTest(c, a.one("webhook"))
+	},
 }
 
 // HandleInterrupt turns SIGINT into a UserInterrupt error: each signal
@@ -309,7 +312,7 @@ func absPath(p string) string {
 // another backup, check, or maintenance process holds the lock.
 func needsGlobalLock(cmd string) bool {
 	switch cmd {
-	case "services", "validate", "repo test":
+	case "services", "validate", "repo test", "notify test":
 		return false
 	}
 	return true

@@ -5,6 +5,7 @@ import type { SecretFile } from '../../api/types'
 import { formatTime } from '../../domain/format'
 import { envKeyProblem, writeEnv } from '../../domain/storage'
 import { secretErrorText } from './secretError'
+import FixHint from '../shared/FixHint.vue'
 
 const props = defineProps<{ file: SecretFile; keys: string[] }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -67,7 +68,9 @@ async function remove(k: string): Promise<void> {
         <template v-if="file.modified_at">· 修改於 {{ formatTime(file.modified_at) }}</template>
         · 值只能寫入，網頁不會顯示
       </p>
-      <el-alert v-if="file.error" :title="file.error" type="error" :closable="false" show-icon />
+      <el-alert v-if="file.error" :title="file.error" type="error" :closable="false" show-icon>
+        <FixHint :remediation="file" />
+      </el-alert>
       <el-table :data="keys.map((k) => ({ key: k }))" size="small" empty-text="還沒有任何變數">
         <el-table-column prop="key" label="變數" />
         <el-table-column label="值" width="120"><template #default>••••••</template></el-table-column>

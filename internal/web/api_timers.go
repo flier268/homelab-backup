@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/units"
 	"github.com/flier268/homelab-backup/internal/web/auth"
@@ -47,7 +48,7 @@ func (s *Server) handleTimer(w http.ResponseWriter, r *http.Request, _ string, _
 	}
 	if err != nil {
 		s.audit.Record(client, "timer."+verb+"-failed", unit+": "+err.Error())
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
 	s.audit.Record(client, "timer."+verb, unit)
@@ -58,7 +59,7 @@ func (s *Server) hasSuccessfulBackup() (bool, string) {
 	const why = "run a backup successfully first (a manual backup task), then enable the schedule"
 	c, err := s.loadConfig()
 	if err != nil {
-		return false, "the configuration cannot be loaded: " + err.Error()
+		return false, "the configuration cannot be loaded: " + err.Error() + errs.Suggestion(err)
 	}
 	ms, err := s.manifests(c, false, func(string, error) {})
 	if err != nil {

@@ -10,8 +10,14 @@ const GLOBAL_KEYS = new Set([
   'version', 'host_id', 'services_root', 'repository', 'password_file',
   'rclone_config', 'staging_root', 'restore_root', 'cache_root',
   'volume_helper_image', 'docker_command', 'state_root', 'lock_file', 'trusted_data_roots',
-  'repository_env_file', 'rclone', 'check',
+  'repository_env_file', 'rclone', 'check', 'alert',
 ])
+
+const ALERT_FIELDS = ['max_success_age', 'max_lock_age', 'notify_url_file', 'webhooks', 'renotify_after'] as const
+const WEBHOOK_FIELDS = [
+  'name', 'type', 'url_file', 'min_level', 'events', 'enabled', 'method', 'content_type', 'body',
+] as const
+const CUSTOM_ONLY_FIELDS = ['method', 'content_type', 'body']
 
 // Optional global fields an empty editor input removes instead of writing
 // an empty string, which backupctl rejects.
@@ -180,6 +186,25 @@ function migrateLegacyServiceActions(value: Record<string, unknown>): boolean {
   return true
 }
 
+function validateAlert(alert: Record<string, unknown>): void {
+  assertAllowed(alert, ALERT_FIELDS, 'alert')
+  for (const key of ['max_success_age', 'max_lock_age', 'notify_url_file']) {
+    assertOptionalType(alert, key, 'string', 'alert')
+  }
+  if (alert.webhooks === undefined || alert.webhooks === null) return
+  if (!Array.isArray(alert.webhooks)) throw new Error('alert.webhooks 必須是清單。')
+  alert.webhooks.forEach((item, index) => {
+    const path = `alert.webhooks[${index}]`
+    const hook = assertMapping(item, path)
+    assertAllowed(hook, WEBHOOK_FIELDS, path)
+    for (const key of ['name', 'type', 'url_file', 'min_level', 'method', 'content_type', 'body']) {
+      assertOptionalType(hook, key, 'string', path)
+    }
+    assertOptionalType(hook, 'enabled', 'boolean', path)
+    if (hook.events !== null) assertOptionalStringArray(hook, 'events', path)
+  })
+}
+
 function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>): void {
   if (kind === 'global') {
     assertOptionalType(value, 'version', 'number', 'global')
@@ -200,6 +225,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
       assertAllowed(section, fields, name)
       assertOptionalType(section, fields[0], 'string', name)
     }
+    if (value.alert !== undefined) validateAlert(assertMapping(value.alert, 'alert'))
     return
   }
 
@@ -331,6 +357,8 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
 function normalizeDocument(kind: DocumentKind, value: Record<string, unknown>): void {
   if (kind === 'global') {
     delete value.trusted_data_roots
+    // Retired; backupctl ignores it with a warning.
+    if (isRecord(value.alert)) delete value.alert.renotify_after
     return
   }
 
@@ -418,7 +446,35 @@ function pruneGlobal(config: GlobalConfig): GlobalConfig {
     if (Object.keys(kept).length) pruned[name] = kept
     else delete pruned[name]
   }
+  const alert = pruneAlert(config.alert)
+  if (alert) pruned.alert = alert
+  else delete pruned.alert
   return pruned as unknown as GlobalConfig
+}
+
+// pruneAlert drops empty fields and the defaults of each webhook
+// (enabled: true, an empty events list), keeping min_level explicit, and
+// the custom-only fields of other types (left behind by a type change).
+function pruneAlert(alert: GlobalConfig['alert']): Record<string, unknown> | undefined {
+  if (!alert) return undefined
+  const kept: Record<string, unknown> = {}
+  for (const [key, v] of Object.entries(alert)) {
+    if (key === 'webhooks' || v === '' || v === undefined || v === null) continue
+    kept[key] = v
+  }
+  const webhooks = (alert.webhooks ?? []).map((hook) => {
+    const out: Record<string, unknown> = {}
+    for (const [key, v] of Object.entries(hook)) {
+      if (v === '' || v === undefined || v === null) continue
+      if (key === 'enabled' && v === true) continue
+      if (key === 'events' && Array.isArray(v) && v.length === 0) continue
+      if (CUSTOM_ONLY_FIELDS.includes(key) && hook.type !== 'custom') continue
+      out[key] = v
+    }
+    return out
+  })
+  if (webhooks.length) kept.webhooks = webhooks
+  return Object.keys(kept).length ? kept : undefined
 }
 
 function pruneService(service: ServiceManifest): ServiceManifest {

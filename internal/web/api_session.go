@@ -162,7 +162,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ 
 	}
 	if err := s.password.Write(req.New); err != nil {
 		if errs.Is(err, errs.Invalid) {
-			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			writeErrorFrom(w, http.StatusUnprocessableEntity, "", err)
 			return
 		}
 		s.log.Printf("cannot write the password file: %v", err)
@@ -171,7 +171,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, _ 
 	}
 	identity, err := s.passwordIdentity()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	id, session := s.sessions.Create(identity)

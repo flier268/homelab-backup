@@ -77,3 +77,20 @@ func TestParseYAMLTags(t *testing.T) {
 		t.Errorf("%#v %v", got, err)
 	}
 }
+
+func TestAlertWebhooksAreValidated(t *testing.T) {
+	capture(t)
+	path := useConfig(t)
+	hook := map[string]any{"name": "ops", "type": "discord", "url_file": "/etc/homelab-backup/webhook-ops.url",
+		"min_level": "warning", "events": []any{"backup.failed"}}
+	mockLoad(with(baseData(filepath.Dir(path)), map[string]any{"alert": map[string]any{"webhooks": []any{hook}}}))
+	if _, err := Cfg(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []any{"x", []any{map[string]any{"name": "ops", "type": "irc", "url_file": "/x"}}} {
+		capture(t)
+		mockLoad(with(baseData(filepath.Dir(path)), map[string]any{"alert": map[string]any{"webhooks": bad}}))
+		_, err := Cfg()
+		wantDie(t, err)
+	}
+}

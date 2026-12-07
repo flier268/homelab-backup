@@ -27,6 +27,10 @@ var (
 	saveState                         = backupstate.SaveState
 	backupOne                         = backup.BackupOne
 	notify                            = alerting.Notify
+	emit                              = alerting.Emit
+	backupResult                      = alerting.BackupResult
+	commandResult                     = alerting.CommandResult
+	sendTest                          = alerting.SendTest
 	resticEnv                         = restic.Env
 	clearStaleLocks                   = restic.ClearStaleLocks
 	snapshotStateServices             = btrfs.SnapshotStateServices

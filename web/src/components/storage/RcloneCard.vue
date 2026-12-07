@@ -5,6 +5,7 @@ import type { RcloneRemote, SecretFile } from '../../api/types'
 import { formatTime } from '../../domain/format'
 import { rcloneSectionNames, writeRclone } from '../../domain/storage'
 import RcloneWizardDialog from './RcloneWizardDialog.vue'
+import FixHint from '../shared/FixHint.vue'
 import { secretErrorText } from './secretError'
 
 const props = defineProps<{
@@ -80,7 +81,9 @@ async function remove(name: string): Promise<void> {
         <template v-if="file.modified_at">· 修改於 {{ formatTime(file.modified_at) }}</template>
         · 內容（token、密碼）不會顯示
       </p>
-      <el-alert v-if="file.error" :title="file.error" type="error" :closable="false" show-icon />
+      <el-alert v-if="file.error" :title="file.error" type="error" :closable="false" show-icon>
+        <FixHint :remediation="file" />
+      </el-alert>
       <el-table :data="remotes" size="small" empty-text="還沒有任何 remote">
         <el-table-column prop="name" label="名稱" />
         <el-table-column prop="type" label="類型" />

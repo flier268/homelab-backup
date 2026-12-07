@@ -61,7 +61,7 @@ type tasksOverview struct {
 func (s *Server) handleTaskList(w http.ResponseWriter, _ *http.Request, _ string, _ auth.Session) {
 	list, err := s.tasks.List()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	if len(list) > keepTasks {
@@ -93,7 +93,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 	if req.Kind == tasks.RestoreApply && len(req.Services) == 1 {
 		c, err := s.loadConfig()
 		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+			writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 			return
 		}
 		if !tasks.RestoreIDRE.MatchString(req.RestoreID) {
@@ -103,7 +103,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 		spec.RestoreDir = filepath.Join(str(c["restore_root"]), req.Services[0], req.RestoreID)
 	}
 	if err := spec.Check(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorFrom(w, http.StatusBadRequest, "", err)
 		return
 	}
 	if tasks.Destructive(spec.Kind) {
@@ -119,7 +119,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 	defer s.taskMu.Unlock()
 	list, err := s.tasks.List()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	active := 0
@@ -144,7 +144,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 		return
 	}
 	if err := s.tasks.Create(spec); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	argv := strings.Join(tasks.Argv(spec), " ")
@@ -152,7 +152,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 		// Record the failure so the task does not show as starting.
 		_ = s.tasks.WriteResult(spec.ID, tasks.Result{ExitCode: 1, FinishedAt: s.now()})
 		s.audit.Record(client, "task.start-failed", spec.ID+" backupctl "+argv+": "+err.Error())
-		writeError(w, http.StatusBadGateway, "cannot start the task: "+err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "cannot start the task: ", err)
 		return
 	}
 	s.audit.Record(client, "task.start", spec.ID+" backupctl "+argv)
@@ -161,7 +161,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 	}
 	info, err := s.tasks.Load(spec.ID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, info)
@@ -180,7 +180,7 @@ func (s *Server) loadTask(w http.ResponseWriter, r *http.Request) (tasks.Info, b
 		return tasks.Info{}, false
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return tasks.Info{}, false
 	}
 	return info, true
@@ -208,7 +208,7 @@ func (s *Server) handleTaskLog(w http.ResponseWriter, r *http.Request, _ string,
 	offset, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 	chunk, err := s.tasks.ReadLog(info.ID, offset, maxLogChunk)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, taskLog{LogChunk: chunk, Status: info.Status, Done: !info.Active() && chunk.Offset >= chunk.Size})
@@ -228,13 +228,13 @@ func (s *Server) handleTaskCancel(w http.ResponseWriter, r *http.Request, _ stri
 		return
 	}
 	if err := s.tasks.RequestCancel(info.ID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	client := clientAddress(r)
 	if err := s.executor.Cancel(info.ID, info.PID); err != nil {
 		s.audit.Record(client, "task.cancel-failed", info.ID+": "+err.Error())
-		writeError(w, http.StatusBadGateway, "cannot cancel the task: "+err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "cannot cancel the task: ", err)
 		return
 	}
 	s.audit.Record(client, "task.cancel", info.ID)
@@ -248,7 +248,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ string, _
 	}
 	entries, err := s.audit.Recent(limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})

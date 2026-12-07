@@ -27,6 +27,7 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 - **還原**：列出已下載到 `restore_root` 的還原複本，可執行「套用」（覆寫服務資料，並可勾選套用後啟動 Compose stack，相當於 `restore apply --start`）或「刪除」（相當於 `restore clean`）。
 - **排程**：集中查看並修改各服務的 `cron`、啟用狀態、`retry_after` 與 `max_lateness`，並預覽接下來 5 次執行時間（依伺服器時區計算）；儲存時只改寫 `schedule:` 區塊，保留 `backup.yaml` 其餘內容與註解。各服務的「立即執行」可手動備份，即使服務排程或 `homelab-backup.timer` 停用也能使用。
 - **儲存**：設定 Restic 密碼檔（只寫入密碼檔，不會變更現有 repository 金鑰，適合接回既有 repository）、`repository_env_file` 的環境變數憑證（S3、B2 等）及 `rclone` remote。這些秘密只能寫入，網頁讀不回內容，只會顯示已設定的 key 名稱或 remote 名稱。
+- **通知**：列出 `alert.webhooks` 中的每個 webhook，顯示類型、最低等級、會收到哪些事件與 URL 檔狀態；可寫入或取代 webhook 網址（只能寫入，讀不回內容，舊檔保留為 `.bak`）並「傳送測試通知」。每個 webhook 也可以一併寫入祕密 HTTP 標頭（例如 `Authorization`）。webhook 的新增、類型、篩選條件與自訂格式範本在設定編輯器的全域設定「告警與通知」區塊編輯，儲存後再到此頁寫入網址；之後編輯器中每個 webhook 的「傳送測試」會用畫面上尚未儲存的設定試送，方便調整範本。
 - **rclone remote 精靈**：依 `rclone` 自己的非互動設定問題逐題引導填寫，支援所有 backend。需要 OAuth 的服務（如 OneDrive、Google Drive）開啟授權網址登入後，瀏覽器會停在打不開的 `http://localhost:53682/?code=…`，把整段網址貼回網頁即可，備份主機本身不需安裝瀏覽器。需要 `rclone` 1.56 以上；也可改貼 `rclone config show NAME` 的輸出。
 - **設定**：開啟內建設定檔編輯器（見下一節）。
 - **稽核紀錄**：可在設定頁前往查看登入、任務執行、設定與秘密檔寫入（記錄舊版本備份檔名，不記內容）與 timer 切換紀錄（`/var/lib/homelab-backup/web/audit.log`）。

@@ -14,5 +14,5 @@
 // Fatal configuration problems use errs.Die: the ERROR line is printed and
 // the returned error is an exit request with status 1.
 //
-// Allowed internal imports: errs, schedule, security, stdio, types.
+// Allowed internal imports: alerting, errs, schedule, security, stdio, types.
 package config

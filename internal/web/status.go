@@ -40,8 +40,10 @@ type Dashboard struct {
 	HostID         *string           `json:"host_id"`
 	Repository     *string           `json:"repository"`
 	ConfigError    *string           `json:"config_error"`
+	ConfigFix      *Remediation      `json:"config_fix,omitempty"`
 	Lock           *LockInfo         `json:"lock"`
 	LockError      *string           `json:"lock_error"`
+	LockFix        *Remediation      `json:"lock_fix,omitempty"`
 	Services       []ServiceStatus   `json:"services"`
 	ManifestErrors []ManifestProblem `json:"manifest_errors"`
 	Units          []UnitStatus      `json:"units"`
@@ -58,23 +60,34 @@ type LockInfo struct {
 type ManifestProblem struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
-	ManifestRemediation
+	Remediation
 }
 
-// ManifestRemediation exposes the validation guidance to both manifest views.
-type ManifestRemediation struct {
+// Remediation is how to fix a failed check (usually a permission or
+// ownership check): a command to run on the host, or an action to take.
+// Every API answer that reports such a failure carries it, so the web UI
+// can show the fix instead of only the error (see DEVELOPMENT.md).
+type Remediation struct {
 	SuggestedCommand string `json:"suggested_command,omitempty"`
 	SuggestedAction  string `json:"suggested_action,omitempty"`
 }
 
-func manifestRemediation(err error) ManifestRemediation {
+func remediationOf(err error) Remediation {
 	if r := errs.Remediation(err); r != nil {
-		return ManifestRemediation{
+		return Remediation{
 			SuggestedCommand: shlex.Join(r.SuggestedCommand),
 			SuggestedAction:  r.SuggestedAction,
 		}
 	}
-	return ManifestRemediation{}
+	return Remediation{}
+}
+
+// fixOf is remediationOf for an optional field: nil when err has no fix.
+func fixOf(err error) *Remediation {
+	if r := remediationOf(err); r != (Remediation{}) {
+		return &r
+	}
+	return nil
 }
 
 // ServiceStatus is one service's schedule and last result.
@@ -111,21 +124,21 @@ func (s *Server) dashboard(now time.Time) Dashboard {
 	}
 	c, err := s.loadConfig()
 	if err != nil {
-		d.ConfigError = ptr(err.Error())
+		d.ConfigError, d.ConfigFix = ptr(err.Error()), fixOf(err)
 		return d
 	}
 	d.HostID = ptr(str(c["host_id"]))
 	d.Repository = ptr(backup.RedactRepository(str(c["repository"])))
 	if holder, err := s.lockHolder(str(c["lock_file"])); err != nil {
-		d.LockError = ptr(err.Error())
+		d.LockError, d.LockFix = ptr(err.Error()), fixOf(err)
 	} else if holder != nil {
 		d.Lock = &LockInfo{PID: holder.PID, Started: holder.Started}
 	}
 	ms, err := s.manifests(c, true, func(path string, err error) {
-		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: path, Error: err.Error(), ManifestRemediation: manifestRemediation(err)})
+		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: path, Error: err.Error(), Remediation: remediationOf(err)})
 	})
 	if err != nil {
-		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: str(c["services_root"]), Error: err.Error(), ManifestRemediation: manifestRemediation(err)})
+		d.ManifestErrors = append(d.ManifestErrors, ManifestProblem{Path: str(c["services_root"]), Error: err.Error(), Remediation: remediationOf(err)})
 	}
 	local := now.In(schedule.LocalTimezone())
 	for _, m := range ms {

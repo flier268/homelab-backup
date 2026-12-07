@@ -280,7 +280,9 @@ func backupLocked(c types.GlobalConfig, ms []types.ServiceManifest, allowLowSpac
 	}
 	for _, m := range ms {
 		label := manifest.ServiceLabel(m)
-		if err := backupOne(c, m, allowLowSpace); err != nil {
+		err := backupOne(c, m, allowLowSpace)
+		backupResult(c, str(m["service"]), label, err, describe(err))
+		if err != nil {
 			if !errs.Is(err, errs.Recoverable) {
 				return err
 			}
@@ -291,6 +293,14 @@ func backupLocked(c types.GlobalConfig, ms []types.ServiceManifest, allowLowSpac
 		}
 	}
 	return nil
+}
+
+// describe is the failure detail of a backup notification ("" for nil).
+func describe(err error) string {
+	if err == nil {
+		return ""
+	}
+	return runner.DescribeFailure(err)
 }
 
 // CmdInit initialises the restic repository.

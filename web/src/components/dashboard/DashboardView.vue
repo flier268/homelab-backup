@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ManifestFix from '../shared/ManifestFix.vue'
+import FixHint from '../shared/FixHint.vue'
 import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
@@ -130,7 +130,7 @@ function unitActive(u: UnitStatus): boolean {
         :closable="false"
       >
         <p>{{ data.config_error }}</p>
-        <a href="#/setup">開始首次設定</a>
+        <FixHint :remediation="data.config_fix"><a href="#/setup">開始首次設定</a></FixHint>
       </el-alert>
       <el-alert
         v-if="backupTimerOff"
@@ -149,7 +149,7 @@ function unitActive(u: UnitStatus): boolean {
         :closable="false"
       >
         <p>{{ m.error }}</p>
-        <ManifestFix :remediation="m" />
+        <FixHint :remediation="m" />
       </el-alert>
 
       <div class="dashboard-cards">
@@ -166,7 +166,10 @@ function unitActive(u: UnitStatus): boolean {
         </section>
         <section class="panel dashboard-card">
           <h3>全域鎖</h3>
-          <p v-if="data.lock_error" class="error-text">{{ data.lock_error }}</p>
+          <template v-if="data.lock_error">
+            <p class="error-text">{{ data.lock_error }}</p>
+            <FixHint :remediation="data.lock_fix" />
+          </template>
           <p v-else-if="!data.lock"><el-tag type="success">閒置</el-tag></p>
           <template v-else>
             <p>

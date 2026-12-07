@@ -295,7 +295,7 @@ func (s *Server) handleWizardStart(w http.ResponseWriter, r *http.Request, _ str
 	dir := filepath.Join(StateDir, "rclone-wizard")
 	_ = os.RemoveAll(dir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeErrorFrom(w, http.StatusInternalServerError, "", err)
 		return
 	}
 	_ = os.Chmod(dir, 0o700)
@@ -316,7 +316,7 @@ func (s *Server) handleWizardStart(w http.ResponseWriter, r *http.Request, _ str
 	}
 	if err != nil {
 		z.end()
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
 	if out.State == "" && out.Option == nil && out.Error == "" {
@@ -374,7 +374,7 @@ func (s *Server) handleWizardAnswer(w http.ResponseWriter, r *http.Request, _ st
 		err = s.advance(z, out)
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, z.step())
@@ -426,7 +426,7 @@ func (s *Server) handleWizardCallback(w http.ResponseWriter, r *http.Request, _ 
 	if err != nil {
 		// rclone asks for the token again; a new login link is made.
 		_ = s.advance(z, z.last)
-		writeError(w, http.StatusBadGateway, "rclone could not get a token: "+err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "rclone could not get a token: ", err)
 		return
 	}
 	out, err := s.rcloneContinue(z, z.last.State, token)
@@ -436,7 +436,7 @@ func (s *Server) handleWizardCallback(w http.ResponseWriter, r *http.Request, _ 
 	if err != nil {
 		// Still at the token question: offer a new login link.
 		_ = s.advance(z, z.last)
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, z.step())
@@ -457,7 +457,7 @@ func (s *Server) handleWizardFinish(w http.ResponseWriter, r *http.Request, _ st
 	}
 	sec, err := z.section()
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
 	_, path, ok := s.secretTarget(w, "rclone_config")

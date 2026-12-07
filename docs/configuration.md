@@ -33,7 +33,7 @@
 | `rclone_config` | 選填；僅 `rclone:` repository 需要。可以 `sudo rclone config --config /etc/homelab-backup/rclone/rclone.conf` 或於 Web UI 精靈建立，remote 名稱需與 `repository` 一致 |
 | `rclone.bwlimit` | 選填；傳給 rclone 的頻寬限制字串 |
 | `check.read_data_subset` | 建議設為 `5%` 等抽樣比例，供 `repo check` 驗證資料塊 |
-| `alert` | 選填；`max_success_age`、`max_lock_age`（預設 `13h`，高於 12 小時 unit timeout）與 `notify_url_file`（root-owned `0600` 的 https healthchecks ping URL） |
+| `alert` | 選填；`max_success_age`、`max_lock_age`（預設 `13h`，高於 12 小時 unit timeout）、`notify_url_file`（root-owned `0600` 的 https healthchecks ping URL）與 `webhooks`（事件通知，見下方） |
 
 注意事項：
 
@@ -41,6 +41,92 @@
 - 使用 Podman 管理 Compose 服務時，請為 `podman compose` 選用 Docker Compose provider。
 - 設定完成後以 `sudo backupctl repo test` 測試連線（exit `0` 表示已初始化且可用，`10` 表示位置可連線但尚未初始化，`1` 表示連線失敗或密碼錯誤）。
 - 從 1.2.1 或更早版本回滾時請留意欄位預設值差異，詳見[版本升級與遷移指南](migration.md)。
+
+### Webhook 事件通知（`alert.webhooks`）
+
+`alert.webhooks` 是清單，可設定任意多個 webhook，每個各自篩選要收到的事件：
+
+```yaml
+alert:
+  webhooks:
+    - name: ops-discord          # 必填；1–64 個英數字、.、_ 或 -，不可重複
+      type: discord              # 必填；見下表
+      url_file: /etc/homelab-backup/webhook-ops-discord.url  # 必填；root-owned 0600
+      min_level: warning         # 選填；info、warning（預設）或 error
+    - name: teams-errors
+      type: teams
+      url_file: /etc/homelab-backup/webhook-teams-errors.url
+      min_level: error
+      events: [backup.failed, unit.failed]   # 選填；只送這些事件（仍受 min_level 限制）
+      enabled: false             # 選填；預設 true
+```
+
+| `type` | 網址來源與格式 |
+| --- | --- |
+| `discord` | 頻道設定 → 整合 → Webhook；以 embed 呈現，依等級顯示顏色 |
+| `slack` | Slack Incoming Webhook；Mattermost、Rocket.Chat 的相容 incoming webhook 也可使用 |
+| `teams` | Teams 頻道的 Workflows 範本「Post to a channel when a webhook request is received」產生的網址；送出 Adaptive Card（舊版 Office 365 Connector 已停用） |
+| `telegram` | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat>`，必須帶 `chat_id` |
+| `ntfy` | 主題網址，例如 `https://ntfy.sh/<topic>`；需要驗證可加 `?auth=…`；等級對應 ntfy priority |
+| `gotify` | `https://<host>/message?token=<app token>`；等級對應 Gotify priority |
+| `generic` | 任意網址，POST JSON：`source`、`host`、`event`、`level`、`title`、`message`、`service`、`time` |
+| `cloudevents` | 任意網址，POST [CloudEvents 1.0](https://cloudevents.io/) 結構化 JSON（`application/cloudevents+json`），`type` 為 `io.github.flier268.homelab-backup.<事件>`，內容在 `data` |
+| `custom` | 自訂 HTTP 方法、Content-Type 與內容範本，見下方「自訂格式」 |
+
+webhook 沒有統一的標準協議：各服務各自定義請求格式，內建類型涵蓋常見服務，`cloudevents` 是 CNCF 的通用事件格式，其他服務可用 `custom` 自行描述。
+
+#### 自訂格式（`type: custom`）
+
+```yaml
+    - name: my-service
+      type: custom
+      url_file: /etc/homelab-backup/webhook-my-service.url
+      method: POST                     # POST（預設）、PUT、PATCH 或 GET
+      content_type: application/json   # 預設 application/json；GET 不送內容
+      body: |                          # Go text/template；留空則送 generic 的 JSON
+        {"title": {{json .title}}, "text": {{json .message}}, "severity": "{{.level}}"}
+```
+
+- 範本可用的欄位：`{{.title}}`、`{{.message}}`、`{{.event}}`、`{{.level}}`、`{{.host}}`、`{{.service}}`、`{{.time}}`、`{{.source}}`。
+- 函式：`json`（輸出含引號與跳脫的 JSON 值，JSON 內的字串請一律使用）、`urlquery`、`pathescape`、`truncate N`、`upper`、`lower`、`printf`。
+- 載入設定時會用範例事件試算範本，欄位打錯（例如 `{{.titel}}`）或函式不存在會直接拒絕整份設定。
+- 網址也可以是範本，適合用 GET 傳訊息的服務，例如 `https://push.example/KEY/{{pathescape .title}}?level={{urlquery .level}}`；網址中的值請自行用 `pathescape`／`urlquery` 跳脫。
+- `method`、`content_type`、`body` 只能用在 `custom`。
+
+#### URL 檔與祕密標頭
+
+URL 檔第一個非空白行是網址，之後每行一個 `Name: value` 會作為 HTTP 標頭送出，適合放 `Authorization: Bearer …` 這類 token（任何類型都可用；`Content-Type` 會覆寫預設值，`Host`、`Content-Length` 不可設定）：
+
+```text
+https://example.com/hook
+Authorization: Bearer xxxxxxxx
+X-Team: ops
+```
+
+事件與等級：
+
+| 事件 | 等級 | 觸發時機 |
+| --- | --- | --- |
+| `backup.success` | info | 單一服務備份成功（`backup`、排程 `run-due` 與網頁任務） |
+| `backup.failed` | error | 單一服務備份失敗，附錯誤訊息 |
+| `maintenance.success`／`maintenance.failed` | info／error | `repo maintain` 完成或失敗（`--dry-run` 不通知） |
+| `check.success`／`check.failed` | info／error | `repo check` 通過或失敗 |
+| `status.ok` | info | `status --notify`（每 6 小時）確認一切正常 |
+| `status.alert` | warning | `status --notify` 發現備份逾期、全域鎖卡住、上次備份失敗或 unit 仍為 failed |
+| `unit.failed` | error | systemd 單元失敗（`homelab-backup-notify@`），附最後 30 行 journal |
+
+- webhook 收到「等級 ≥ `min_level`」且（有設定 `events` 時）列在 `events` 中的事件。預設 `warning` 只收到失敗與告警；設為 `info` 才會收到成功事件。
+- 同一次失敗可能產生多個事件：排程備份失敗會送出 `backup.failed`，接著 systemd 單元失敗再送出 `unit.failed`，`status.alert` 也會每 6 小時重複提醒直到恢復。可用 `events` 只保留需要的事件。
+- 網址是祕密，只寫在 `url_file`（每行第一個非空白行，`http://` 或 `https://`；建議使用 https），不會出現在 config.yaml、輸出或錯誤訊息中。可在網頁「通知」頁寫入，或手動建立：
+
+  ```bash
+  sudo install -m 0600 -o root -g root /dev/null /etc/homelab-backup/webhook-ops-discord.url
+  sudoedit /etc/homelab-backup/webhook-ops-discord.url
+  sudo backupctl notify test ops-discord     # 省略名稱則測試全部 webhook
+  ```
+
+- 測試通知會忽略 `min_level`、`events` 與 `enabled`。網頁設定編輯器的每個 webhook 都有「傳送測試」按鈕，會以畫面上尚未儲存的設定（例如正在調整的範本）送到伺服器上已儲存的同名 webhook 的網址；通知頁也可對已儲存的設定測試。傳送失敗只會印出 `WARNING:`，不改變指令結束碼；每個 webhook 逾時 10 秒，多個 webhook 會同時送出。
+- `config export` 的封存不包含 `notify_url_file` 與 webhook 的 URL 檔；`config import` 會整個替換 `/etc/homelab-backup`，還原後請重新寫入網址。
 
 ## 服務目錄與識別
 

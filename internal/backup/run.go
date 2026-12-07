@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flier268/homelab-backup/internal/actions"
+	"github.com/flier268/homelab-backup/internal/alerting"
 	"github.com/flier268/homelab-backup/internal/backupstate"
 	"github.com/flier268/homelab-backup/internal/capture"
 	"github.com/flier268/homelab-backup/internal/manifest"
@@ -35,6 +36,7 @@ var (
 	loadManifests         = manifest.Manifests
 	backupOne             = BackupOne
 	clearStaleResticLocks = restic.ClearStaleLocks
+	backupResult          = alerting.BackupResult
 
 	// CmdValidate.
 	validateControlRoot       = security.ValidateControlRoot

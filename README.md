@@ -1,3 +1,5 @@
+<p align="center"><img src="web/public/favicon.svg" alt="" width="96" height="96"></p>
+
 # Homelab Backup
 
 適用於 Linux 主機與容器服務（Docker Compose、rootful Podman 與純檔案 `files` 模式）的 Restic 備份工具，內建網頁管理介面並支援任何 restic repository，同時提供免設定的單檔加密備份（`archive`）。
@@ -5,7 +7,7 @@
 - **任何 restic backend**：支援本機磁碟、NAS 掛載、SFTP、rest-server、S3 相容儲存、B2 或任何 rclone remote（例如 OneDrive）。
 - **宣告式與安全隔離**：遞迴掃描 `/srv/stacks/**/backup.yaml`（巢狀目錄分類不等於服務 ID）；受保護 manifest 精確授權任意深層路徑與具名 volume，中間 symlink 不被跟隨、leaf symlink 只備份連結本身。`backup.yaml` 自動保存於每份快照的 `_meta/backup.yaml`。
 - **六種一致性與交易邊界**：支援 `stop`、`hooks`、`external`、`live`、`snapshot`（Btrfs）與 `files` 模式，以及五階段 backup／restore actions。備份以單份 manifest 為邊界，staging 完成才提交快照、失敗即清除半成品，成功後立即清理 staging；批次作業隔離單一服務錯誤。
-- **自動化與無狀態告警**：systemd timer 每 5 分鐘掃描到期服務，另有每週 maintenance／check 與每 6 小時 status timer；失敗或逾期記錄 `ALERT` 並透過 healthchecks ping 通知。
+- **自動化與無狀態告警**：systemd timer 每 5 分鐘掃描到期服務，另有每週 maintenance／check 與每 6 小時 status timer；失敗或逾期記錄 `ALERT` 並透過 healthchecks ping 通知；另可設定多個 webhook（Discord、Slack、Microsoft Teams、Telegram、ntfy、Gotify、通用 JSON、CloudEvents，或自訂格式範本），依等級與事件篩選通知。
 - **內建 Web UI**：提供儀表板、快照、還原、任務、排程、儲存／rclone 精靈、設定編輯器、首次設定精靈、稽核紀錄，以及 TOTP 兩步驟驗證與 Passkey 登入。
 - **安全還原與重建**：現有部署交叉驗證本機 manifest 後覆寫；全新重建先下載審核 `_meta/backup.yaml` 再由本機授權套用，混合狀態一律拒絕。
 

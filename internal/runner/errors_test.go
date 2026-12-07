@@ -2,6 +2,8 @@ package runner
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -171,5 +173,25 @@ func TestFormatBytes(t *testing.T) {
 	}
 	if MinFreeBytes != 1073741824 || RsyncArchive != "-aHAX" {
 		t.Fatal("constants changed")
+	}
+}
+
+func TestDescribeFailureAddsCommandAndStderrTail(t *testing.T) {
+	if got := DescribeFailure(errors.New("plain")); got != "plain" {
+		t.Errorf("plain: %q", got)
+	}
+	var lines []string
+	for i := 1; i <= 20; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	ce := &CommandError{Cmd: []string{"restic", "backup", ".", "--tag", "x"}, ReturnCode: 3, Stderr: strings.Join(lines, "\n") + "\n"}
+	got := DescribeFailure(fmt.Errorf("wrapped: %w", ce))
+	if !strings.HasPrefix(got, "wrapped: command failed with exit code 3\ncommand: restic backup (exit status 3)\n…\nline 6\n") ||
+		!strings.HasSuffix(got, "line 20") || strings.Contains(got, "--tag") {
+		t.Errorf("%q", got)
+	}
+	got = DescribeFailure(&CommandError{Cmd: []string{"restic", "--json"}, ReturnCode: 1, Stdout: "out\n"})
+	if got != "command failed with exit code 1\ncommand: restic (exit status 1)\nout" {
+		t.Errorf("%q", got)
 	}
 }
