@@ -70,9 +70,10 @@ volumes:
 	want := composeSummary{
 		Files: []string{"docker-compose.yml", "compose.override.yaml"}, EnvFile: ".env",
 		Services: []string{"db", "debug", "web", "worker"},
-		Volumes:  []composeVolume{{Key: "cache"}, {Key: "db-data"}, {Key: "shared", Name: "company_shared"}},
+		Volumes:  []composeVolume{{Key: "cache"}, {Key: "shared", Name: "company_shared"}},
 		Paths: []composePath{{"app.env", true, []string{"web"}}, {"data", false, []string{"web", "worker"}},
 			{"db.secret", true, []string{"db"}}, {"media", false, []string{"web"}}, {"spare.conf", true, []string{}}},
+		Databases: []composeDatabase{{Service: "db", Kind: "postgres", Volumes: []composeVolume{{Key: "db-data"}}, Paths: []composePath{}}},
 	}
 	skipped := map[string]string{}
 	for _, s := range c.Skipped {
@@ -107,7 +108,7 @@ volumes:
 		t.Errorf("%s", body)
 	}
 	os.WriteFile(filepath.Join(dir, ".env"), []byte("COMPOSE_FILE=docker-compose.yml\nCOMPOSE_PROFILES=debug\n"), 0o600)
-	if env, _ := summary(""); len(env.Files) != 1 || len(env.Volumes) != 3 || env.Volumes[1].Key != "debug-data" {
+	if env, _ := summary(""); len(env.Files) != 1 || len(env.Volumes) != 2 || env.Volumes[0].Key != "debug-data" {
 		t.Errorf("%+v", env)
 	}
 	if w := f.do(req{method: "GET", path: "/api/compose?dir=../etc", cookie: f.cookie}); w.Code != 400 {
@@ -122,7 +123,7 @@ service: new
 schedule: {cron: "0 3 * * *"}
 retention: {keep_last: 3}
 compose: {files: [docker-compose.yml, compose.override.yaml], env_file: .env}
-consistency: {mode: stop, timeout: 120}
+consistency: {mode: live, timeout: 120}
 sources:
   paths:
     - {id: compose, path: docker-compose.yml, required: true}

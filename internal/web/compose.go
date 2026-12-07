@@ -40,6 +40,8 @@ type composeSummary struct {
 	// to the service directory and not overlapping each other.
 	Paths   []composePath    `json:"paths"`
 	Skipped []composeSkipped `json:"skipped"`
+	// Databases hold their raw data files; Volumes and Paths do not.
+	Databases []composeDatabase `json:"databases"`
 	// Error says why the files could not be read; only Files and EnvFile
 	// are set then.
 	Error         string `json:"error"`
@@ -52,6 +54,9 @@ type composeSummary struct {
 type composeVolume struct {
 	Key  string `json:"key"`
 	Name string `json:"name,omitempty"`
+	// Data is set on a database's volume that also holds other files: the
+	// directory in it with the raw data.
+	Data string `json:"data,omitempty"`
 }
 
 type composePath struct {
@@ -71,6 +76,8 @@ type composeSkipped struct {
 	// Reason: anonymous, control, missing, outside, profile, special,
 	// unparsed or variable.
 	Reason string `json:"reason"`
+	// Database is the database service whose raw data this is.
+	Database string `json:"database,omitempty"`
 }
 
 // handleCompose is GET /api/compose?dir=REL[&file=F...][&env_file=E].
@@ -147,17 +154,23 @@ func summarizeCompose(dir string, files []string, envFile string) composeSummary
 	out.Volumes = append([]composeVolume{}, out.Volumes...)
 	out.Paths = append([]composePath{}, out.Paths...)
 	out.Skipped = append([]composeSkipped{}, out.Skipped...)
+	out.Databases = append([]composeDatabase{}, out.Databases...)
 	return out
 }
 
 type composeMount struct {
 	source string
 	kind   string // bind, volume, or a composeSkipped reason
+	// subpath is the mounted directory of a volume; "" is all of it.
+	subpath string
 }
 
 type composeService struct {
 	mounts   map[string]composeMount // by container path; a later file replaces
 	profiles []string
+	image    string // not expanded
+	command  string // the first word of entrypoint, else of command
+	pgdata   string // PGDATA, not expanded
 }
 
 type composeParser struct {
@@ -169,11 +182,15 @@ type composeParser struct {
 	files    []composeUse        // env_file entries, not expanded
 	shared   map[string]string   // "configs/KEY" or "secrets/KEY" to its file
 	refs     map[string][]string // the services using a key of shared
-	out      composeSummary
+	database string              // the database whose data is being collected
+	subpaths map[string]bool     // volumes a database mounts a subpath of
+	// serverData are the data mounts of services with a database image.
+	serverData map[string]bool
+	out        composeSummary
 }
 
 func (p *composeParser) skip(value, reason string) {
-	if item := (composeSkipped{value, reason}); !slices.Contains(p.out.Skipped, item) {
+	if item := (composeSkipped{value, reason, p.database}); !slices.Contains(p.out.Skipped, item) {
 		p.out.Skipped = append(p.out.Skipped, item)
 	}
 }
@@ -343,6 +360,17 @@ func (p *composeParser) merge(root map[string]any) {
 			s = &composeService{mounts: map[string]composeMount{}}
 			p.services[name] = s
 		}
+		if image, ok := service["image"].(string); ok {
+			s.image = image
+		}
+		for _, key := range []string{"command", "entrypoint"} {
+			if words := strings.Fields(strings.Join(stringItems(service[key]), " ")); len(words) > 0 {
+				s.command = words[0]
+			}
+		}
+		if value, ok := environmentValue(service["environment"], "PGDATA"); ok {
+			s.pgdata = value
+		}
 		s.profiles = append(s.profiles, stringItems(service["profiles"])...)
 		for _, key := range []string{"extends", "volumes_from"} {
 			if service[key] != nil {
@@ -399,13 +427,14 @@ func (p *composeParser) mount(v any) (target string, mount composeMount) {
 		}
 		target = filepath.Clean(target)
 		if source == "" {
-			return target, composeMount{target, "anonymous"}
+			return target, composeMount{source: target, kind: "anonymous"}
 		}
 		expanded, ok := p.expand(source)
 		if !ok {
-			return target, composeMount{source, "variable"}
+			return target, composeMount{source: source, kind: "variable"}
 		}
-		return target, composeMount{expanded, kind}
+		subpath, _ := mapping(long["volume"])["subpath"].(string)
+		return target, composeMount{expanded, kind, strings.Trim(filepath.Clean("/"+subpath), "/")}
 	}
 	raw, _ := v.(string)
 	if raw == "" {
@@ -413,19 +442,19 @@ func (p *composeParser) mount(v any) (target string, mount composeMount) {
 	}
 	value, ok := p.expand(raw)
 	if !ok {
-		return raw, composeMount{raw, "variable"}
+		return raw, composeMount{source: raw, kind: "variable"}
 	}
 	parts := strings.Split(value, ":")
 	if len(parts) == 1 {
-		return filepath.Clean(value), composeMount{value, "anonymous"}
+		return filepath.Clean(value), composeMount{source: value, kind: "anonymous"}
 	}
 	kind := "volume"
 	if parts[0] == "" {
-		return raw, composeMount{raw, "variable"}
+		return raw, composeMount{source: raw, kind: "variable"}
 	} else if strings.ContainsAny(parts[0][:1], "./~") {
 		kind = "bind"
 	}
-	return filepath.Clean(parts[1]), composeMount{parts[0], kind}
+	return filepath.Clean(parts[1]), composeMount{source: parts[0], kind: kind}
 }
 
 // collect turns the merged services into suggestions.
@@ -434,7 +463,8 @@ func (p *composeParser) collect() {
 	for i := range active {
 		active[i] = strings.TrimSpace(active[i])
 	}
-	used := map[string]bool{}
+	used, raw := map[string]bool{}, map[string]bool{}
+	p.subpaths, p.serverData = map[string]bool{}, p.databaseSources()
 	var paths []composeUse
 	for _, name := range sortedKeys(p.services) {
 		s := p.services[name]
@@ -444,6 +474,7 @@ func (p *composeParser) collect() {
 			p.skip(name, "profile")
 			continue
 		}
+		p.collectDatabase(name, s, raw)
 		for _, target := range sortedKeys(s.mounts) {
 			switch mount := s.mounts[target]; mount.kind {
 			case "bind":
@@ -457,8 +488,25 @@ func (p *composeParser) collect() {
 			}
 		}
 	}
+	for _, database := range p.out.Databases {
+		for i, volume := range database.Volumes {
+			if volume.Data == "" {
+				continue
+			}
+			if used[volume.Key] || p.subpaths[volume.Key] {
+				used[volume.Key], raw[volume.Key] = true, false
+			} else {
+				database.Volumes[i].Data = ""
+			}
+		}
+	}
 	for _, key := range sortedKeys(used) {
-		p.addVolume(key)
+		if raw[key] {
+			continue // another service shares a database's volume
+		}
+		if volume, ok := p.volume(key); ok {
+			p.out.Volumes = append(p.out.Volumes, volume)
+		}
 	}
 	for _, key := range sortedKeys(p.shared) {
 		users := p.refs[key]
@@ -476,15 +524,15 @@ func (p *composeParser) collect() {
 			p.skip(file.path, "variable")
 		}
 	}
-	p.addPaths(paths)
+	p.out.Paths = p.hostPaths(paths)
 }
 
-func (p *composeParser) addVolume(key string) {
+// volume describes a named volume; false means it was skipped.
+func (p *composeParser) volume(key string) (composeVolume, bool) {
 	volume := p.volumes[key]
 	external := mapping(volume["external"])
 	if enabled, _ := volume["external"].(bool); !enabled && external == nil {
-		p.out.Volumes = append(p.out.Volumes, composeVolume{Key: key})
-		return
+		return composeVolume{Key: key}, true
 	}
 	name, _ := volume["name"].(string)
 	if name == "" {
@@ -496,19 +544,20 @@ func (p *composeParser) addVolume(key string) {
 	expanded, ok := p.expand(name)
 	if !ok {
 		p.skip(name, "variable")
-		return
+		return composeVolume{}, false
 	}
-	p.out.Volumes = append(p.out.Volumes, composeVolume{Key: key, Name: expanded})
+	return composeVolume{Key: key, Name: expanded}, true
 }
 
 func within(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
-// hostPaths are mounts of the host itself, not worth a notice.
-var hostPaths = []string{"/dev", "/proc", "/run", "/sys", "/var/run", "/etc/localtime", "/etc/timezone"}
+// systemPaths are mounts of the host itself, not worth a notice.
+var systemPaths = []string{"/dev", "/proc", "/run", "/sys", "/var/run", "/etc/localtime", "/etc/timezone"}
 
-func (p *composeParser) addPaths(uses []composeUse) {
+// hostPaths turns uses into sources that do not overlap each other.
+func (p *composeParser) hostPaths(uses []composeUse) []composePath {
 	root, err := filepath.EvalSymlinks(p.dir)
 	if err != nil {
 		root = p.dir
@@ -524,7 +573,7 @@ func (p *composeParser) addPaths(uses []composeUse) {
 			continue // suggested as a control file
 		}
 		if strings.HasPrefix(value, "~") || !within(path, p.dir) {
-			if !slices.ContainsFunc(hostPaths, func(host string) bool { return within(path, host) }) {
+			if !slices.ContainsFunc(systemPaths, func(host string) bool { return within(path, host) }) {
 				p.skip(value, "outside")
 			}
 			continue
@@ -550,15 +599,17 @@ func (p *composeParser) addPaths(uses []composeUse) {
 	}
 	// Parents sort before their children, which they already cover.
 	sort.Slice(found, func(i, j int) bool { return found[i].Path < found[j].Path })
+	out := []composePath{}
 	for _, item := range found {
-		i := slices.IndexFunc(p.out.Paths, func(parent composePath) bool { return within(item.Path, parent.Path) })
+		i := slices.IndexFunc(out, func(parent composePath) bool { return within(item.Path, parent.Path) })
 		if i < 0 {
-			i = len(p.out.Paths)
-			p.out.Paths = append(p.out.Paths, composePath{Path: item.Path, File: item.File, Services: []string{}})
+			i = len(out)
+			out = append(out, composePath{Path: item.Path, File: item.File, Services: []string{}})
 		}
-		if name := item.Services[0]; name != "" && !slices.Contains(p.out.Paths[i].Services, name) {
-			p.out.Paths[i].Services = append(p.out.Paths[i].Services, name)
-			sort.Strings(p.out.Paths[i].Services)
+		if name := item.Services[0]; name != "" && !slices.Contains(out[i].Services, name) {
+			out[i].Services = append(out[i].Services, name)
+			sort.Strings(out[i].Services)
 		}
 	}
+	return out
 }

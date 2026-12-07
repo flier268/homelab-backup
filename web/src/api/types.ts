@@ -187,7 +187,19 @@ export interface ComposeSummary extends PermissionFix {
   /** name is set for external volumes only. */
   volumes: Array<{ key: string; name?: string }>
   paths: Array<{ path: string; file: boolean; services: string[] }>
-  skipped: Array<{ value: string; reason: string }>
+  /** database: the service whose raw data this is. */
+  skipped: Array<{ value: string; reason: string; database?: string }>
+  /**
+   * kind is empty for a database without backup scripts. volumes and paths
+   * are the raw data files, which the lists above leave out.
+   */
+  databases: Array<{
+    service: string
+    kind: string
+    /** data: the raw data's directory in a volume that also holds other files. */
+    volumes: Array<{ key: string; name?: string; data?: string }>
+    paths: ComposeSummary['paths']
+  }>
   error: string
 }
 

@@ -313,7 +313,8 @@ describe('M6 views', () => {
         { path: 'data', file: false, services: ['db'] }, { path: 'db-config', file: false, services: ['db'] },
         { path: 'settings.json', file: true, services: ['web'] }, { path: 'shared.json', file: true, services: ['db', 'web'] },
       ],
-      skipped: [{ value: '/mnt/nas', reason: 'outside' }], error: '',
+      skipped: [{ value: '/mnt/nas', reason: 'outside' }, { value: '/mnt/pg', reason: 'outside', database: 'pg' }], error: '',
+      databases: [{ service: 'pg', kind: 'postgres', volumes: [{ key: 'pg-data' }], paths: [] }],
     }
     const { requests } = signedInApi({
       'GET /api/manifests': () => ({ status: 200, body: { services_root: '/srv/stacks', manifests: [
@@ -337,6 +338,8 @@ describe('M6 views', () => {
     expect(requests.find((r) => r.path.startsWith('/api/compose'))!.path)
       .toBe('/api/compose?dir=apps%2Fshop&file=docker-compose.yml&file=compose.override.yml&env_file=.env')
     expect(wrapper!.text()).toContain('/mnt/nas：位於服務目錄外')
+    expect(wrapper!.text()).not.toContain('/mnt/pg')
+    expect(wrapper!.text()).toContain('已有資料庫腳本：pg（PostgreSQL）')
     expect(wrapper!.text()).not.toContain('未儲存')
     button('從 Compose 加入缺少的來源').click()
     await flushPromises()
@@ -348,6 +351,8 @@ describe('M6 views', () => {
     const { content } = requests.find((r) => r.method === 'PUT')!.body as { content: string }
     expect(parse(content)).toMatchObject({
       service: 'shop',
+      consistency: { mode: 'live' },
+      actions: { backup: { before: [{ name: 'database-backup-pg' }] }, restore: { after: [{ name: 'database-restore-pg' }] } },
       compose: { files: ['docker-compose.yml', 'compose.override.yml'], env_file: '.env' },
       sources: {
         paths: [
@@ -356,6 +361,7 @@ describe('M6 views', () => {
           { id: 'config-db', path: 'db-config' }, { id: 'config-web-settings.json', path: 'settings.json' },
           { id: 'config-shop-shared.json', path: 'shared.json' },
           { id: 'data-web', path: 'conf/site' }, { id: 'data-db', path: 'data' },
+          { id: 'database-dumps', path: 'backup-dumps', required: false },
         ],
         volumes: [
           { id: 'db-data', compose_volume: 'db-data' }, { id: 'shared', name: 'company_shared' },

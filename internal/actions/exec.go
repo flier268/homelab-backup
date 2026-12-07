@@ -67,6 +67,9 @@ func runOneAction(action map[string]any, m types.ServiceManifest, operation, pha
 	env = setEnv(env, "BACKUPCTL_OPERATION", operation)
 	env = setEnv(env, "BACKUPCTL_ACTION_PHASE", phase)
 	env = setEnv(env, "BACKUPCTL_SERVICE", text(m["service"]))
+	if docker := runner.DockerCommand(); docker != "docker" {
+		env = setEnv(env, "BACKUPCTL_DOCKER_COMMAND", docker)
+	}
 	for _, key := range slices.Sorted(maps.Keys(extraEnv)) {
 		env = setEnv(env, key, extraEnv[key])
 	}

@@ -247,7 +247,7 @@ async function importYamlFile(event: Event): Promise<void> {
           <SourcesEditor v-model="document.value" :service-dir="serviceDir" :inventory-root="serviceDir ? serverDirectory : undefined" />
         </el-tab-pane>
         <el-tab-pane label="模式與執行指令" name="actions">
-          <ConsistencyActionsEditor v-model="document.value" />
+          <ConsistencyActionsEditor v-model="document.value" :directory="serviceDir ? serverDirectory : undefined" />
         </el-tab-pane>
       </el-tabs>
 

@@ -44,6 +44,25 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
   - **多個 Compose 檔案與服務**：一份 `backup.yaml` 對應一個 Compose project；`compose.files` 可列多個檔案依序合併，專案內所有服務一起處理。各自獨立的 project 請放在不同目錄並各建一份 `backup.yaml`。
 - **本機 YAML**：可在瀏覽器獨立建立、匯入及下載 `config.yaml` 或 `backup.yaml` 草稿。需要從檔案清單分組時，可在目標主機的服務目錄執行 `backupctl inventory`（不需 root 權限），再貼上或匯入輸出的 JSON Lines；來源分組會讀取並更新現有的 Path sources。`inventory` 只輸出相對路徑和檔案類型，不讀取內容，也不跟隨 symlink。
 
+### 資料庫備份還原腳本
+
+新建 `backup.yaml` 時預設使用 `live` 模式，並依 Compose 的 image 為下列資料庫加入 `actions.backup.before`（dump）與 `actions.restore.after`（匯入）。既有設定可在「模式與執行指令」按「加入資料庫備份還原腳本」，不會變更原本的模式。
+
+| 資料庫 | 支援的 image | 內容與限制 |
+|---|---|---|
+| PostgreSQL | `postgres`、`postgis/postgis`、`pgvector/pgvector` | 角色與所有資料庫（`pg_dump`）；各資料庫分別一致 |
+| MySQL／MariaDB | `mysql`、`mariadb` | 所有資料庫與帳號（不含 root 與 MariaDB roles）；MyISAM 等非交易式資料表不保證一致。root 使用隨機密碼時，改用應用程式帳號，只備份它能存取的資料庫，不含帳號 |
+| MongoDB | `mongo` | 所有資料庫與使用者；`mongodump` 期間若持續寫入，不保證是同一時點 |
+| SQL Server | `mcr.microsoft.com/mssql/server` | 所有使用者資料庫與 SQL logins；不含 server roles、Agent jobs 與 TDE 憑證 |
+| Redis／Valkey | `redis`、`valkey/valkey`（有掛載 `/data` 時） | 備份前執行 `BGSAVE`，再複製 `/data`，還原不需腳本。密碼須在容器環境變數 `REDISCLI_AUTH`、`REDIS_PASSWORD` 或 `VALKEY_PASSWORD`；失敗只警告並標為 `best-effort`。啟用 AOF 時請改用 `stop` |
+
+- Dump 存放在服務目錄的 `backup-dumps/<Docker 服務名稱>/`，並加入 path source `database-dumps`。資料庫的原始資料目錄或 volume 不再列入來源（Redis／Valkey 除外），避免還原到不一致的檔案。若同一個 volume 或目錄還有其他服務的資料，只排除資料庫的子目錄。
+- 還原到新主機時，會依備份時的擁有者與權限重建服務目錄內的資料庫 bind mount；服務目錄外的請先自行建立。PostgreSQL 自訂 tablespace 需自行處理。
+- 還原會刪除並重建 dump 內的資料庫；備份後才新增的資料庫會保留。
+- 帳密只在容器內從環境變數或 `*_FILE` 讀取，不會寫入 `backup.yaml`。備份時資料庫容器必須執行中，否則備份失敗。資料庫名稱只支援英數、`.`、`_`、`-`。
+- 其他資料庫 image（Bitnami、LinuxServer、TimescaleDB、Immich 的 PostgreSQL 等）不會產生腳本，頁面會提醒；請自行加入 actions 或改用 `stop`。
+- 腳本內含 Compose 檔名；變更 `compose.files` 或 `compose.env_file` 後，請刪除這些 actions 再重新加入。若刪除後不再使用腳本，請在「備份來源與分組」按「從 Compose 加入缺少的來源」，恢復備份原始資料檔。正式使用前請先測試一次還原。
+
 瀏覽器無法驗證主機檔案權限、filesystem 邊界、Compose 插值、Docker volume 或 action executable。儲存後可在目標主機執行驗證：
 
 ```bash

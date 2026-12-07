@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,6 +56,7 @@ func listNames(fd int) ([]string, error) {
 // estimateOpenSource returns the apparent or allocated
 // size, whichever is larger, summed over the tree below fd without
 // following symlinks. Sockets, FIFOs and devices count their blocks only.
+// Entries a running service deletes meanwhile count nothing.
 func estimateOpenSource(fd int, st unix.Stat_t, displayPath string) (int64, error) {
 	allocated := st.Blocks * 512
 	switch st.Mode & unix.S_IFMT {
@@ -74,7 +76,9 @@ func estimateOpenSource(fd int, st unix.Stat_t, displayPath string) (int64, erro
 	}
 	for _, name := range names {
 		var before unix.Stat_t
-		if err := unix.Fstatat(fd, name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if err := unix.Fstatat(fd, name, &before, unix.AT_SYMLINK_NOFOLLOW); err == unix.ENOENT {
+			continue
+		} else if err != nil {
 			return 0, &os.PathError{Op: "stat", Path: filepath.Join(displayPath, name), Err: err}
 		}
 		var flags int
@@ -103,6 +107,9 @@ func estimateOpenSource(fd int, st unix.Stat_t, displayPath string) (int64, erro
 			}
 			return estimateOpenSource(childFD, current, child)
 		}()
+		if errors.Is(err, unix.ENOENT) {
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -147,6 +154,9 @@ func estimateFilteredDirectory(fd int, source map[string]any, allocationUnit int
 	env := runner.Environ()
 	env["LC_ALL"] = "C"
 	result, err := run(command, runner.Options{Capture: true, PassFDs: []int{fd}, Env: env})
+	if ce, ok := runner.AsCommandError(err); ok && ce.ReturnCode == rsyncVanished {
+		result.Stdout, err = ce.Stdout, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -214,6 +224,22 @@ func parseDuSize(result runner.Result, name string) (int64, error) {
 	return 0, errs.Failedf("invalid size estimate for Docker volume: %s", name)
 }
 
+// runDu runs du, accepting files that were deleted while it ran.
+func runDu(command []string) (runner.Result, error) {
+	result, err := run(command, runner.Options{Capture: true})
+	ce, ok := runner.AsCommandError(err)
+	if !ok || ce.ReturnCode != 1 {
+		return result, err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(ce.Stderr), "\n") {
+		if !strings.HasPrefix(line, "du: ") || !strings.HasSuffix(line, "No such file or directory") {
+			return result, err
+		}
+	}
+	result.Stdout = ce.Stdout
+	return result, nil
+}
+
 // EstimateVolumeSource returns the larger of du's
 // allocated and apparent size inside the helper image. A missing optional
 // volume is 0.
@@ -235,7 +261,7 @@ func EstimateVolumeSource(c types.GlobalConfig, source map[string]any, name stri
 	base := []string{runner.DockerCommand(), "run", "--rm", "--network", "none",
 		"--mount", "type=volume,src=" + name + ",dst=/src,readonly",
 		str(c["volume_helper_image"]), "du", "-s", "-B1", "-x"}
-	result, err := run(append(base[:len(base):len(base)], "/src"), runner.Options{Capture: true})
+	result, err := runDu(append(base[:len(base):len(base)], "/src"))
 	if err != nil {
 		return 0, err
 	}
@@ -243,7 +269,7 @@ func EstimateVolumeSource(c types.GlobalConfig, source map[string]any, name stri
 	if err != nil {
 		return 0, err
 	}
-	result, err = run(append(base[:len(base):len(base)], "--apparent-size", "/src"), runner.Options{Capture: true})
+	result, err = runDu(append(base[:len(base):len(base)], "--apparent-size", "/src"))
 	if err != nil {
 		return 0, err
 	}

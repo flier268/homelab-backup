@@ -81,6 +81,21 @@ func (o SyncOptions) writers(id string) []string {
 	return nil
 }
 
+// rsyncVanished is rsync's exit status when source files disappeared
+// during the transfer; everything else was copied.
+const rsyncVanished = 24
+
+// runCopy runs an rsync copy. A best-effort copy of a running service
+// accepts files that disappeared.
+func runCopy(id, method string, cmd []string, opts runner.Options) error {
+	_, err := run(cmd, opts)
+	if ce, ok := runner.AsCommandError(err); ok && ce.ReturnCode == rsyncVanished && method == "best-effort" {
+		fmt.Fprintf(stdio.Err, "WARNING: source %s: some files were deleted during the copy\n", errs.Quote(id))
+		return nil
+	}
+	return err
+}
+
 // mkdirParents creates path with mode, and missing parents with the default
 // mode; an existing path is fine.
 func mkdirParents(path string, mode os.FileMode) error {
@@ -100,7 +115,7 @@ func mkdirParents(path string, mode os.FileMode) error {
 // as fd (described by st): dst is recreated and receives the directory's
 // content, or dst/<name of src> for a file or symlink. It returns the
 // inventory type.
-func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.Stat_t) (string, error) {
+func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.Stat_t, method string) (string, error) {
 	if err := validateDataMountBoundary(src); err != nil {
 		return "", err
 	}
@@ -128,7 +143,7 @@ func copyOpenPathSource(src, dst string, source map[string]any, fd int, st unix.
 		cmd := []string{"rsync", runner.RsyncArchive, "--numeric-ids", "--delete", "--one-file-system"}
 		cmd = append(cmd, BuildPathFilterArgs(source, false)...)
 		cmd = append(cmd, fmt.Sprintf("/proc/self/fd/%d/", fd), dst+"/")
-		if _, err := run(cmd, runner.Options{PassFDs: []int{fd}}); err != nil {
+		if err := runCopy(str(source["id"]), method, cmd, runner.Options{PassFDs: []int{fd}}); err != nil {
 			return "", err
 		}
 		sourceType = "directory"
@@ -392,7 +407,7 @@ func syncPath(src, copySource string, overridden bool, dst string, source map[st
 	if err := security.ValidateSourceTree(fd, copySource, mount.FilesystemType); err != nil {
 		return "", nil, err
 	}
-	sourceType, err := copyPathSource(copySource, dst, source, fd, st)
+	sourceType, err := copyPathSource(copySource, dst, source, fd, st, opts.method(str(source["id"])))
 	if err != nil {
 		return "", nil, err
 	}
@@ -475,7 +490,11 @@ func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, 
 			cmd = append(cmd, "--exclude", item)
 		}
 		cmd = append(cmd, "/src/", "/dst/")
-		if _, err := run(cmd, runner.Options{}); err != nil {
+		method := entry.CaptureMethod
+		if restore {
+			method = ""
+		}
+		if err := runCopy(id, method, cmd, runner.Options{}); err != nil {
 			return nil, err
 		}
 		if !restore {

@@ -330,6 +330,11 @@ main {
   gap: 1rem;
 }
 
+.el-alert + .mode-grid,
+.panel > .el-alert + .el-alert {
+  margin-top: 1rem;
+}
+
 .mode-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);

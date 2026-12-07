@@ -8,7 +8,8 @@ import type {
   ServiceManifest,
   VolumeSource,
 } from '../../domain/types'
-import { missingComposeSources, skippedText } from '../../domain/compose'
+import { composeSources, missingComposeSources, skippedText } from '../../domain/compose'
+import { includeRawFiles, isDumped } from '../../domain/databases'
 import { composeControlFiles, pathsOverlap, servicePath } from '../../domain/validation'
 import StringListEditor from '../shared/StringListEditor.vue'
 import InventoryWorkspace from './InventoryWorkspace.vue'
@@ -17,9 +18,12 @@ const props = defineProps<{ serviceDir?: string | null; inventoryRoot?: string }
 const model = defineModel<ServiceManifest>({ required: true })
 const { summary: compose } = useOpenComposeSummary()
 // A path outside the service directory is settled once a source covers it.
-const skipped = computed(() => (compose.value?.skipped ?? []).filter((item) => item.reason !== 'outside'
+// So is the raw data of a database the actions dump.
+const skipped = computed(() => (compose.value?.skipped ?? []).filter((item) => !compose.value!.databases
+  .some((database) => database.service === item.database && isDumped(model.value, database))).filter((item) => item.reason !== 'outside'
   || !model.value.sources?.paths.some((source) => source.path
     && pathsOverlap(servicePath(source.path, props.inventoryRoot ?? ''), servicePath(item.value, props.inventoryRoot ?? '')))))
+const suggested = computed(() => compose.value ? composeSources(model.value, compose.value) : null)
 const inventoryOpen = ref(false)
 const sourceKey = useStableObjectKey('source')
 const controls = computed(() => [
@@ -34,19 +38,20 @@ function sources() {
 
 function addFromCompose(): void {
   if (!compose.value) return
+  const included = includeRawFiles(model.value, compose.value, props.inventoryRoot ?? '')
   const added = missingComposeSources(model.value, compose.value, props.inventoryRoot ?? '')
   sources().paths.push(...added.paths)
   sources().volumes.push(...added.volumes)
-  const count = added.paths.length + added.volumes.length
-  ElMessage.success(count ? `已加入 ${count} 個來源` : 'Compose 使用的來源都已加入')
+  const count = added.paths.length + added.volumes.length + included
+  ElMessage.success(count ? `已加入或更新 ${count} 個來源` : 'Compose 使用的來源都已加入')
 }
 
 function suggestPaths(_query: string, done: (items: { value: string }[]) => void): void {
-  done((compose.value?.paths ?? []).map(({ path }) => ({ value: path })))
+  done((suggested.value?.paths ?? []).map(({ path }) => ({ value: path })))
 }
 
 function suggestVolumes(external: boolean, done: (items: { value: string }[]) => void): void {
-  done((compose.value?.volumes ?? []).filter((volume) => !!volume.name === external)
+  done((suggested.value?.volumes ?? []).filter((volume) => !!volume.name === external)
     .map((volume) => ({ value: volume.name ?? volume.key })))
 }
 

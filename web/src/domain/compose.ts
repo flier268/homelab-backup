@@ -1,6 +1,7 @@
 // Suggestions from a service's Compose files (internal/web/compose.go).
 
 import type { ComposeSummary } from '../api/types'
+import { addDatabaseActions, databaseExcludes, isDumped, volumeExcludes } from './databases'
 import { createServiceManifest } from './defaults'
 import type { ServiceManifest, SourcesConfig } from './types'
 import { composeControlFiles, pathsOverlap, SAFE_ID, servicePath } from './validation'
@@ -33,6 +34,26 @@ export function pathCategory({ path, file }: Pick<ComposeSummary['paths'][number
   return (file && !path.includes('/')) || /\.env$|config/i.test(path) ? 'config' : 'data'
 }
 
+type ComposePath = ComposeSummary['paths'][number]
+
+/** Everything the services mount, with the raw files of databases the manifest does not dump. */
+export function composeSources(manifest: ServiceManifest, compose: ComposeSummary): Pick<ComposeSummary, 'paths' | 'volumes'> {
+  const raw = compose.databases.filter((database) => !isDumped(manifest, database))
+  const dumped = compose.databases.filter((database) => isDumped(manifest, database)).flatMap((database) => database.paths)
+  const paths: ComposePath[] = []
+  // Parents sort before their children, which they already cover.
+  // Another service may mount a dumped database's directory as well.
+  const all = [...compose.paths.filter((item) => !dumped.some(({ path }) => item.path === path || item.path.startsWith(`${path}/`))), ...raw.flatMap((database) => database.paths)]
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  for (const item of all) {
+    const parent = paths.find(({ path }) => item.path === path || item.path.startsWith(`${path}/`))
+    if (parent) parent.services = [...new Set([...parent.services, ...item.services])].sort()
+    else paths.push({ ...item })
+  }
+  const volumes = [...compose.volumes, ...raw.flatMap((database) => database.volumes)]
+  return { paths, volumes: volumes.filter(({ key }, index) => volumes.findIndex((volume) => volume.key === key) === index) }
+}
+
 /**
  * The control files, paths and volumes of the Compose project that the
  * manifest does not back up yet. Anything overlapping an existing path
@@ -49,6 +70,8 @@ export function missingComposeSources(
   directory: string,
 ): SourcesConfig {
   const { paths = [], volumes = [] } = manifest.sources ?? {}
+  const used = composeSources(manifest, compose)
+  const dumped = compose.databases.filter((database) => isDumped(manifest, database))
   const ids = new Set([...paths, ...volumes].map((source) => source.id))
   const targets = paths.map((source) => servicePath(source.path, directory))
   const added: SourcesConfig = { paths: [], volumes: [] }
@@ -63,7 +86,8 @@ export function missingComposeSources(
     const target = servicePath(path, directory)
     if (targets.some((existing) => pathsOverlap(existing, target))) return
     targets.push(target)
-    added.paths.push({ id: uniqueId(id, 'path'), path, required: true })
+    const exclude = databaseExcludes(path, directory, dumped)
+    added.paths.push({ id: uniqueId(id, 'path'), path, required: true, ...(exclude.length ? { exclude } : {}) })
   }
   const controls = composeControlFiles(manifest)
   const isEnv = ({ path }: { path: string }) => path === 'compose.env_file'
@@ -72,7 +96,7 @@ export function missingComposeSources(
   for (const category of ['config', 'data'] as const) {
     const items = [
       ...(category === 'config' ? envFiles : []),
-      ...compose.paths.filter((item) => pathCategory(item) === category),
+      ...used.paths.filter((item) => pathCategory(item) === category),
     ].map(({ path, services }) => ({ path, owner: services.length === 1 ? services[0] : manifest.service }))
     const named = paths.filter(({ id }) => id === category || id.startsWith(`${category}-`))
     const several = new Set([...named, ...items].map(({ path }) => servicePath(path, directory))).size > 1
@@ -82,12 +106,14 @@ export function missingComposeSources(
       addPath(path, !several ? category : `${category}-${owner}${shared ? `-${name}` : ''}`)
     }
   }
-  for (const { key, name } of compose.volumes) {
+  for (const { key, name } of used.volumes) {
     if (volumes.some((volume) => (name ? volume.name === name : volume.compose_volume === key))) continue
+    const exclude = volumeExcludes(key, dumped)
     added.volumes.push({
       id: uniqueId(key, 'volume'),
       ...(name ? { name } : { compose_volume: key }),
       required: true,
+      ...(exclude.length ? { exclude } : {}),
     })
   }
   return added
@@ -101,6 +127,9 @@ export function manifestFromCompose(dir: string, directory: string, compose: Com
   manifest.compose = { files: [...compose.files] }
   if (compose.env_file) manifest.compose.env_file = compose.env_file
   manifest.sources = { paths: [], volumes: [] }
-  manifest.sources = missingComposeSources(manifest, compose, directory)
+  addDatabaseActions(manifest, compose, directory)
+  const { paths, volumes } = missingComposeSources(manifest, compose, directory)
+  manifest.sources.paths.unshift(...paths)
+  manifest.sources.volumes.push(...volumes)
   return manifest
 }
