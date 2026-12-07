@@ -39,7 +39,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		if s.https(r) {
+		if s.hsts(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -115,11 +115,21 @@ func lastForwarded(values []string) string {
 // https reports whether the browser talks HTTPS to us: TLS here, or a
 // trusted proxy that terminates it.
 func (s *Server) https(r *http.Request) bool {
-	if s.settings.TLS() {
-		return true
-	}
+	return s.settings.TLS() || proxyHTTPS(r)
+}
+
+// proxyHTTPS reports whether a trusted proxy terminates HTTPS.
+func proxyHTTPS(r *http.Request) bool {
 	on, _ := r.Context().Value(httpsKey{}).(bool)
 	return on
+}
+
+// hsts reports whether to send Strict-Transport-Security. Not with our
+// self-signed certificate: a browser that trusts it would then refuse
+// every plain HTTP service on this host name, and any later warning page
+// (a regenerated certificate) could not be clicked through.
+func (s *Server) hsts(r *http.Request) bool {
+	return proxyHTTPS(r) || (s.settings.TLS() && (s.certs == nil || !s.certs.selfSigned.Load()))
 }
 
 // hostAllowed accepts the listen address, the loopback names on its port

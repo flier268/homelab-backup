@@ -43,10 +43,12 @@ type Settings struct {
 	Idle time.Duration
 	// MaxAge signs a browser out this long after sign-in.
 	MaxAge time.Duration
-	// AllowRemote is "" (loopback only), "true" (needs TLS) or "insecure".
+	// AllowRemote is "" (loopback only), "true" (HTTPS) or "insecure".
 	AllowRemote string
-	TLSCert     string
-	TLSKey      string
+	// TLSCert and TLSKey are optional; see certReloader for the
+	// self-signed certificate used without a usable pair.
+	TLSCert string
+	TLSKey  string
 	// TrustedHosts are extra Host header values (host or host:port), e.g.
 	// the name a reverse proxy forwards.
 	TrustedHosts []string
@@ -60,8 +62,13 @@ func DefaultSettings() Settings {
 	return Settings{Listen: DefaultListen, Idle: 15 * time.Minute, MaxAge: 12 * time.Hour}
 }
 
-// TLS reports whether the server serves HTTPS.
-func (s Settings) TLS() bool { return s.TLSCert != "" }
+// TLS reports whether the server serves HTTPS: with certificate files, or
+// for other hosts unless allow_remote is insecure. A loopback address
+// without certificate files stays plain HTTP (SSH tunnel, reverse proxy).
+func (s Settings) TLS() bool {
+	host, _, _ := net.SplitHostPort(s.Listen)
+	return s.TLSCert != "" || (s.AllowRemote == "true" && !isLoopback(host))
+}
 
 var settingsFields = []string{"listen", "idle_timeout", "session_max_age", "allow_remote", "tls_cert_file", "tls_key_file", "trusted_hosts", "trusted_proxies"}
 
@@ -221,13 +228,8 @@ func (s Settings) validate(name string) error {
 	if isWildcard(host) && len(s.TrustedHosts) == 0 {
 		return errs.Invalidf("%s: listen %s accepts any address; list the names or IP addresses browsers use in trusted_hosts (other Host headers are refused)", name, s.Listen)
 	}
-	if !isLoopback(host) {
-		switch {
-		case s.AllowRemote == "true" && !s.TLS():
-			return errs.Invalidf("%s: listen %s is reachable from other hosts; allow_remote: true requires tls_cert_file and tls_key_file", name, s.Listen)
-		case s.AllowRemote == "":
-			return errs.Invalidf("%s: listen %s is reachable from other hosts; set allow_remote: true with TLS (or allow_remote: insecure), or use an SSH tunnel to %s", name, s.Listen, DefaultListen)
-		}
+	if !isLoopback(host) && s.AllowRemote == "" {
+		return errs.Invalidf("%s: listen %s is reachable from other hosts; set allow_remote: true (HTTPS, self-signed without tls_cert_file) or allow_remote: insecure, or use an SSH tunnel to %s", name, s.Listen, DefaultListen)
 	}
 	if s.Idle < time.Minute || s.Idle > 24*time.Hour {
 		return errs.Invalidf("%s: idle_timeout must be between 1m and 24h", name)

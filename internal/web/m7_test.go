@@ -208,10 +208,8 @@ func writeCert(t *testing.T, dir, cn string) {
 func TestCertificateReload(t *testing.T) {
 	dir := t.TempDir()
 	writeCert(t, dir, "first")
-	c := &certReloader{certFile: filepath.Join(dir, "cert.pem"), keyFile: filepath.Join(dir, "key.pem"), log: log.New(io.Discard, "", 0)}
-	if err := c.load(); err != nil {
-		t.Fatal(err)
-	}
+	settings := Settings{TLSCert: filepath.Join(dir, "cert.pem"), TLSKey: filepath.Join(dir, "key.pem")}
+	c := newCertReloader(settings, filepath.Join(dir, "self-signed.pem"), log.New(io.Discard, "", 0))
 	cn := func() string {
 		cert, _ := c.get(&tls.ClientHelloInfo{})
 		parsed, _ := x509.ParseCertificate(cert.Certificate[0])

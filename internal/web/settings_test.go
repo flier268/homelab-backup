@@ -22,6 +22,7 @@ func TestParseSettings(t *testing.T) {
 		"listen: localhost:8765\n",
 		"listen: 0.0.0.0:8765\nallow_remote: insecure\ntrusted_hosts: [nas]\n",
 		"listen: 192.168.1.5:8765\nallow_remote: insecure\n",
+		"listen: 192.168.1.5:8765\nallow_remote: true\n",
 		"listen: 0.0.0.0:8765\nallow_remote: true\ntls_cert_file: /c\ntls_key_file: /k\ntrusted_hosts: [nas]\n",
 	} {
 		if _, err := ParseSettings(ok, "web.yaml"); err != nil {
@@ -32,7 +33,6 @@ func TestParseSettings(t *testing.T) {
 		"listen: 0.0.0.0:8765\nallow_remote: insecure\n":   "trusted_hosts",
 		"listen: '[::]:8765'\nallow_remote: insecure\n":    "trusted_hosts",
 		"listen: 0.0.0.0:8765\ntrusted_hosts: [nas]\n":     "SSH tunnel",
-		"listen: 192.168.1.5:8765\nallow_remote: true\n":   "requires tls_cert_file",
 		"listen: 0.0.0.0:8765\nallow_remote: yes-please\n": "allow_remote must be",
 		"listen: localhost\n":                              "HOST:PORT",
 		"tls_cert_file: /c\n":                              "both",
@@ -56,6 +56,21 @@ func TestLoadSettingsMissingFileMeansDefaults(t *testing.T) {
 		s, err := LoadSettings(path)
 		if err != nil || s.Listen != DefaultListen {
 			t.Fatalf("%s: %+v %v", path, s, err)
+		}
+	}
+}
+
+func TestTLSWithoutCertificateFiles(t *testing.T) {
+	for text, want := range map[string]string{
+		"{}\n":                 "http://localhost:8765/",
+		"allow_remote: true\n": "http://localhost:8765/", // behind a reverse proxy
+		"listen: 192.168.1.5:8765\nallow_remote: true\n":                       "https://192.168.1.5:8765/",
+		"listen: 0.0.0.0:8765\nallow_remote: true\ntrusted_hosts: [nas.lan]\n": "https://nas.lan:8765/",
+		"listen: 192.168.1.5:8765\nallow_remote: insecure\n":                   "http://192.168.1.5:8765/",
+	} {
+		s, err := ParseSettings(text, "web.yaml")
+		if err != nil || s.URL() != want || s.TLS() != strings.HasPrefix(want, "https") {
+			t.Errorf("%q: %s tls=%v %v, want %s", text, s.URL(), s.TLS(), err, want)
 		}
 	}
 }

@@ -37,13 +37,13 @@
     <pre v-pre><code>listen: 127.0.0.1:8765
 idle_timeout: 15m        # 1m～24h；背景輪詢不計入活動
 session_max_age: 12h     # 登入後最長有效時間（最長 720h）
-allow_remote: false      # 非 loopback 位址需 true 並設定 TLS，或明確寫 insecure
-tls_cert_file: ""
+allow_remote: false      # 非 loopback 位址需 true（HTTPS），或明確寫 insecure（不加密）
+tls_cert_file: ""        # 沒有可用憑證時自動改用自簽憑證
 tls_key_file: ""
 trusted_hosts: []        # 反向代理或 0.0.0.0 時必填；未列出的 Host 回傳 421
 trusted_proxies: []      # 反向代理 IP 或 CIDR，例如 [127.0.0.1]</code></pre>
     <p>
-      TLS 憑證檔案更新後會自動重新載入，不需重啟服務。放在 Caddy／Traefik／Nginx 後面時，<code>listen</code> 維持 <code>127.0.0.1:8765</code>，將對外網域加入 <code>trusted_hosts</code>、代理位址加入 <code>trusted_proxies</code>（僅信任代理送來的 <code>X-Forwarded-For</code> 與 <code>X-Forwarded-Proto</code>）。
+      TLS 憑證檔案更新後會自動重新載入，不需重啟服務。對外監聽且沒有可用憑證（未設定、無法載入或已過期）時會自動使用自簽憑證；瀏覽器會顯示警告，接受前請核對 <code>homelab-backup-web.service</code> journal 中的 SHA-256 指紋，且可能無法使用 Passkey。放在 Caddy／Traefik／Nginx 後面時，<code>listen</code> 維持 <code>127.0.0.1:8765</code>，將對外網域加入 <code>trusted_hosts</code>、代理位址加入 <code>trusted_proxies</code>（僅信任代理送來的 <code>X-Forwarded-For</code> 與 <code>X-Forwarded-Proto</code>）。
     </p>
     <pre v-pre><code># Caddyfile 範例
 backup.example.com {

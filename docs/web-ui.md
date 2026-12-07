@@ -101,14 +101,19 @@ sudo backupctl validate
 listen: 127.0.0.1:8765
 idle_timeout: 15m        # 1m～24h；背景輪詢不算使用者活動
 session_max_age: 12h     # 登入後最長有效時間（最長 720h）
-allow_remote: false      # 非 loopback 位址需 true 並設定 TLS，或明確寫 insecure
-tls_cert_file: ""
+allow_remote: false      # 非 loopback 位址需 true（HTTPS），或明確寫 insecure（不加密）
+tls_cert_file: ""        # 沒有可用憑證時自動改用自簽憑證
 tls_key_file: ""
 trusted_hosts: []        # 瀏覽器使用的 Host 名稱或 IP（反向代理、0.0.0.0 時必填）；其他 Host 一律回 421
 trusted_proxies: []      # 反向代理的 IP 或 CIDR，例如 [127.0.0.1]
 ```
 
 - **自動重新載入憑證**：TLS 憑證檔案更新（例如 ACME 自動續期）後會自動重新載入，不必重啟服務；若新憑證無法載入會沿用舊憑證並於 journal 記錄錯誤。
+- **自簽憑證**：`allow_remote: true` 且監聽非 loopback 位址時一律使用 HTTPS。未設定憑證，或設定的憑證檔不存在、無法載入或已過期時，會自動改用自簽憑證；憑證檔恢復正常後自動切回，不必重啟。只監聽 loopback 且未設定憑證時維持 HTTP，供 SSH tunnel 與反向代理使用。
+  - 自簽憑證與私鑰存放於 `/etc/homelab-backup-web/self-signed.pem`（root、`0600`），效期 2 年，到期前 30 天內自動更新，`trusted_hosts` 或 `listen` 新增名稱時也會重新產生。
+  - 瀏覽器會顯示憑證警告；接受前請核對 SHA-256 指紋與 `sudo journalctl -u homelab-backup-web.service` 中的紀錄一致。
+  - 瀏覽器可能拒絕在有憑證警告的頁面使用 Passkey；只用 Passkey 登入時請使用受信任的憑證，或改由 SSH tunnel 連線並以 `sudo backupctl web passwd` 設定密碼。
+  - 曾以正式憑證連線的瀏覽器會記住 HSTS，憑證失效改用自簽憑證後可能無法略過警告，需修復正式憑證或改用 SSH tunnel。
 - **登入與閒置自動登出**：由伺服器端決定 session 生命週期，瀏覽器在 `idle_timeout` 內無使用者操作便會失效（背景輪詢不刷新活動時間）；前端依伺服器時間顯示倒數並在到期前提醒延長或登出。
 - **安全警告**：管理員密碼等同 root 權限（`backup.yaml` 的 actions 可由 root 執行），請勿將網頁介面直接暴露在公網。連續驗證失敗 5 次會暫時鎖定該來源；重設密碼（`sudo backupctl web passwd`）會使所有已登入的瀏覽器登出。
 
