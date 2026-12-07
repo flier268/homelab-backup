@@ -451,7 +451,7 @@ func SyncVolumes(c types.GlobalConfig, stage string, resolved []ResolvedVolume, 
 			cmd = []string{runner.DockerCommand(), "run", "--rm", "--network", "none",
 				"--mount", "type=volume,src=" + name + ",dst=/dst",
 				"--mount", "type=bind,src=" + dst + ",dst=/src,readonly",
-				image, "rsync", runner.RsyncArchive, "--numeric-ids", "--delete"}
+				image, "rsync", runner.RsyncArchive, "--numeric-ids", "--ignore-times", "--delete"}
 		} else {
 			exists, err := DockerVolumeExists(name)
 			if err != nil {

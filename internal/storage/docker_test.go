@@ -364,7 +364,7 @@ func TestVolumeRestorePreservesExcludedTargets(t *testing.T) {
 	want := [][]string{{"docker", "run", "--rm", "--network", "none",
 		"--mount", "type=volume,src=demo-db,dst=/dst",
 		"--mount", "type=bind,src=" + filepath.Join(root, "volumes", "db") + ",dst=/src,readonly",
-		"helper", "rsync", "-aHAX", "--numeric-ids", "--delete", "--exclude", "cache/**", "/src/", "/dst/"}}
+		"helper", "rsync", "-aHAX", "--numeric-ids", "--ignore-times", "--delete", "--exclude", "cache/**", "/src/", "/dst/"}}
 	if !reflect.DeepEqual(fake.Argvs(), want) || len(entries) != 0 {
 		t.Fatalf("%q %v", fake.Argvs(), entries)
 	}
