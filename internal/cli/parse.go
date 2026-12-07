@@ -138,6 +138,10 @@ var parserCommands = []command{
 	{name: "repo maintain", help: "apply each service's retention, then prune the repository",
 		options: []option{{name: "dry-run"}, {name: "no-wait"}}},
 	{name: "repo unlock", help: "remove stale restic locks"},
+	{name: "notify test", help: "send a test notification to the webhooks in alert.webhooks",
+		description: "Send a test notification to WEBHOOK (every webhook when omitted), ignoring its min_level, events and enabled. " +
+			"Exits 1 when any webhook did not accept it.",
+		positionals: []positional{{name: "webhook", nargs: "?", help: "name of one alert.webhooks entry"}}},
 	{name: "inventory",
 		help: "list a directory tree as versioned JSON Lines for the config editor (names and types only; no root needed)",
 		description: "Print the directory tree under PATH (default: the current directory) as versioned JSON Lines for the offline config editor. " +

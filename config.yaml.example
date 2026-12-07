@@ -48,7 +48,37 @@ check:
 # `status --notify` (every 6h) sends the success ping, or /fail while anything
 # is wrong; a failed unit sends /fail right away. healthchecks does the
 # deduplication: set its period to 6 hours and its grace to at least 1 hour.
+#
+# webhooks sends event notifications to any number of chat or push services.
+# type is discord, slack (also Mattermost and Rocket.Chat), teams (a Teams
+# Workflows "webhook request" URL), telegram (.../sendMessage?chat_id=...),
+# ntfy, gotify, generic (JSON), cloudevents (CloudEvents 1.0 JSON) or custom
+# (method, content_type and a Go template body; see docs/configuration.md).
+# Each url_file holds one http(s) URL, root-owned 0600; lines after the URL
+# are extra "Name: value" headers, e.g. "Authorization: Bearer ...".
+# A webhook gets the events at or above min_level (info, warning or error;
+# default warning), limited to `events` when given. Events:
+# backup.success/failed, maintenance.success/failed, check.success/failed,
+# status.ok/alert (status --notify, every 6h) and unit.failed. Test with
+# `backupctl notify test [NAME]`.
 #alert:
 #  max_success_age: 36h
 #  max_lock_age: 13h
 #  notify_url_file: /etc/homelab-backup/notify-url
+#  webhooks:
+#    - name: ops-discord
+#      type: discord
+#      url_file: /etc/homelab-backup/webhook-ops-discord.url
+#      min_level: warning
+#    - name: teams-errors
+#      type: teams
+#      url_file: /etc/homelab-backup/webhook-teams-errors.url
+#      min_level: error
+#      events: [backup.failed, unit.failed]
+#      enabled: true
+#    - name: my-service
+#      type: custom
+#      url_file: /etc/homelab-backup/webhook-my-service.url
+#      method: POST
+#      content_type: application/json
+#      body: '{"title": {{json .title}}, "text": {{json .message}}, "level": "{{.level}}"}'

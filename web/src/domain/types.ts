@@ -25,6 +25,38 @@ export interface GlobalConfig {
   repository_env_file?: string
   rclone?: { bwlimit?: string }
   check?: { read_data_subset?: string }
+  alert?: AlertConfig
+}
+
+export type WebhookType =
+  | 'discord' | 'slack' | 'teams' | 'telegram' | 'ntfy' | 'gotify' | 'generic' | 'cloudevents' | 'custom'
+export type WebhookMethod = 'POST' | 'PUT' | 'PATCH' | 'GET'
+export type NotificationLevel = 'info' | 'warning' | 'error'
+
+/** One alert.webhooks entry; its URL lives in the private url_file. */
+export interface WebhookConfig {
+  name: string
+  type: WebhookType
+  url_file: string
+  /** Default warning. */
+  min_level?: NotificationLevel
+  /** Empty or omitted: every event at or above min_level. */
+  events?: string[]
+  /** Default true. */
+  enabled?: boolean
+  /** type custom only: default POST. */
+  method?: WebhookMethod
+  /** type custom only: default application/json. */
+  content_type?: string
+  /** type custom only: a Go text/template; empty sends the generic JSON. */
+  body?: string
+}
+
+export interface AlertConfig {
+  max_success_age?: string
+  max_lock_age?: string
+  notify_url_file?: string
+  webhooks?: WebhookConfig[]
 }
 
 export interface ScheduleConfig {

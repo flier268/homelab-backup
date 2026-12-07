@@ -31,7 +31,7 @@ type DownloadedRestore struct {
 func (s *Server) handleRestores(w http.ResponseWriter, _ *http.Request, _ string, _ auth.Session) {
 	c, err := s.loadConfig()
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 		return
 	}
 	root := str(c["restore_root"])

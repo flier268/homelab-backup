@@ -193,3 +193,32 @@ func TestInventory(t *testing.T) {
 		}
 	}
 }
+
+// A secret file the CLI would refuse shows its error and the command that
+// fixes it; the repository env file must be private, the others protected.
+func TestStorageSecretPermissionsShowTheFix(t *testing.T) {
+	s := newStorageFixture(t)
+	os.WriteFile(s.password, []byte("pw\n"), 0o666)
+	os.WriteFile(s.env, []byte("AWS_ACCESS_KEY_ID=secret-value\n"), 0o640)
+	os.WriteFile(s.rclone, []byte("[r]\ntype = drive\n"), 0o644)
+	os.Chmod(s.password, 0o666) // past the umask
+	st := s.storage()
+	if st.Password.Error == nil || st.Password.SuggestedCommand != "sudo chmod go-w -- "+s.password {
+		t.Errorf("password %+v", st.Password)
+	}
+	if st.EnvFile.Error == nil || st.EnvFile.SuggestedCommand != "sudo chmod 600 -- "+s.env || len(st.EnvKeys) != 0 {
+		t.Errorf("env %+v %v", st.EnvFile, st.EnvKeys)
+	}
+	if st.RcloneConfig.Error != nil || len(st.RcloneRemotes) != 1 {
+		t.Errorf("rclone %+v", st.RcloneConfig)
+	}
+	// Writing through the refused file reports the same fix.
+	w := s.do(req{method: "PUT", path: "/api/storage/env", cookie: s.cookie,
+		headers: map[string]string{csrfHeader: s.csrf, "If-Match": `"` + st.EnvFile.Version + `"`},
+		body:    `{"set": {"B": "1"}}`})
+	var body apiError
+	json.Unmarshal(w.Body.Bytes(), &body)
+	if w.Code != 500 || body.SuggestedCommand != "sudo chmod 600 -- "+s.env {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}

@@ -46,11 +46,21 @@ rclone:
 # Snap Docker 或 rootful Podman（預設為 docker）
 docker_command: /snap/bin/docker   # 或 podman
 
-# 選填：healthchecks 告警設定
+# 選填：healthchecks 告警與 webhook 事件通知
 alert:
   max_success_age: 36h
   max_lock_age: 13h
-  notify_url_file: /etc/homelab-backup/notify-url</code></pre>
+  notify_url_file: /etc/homelab-backup/notify-url
+  webhooks:
+    - name: ops-discord
+      type: discord       # discord、slack、teams、telegram、ntfy、gotify、generic、cloudevents、custom
+      url_file: /etc/homelab-backup/webhook-ops-discord.url
+      min_level: warning  # info、warning（預設）、error
+    - name: teams-errors
+      type: teams
+      url_file: /etc/homelab-backup/webhook-teams-errors.url
+      min_level: error
+      events: [backup.failed, unit.failed]</code></pre>
     <p>本機 repository 不可與 <code>staging_root</code>、<code>restore_root</code> 重疊。全域設定只接受文件列出的欄位（舊版的 <code>trusted_data_roots</code> 與 <code>alert.renotify_after</code> 已退場）；多台主機可共用儲存空間，但建議使用獨立 repository 與各自的 <code>host_id</code> 隔離 lock 與維護操作。</p>
   </section>
 

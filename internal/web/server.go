@@ -180,6 +180,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/storage/restic-password", s.authed(s.handleResticPassword))
 	mux.Handle("PUT /api/storage/env", s.authed(s.handleEnvFile))
 	mux.Handle("PUT /api/storage/rclone", s.authed(s.handleRcloneConfig))
+	mux.Handle("GET /api/notifications", s.authed(s.handleNotifications))
+	mux.Handle("PUT /api/notifications/webhooks/{name}/url", s.authed(s.handleWebhookURL))
+	mux.Handle("POST /api/notifications/webhooks/{name}/test", s.authed(s.handleWebhookTest))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})
@@ -190,6 +193,7 @@ func (s *Server) Handler() http.Handler {
 // apiError is the JSON body of every API error.
 type apiError struct {
 	Error string `json:"error"`
+	Remediation
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -200,6 +204,12 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, apiError{Error: message})
+}
+
+// writeErrorFrom is writeError for prefix+err, with err's suggested fix
+// (suggested_command / suggested_action) so the web UI can show it.
+func writeErrorFrom(w http.ResponseWriter, status int, prefix string, err error) {
+	writeJSON(w, status, apiError{Error: prefix + err.Error(), Remediation: remediationOf(err)})
 }
 
 // decodeJSON reads a JSON request body into v; unknown fields are refused.

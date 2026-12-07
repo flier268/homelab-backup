@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client'
 import type { Storage } from '../../api/types'
 import { routeHash } from '../../composables/useHashNavigation'
 import { loadStorage } from '../../domain/storage'
+import FixHint from '../shared/FixHint.vue'
 import EnvFileCard from './EnvFileCard.vue'
 import RcloneCard from './RcloneCard.vue'
 import ResticPasswordCard from './ResticPasswordCard.vue'
@@ -45,7 +46,9 @@ onMounted(load)
         show-icon
         :title="`無法讀取全域設定：${storage.config_error}`"
       >
-        <a :href="routeHash('setup')">開始首次設定</a> 或 <a :href="routeHash('editor', 'global')">用設定編輯器修正</a>
+        <FixHint :remediation="storage.config_fix">
+          <a :href="routeHash('setup')">開始首次設定</a> 或 <a :href="routeHash('editor', 'global')">用設定編輯器修正</a>
+        </FixHint>
       </el-alert>
       <template v-else>
         <section class="panel">

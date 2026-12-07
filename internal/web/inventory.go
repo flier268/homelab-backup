@@ -21,12 +21,12 @@ const maxInventory = 8 << 20
 func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
 	c, err := s.loadConfig()
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 		return
 	}
 	rel := r.URL.Query().Get("dir")
 	if _, err := manifest.ValidateServiceRelativeDirectory(rel, "dir"); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorFrom(w, http.StatusBadRequest, "", err)
 		return
 	}
 	root := filepath.Clean(str(c["services_root"]))
@@ -45,7 +45,7 @@ func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request, _ strin
 	defer s.inventoryBusy.Unlock()
 	var buf bytes.Buffer
 	if err := treelist.Write(&buf, dir); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "cannot list "+dir+": "+err.Error())
+		writeErrorFrom(w, http.StatusUnprocessableEntity, "cannot list "+dir+": ", err)
 		return
 	}
 	if buf.Len() > maxInventory {

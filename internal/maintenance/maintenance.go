@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/flier268/homelab-backup/internal/alerting"
 	"github.com/flier268/homelab-backup/internal/backup"
 	"github.com/flier268/homelab-backup/internal/backupstate"
 	"github.com/flier268/homelab-backup/internal/errs"
@@ -281,6 +282,8 @@ func notifyStatus(c types.GlobalConfig, stale []staleService, failing []staleSer
 	}
 	if len(problems) == 0 {
 		notify(c, fmt.Sprintf("homelab-backup on %s: OK\n\nall scheduled backups are fresh", host), true)
+		emit(c, alerting.NewEvent(alerting.EventStatusOK, fmt.Sprintf("homelab-backup on %s: OK", host),
+			"all scheduled backups are fresh", ""))
 		return
 	}
 	var lines []string
@@ -297,6 +300,7 @@ func notifyStatus(c types.GlobalConfig, stale []staleService, failing []staleSer
 	lines = append(lines, heldBack...)
 	title := fmt.Sprintf("homelab-backup on %s: %s", host, strings.Join(problems, "; "))
 	notify(c, notificationBody(title, strings.Join(lines, "\n"), ""), false)
+	emit(c, alerting.NewEvent(alerting.EventStatusAlert, title, strings.Join(lines, "\n"), ""))
 }
 
 // StatusArgs are the arguments of "backupctl status". MaxAge is the
@@ -457,13 +461,22 @@ func CmdNotifyFailure(c types.GlobalConfig, args NotifyFailureArgs) error {
 		}
 	}
 	title := fmt.Sprintf("homelab-backup on %s: %s failed", or(c["host_id"], "?"), args.Unit)
-	delivered := notify(c, notificationBody(title, strings.Join(parts, ", "), journal), false)
+	body := notificationBody(title, strings.Join(parts, ", "), journal)
+	delivered := notify(c, body, false)
+	// Webhooks get the summary and journal without the title, which is
+	// shown separately.
+	delivered = emit(c, alerting.NewEvent(alerting.EventUnitFailed, title,
+		strings.TrimPrefix(strings.TrimPrefix(body, title), "\n\n"), "")) > 0 || delivered
 	// The ping leaves an interrupt pending (errs.KeepPending).
 	if err := errs.TakeInterrupt(); err != nil {
 		return err
 	}
 	if !delivered {
-		warnf("WARNING: failure notification was not delivered (alert.notify_url_file not configured or unreachable)\n")
+		if len(alerting.Webhooks(c)) == 0 {
+			warnf("WARNING: failure notification was not delivered (alert.notify_url_file not configured or unreachable)\n")
+		} else {
+			warnf("WARNING: failure notification was not delivered (alert.notify_url_file and alert.webhooks not configured, filtered out or unreachable)\n")
+		}
 	}
 	return nil
 }
@@ -578,7 +591,13 @@ func CmdRunDue(c types.GlobalConfig) error {
 			for _, m := range due {
 				label := manifest.ServiceLabel(m)
 				printf("\n== Scheduled backup: %s ==\n", label)
-				if err := backupOne(c, m, false); err != nil {
+				err := backupOne(c, m, false)
+				detail := ""
+				if err != nil {
+					detail = runner.DescribeFailure(err)
+				}
+				backupResult(c, str(m["service"]), label, err, detail)
+				if err != nil {
 					if err := record(&failures, str(m["service"]), err, runner.RecordOptions{
 						Message: "ERROR: scheduled backup failed for " + label + ": {error}",
 					}); err != nil {
@@ -691,7 +710,22 @@ func CmdMaintenance(c types.GlobalConfig, args MaintenanceArgs) error {
 					}
 				}
 			}
-			return failures.RaiseIfAny("MAINTENANCE FAILURES")
+			// RaiseIfAny's error is only the exit status; the items say
+			// what failed.
+			var lines []string
+			for _, item := range failures.Items {
+				detail := item.Detail
+				if detail == "" {
+					detail = item.Error
+				}
+				lines = append(lines, item.Operation+": "+detail)
+			}
+			err = failures.RaiseIfAny("MAINTENANCE FAILURES")
+			if !args.DryRun {
+				commandResult(c, alerting.EventMaintenanceSuccess, alerting.EventMaintenanceFailed,
+					"repository maintenance", err, strings.Join(lines, "\n"))
+			}
+			return err
 		})
 }
 
@@ -750,11 +784,19 @@ func CmdCheck(c types.GlobalConfig, args CheckArgs) error {
 			if subset := or(check["read_data_subset"], ""); subset != "" {
 				cmd = append(cmd, "--read-data-subset", subset)
 			}
-			env, err := resticEnv(c)
-			if err != nil {
+			err := func() error {
+				env, err := resticEnv(c)
+				if err != nil {
+					return err
+				}
+				_, err = run(cmd, runner.Options{Env: env})
 				return err
+			}()
+			detail := ""
+			if err != nil {
+				detail = runner.DescribeFailure(err)
 			}
-			_, err = run(cmd, runner.Options{Env: env})
+			commandResult(c, alerting.EventCheckSuccess, alerting.EventCheckFailed, "repository check", err, detail)
 			return err
 		})
 }
@@ -771,4 +813,30 @@ func CmdUnlock(c types.GlobalConfig) error {
 			_, err = run([]string{"restic", "unlock"}, runner.Options{Env: env})
 			return err
 		})
+}
+
+// CmdNotifyTest sends a test notification to the webhook named name, or
+// to every webhook when name is "". It prints one line per webhook and
+// fails (exit status 1) when any did not accept it.
+func CmdNotifyTest(c types.GlobalConfig, name string) error {
+	results, err := sendTest(c, name)
+	if err != nil {
+		return errs.Die(err.Error())
+	}
+	failed := 0
+	for _, r := range results {
+		if r.Err != nil {
+			if errs.Is(r.Err, errs.UserInterrupt) {
+				return r.Err
+			}
+			failed++
+			warnf("ERROR: webhook %s (%s): %s\n", r.Name, r.Type, r.Err.Error()+errs.Suggestion(r.Err))
+			continue
+		}
+		printf("OK: webhook %s (%s) accepted the test notification\n", r.Name, r.Type)
+	}
+	if failed > 0 {
+		return errs.Exit(1)
+	}
+	return nil
 }

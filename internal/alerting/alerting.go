@@ -50,7 +50,7 @@ func NotificationURL(c types.GlobalConfig) string {
 		if errs.Is(err, errs.NotFound) {
 			warn("notification URL file is missing: %s", path)
 		} else {
-			warn("notification URL file is unusable: %s: %v", path, err)
+			warn("notification URL file is unusable: %s: %s", path, err.Error()+errs.Suggestion(err))
 		}
 		return ""
 	}

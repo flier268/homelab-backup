@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/flier268/homelab-backup/internal/alerting"
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/schedule"
 	"github.com/flier268/homelab-backup/internal/security"
@@ -57,7 +58,7 @@ var (
 	}{
 		{"rclone", []string{"bwlimit"}},
 		{"check", []string{"read_data_subset"}},
-		{"alert", []string{"max_success_age", "max_lock_age", "notify_url_file"}},
+		{"alert", []string{"max_success_age", "max_lock_age", "notify_url_file", "webhooks"}},
 	}
 )
 
@@ -328,6 +329,11 @@ func validateOptionalSections(c types.GlobalConfig, name string) error {
 	if v, ok := alert["notify_url_file"]; ok {
 		if s, isString := v.(string); !isString || !strings.HasPrefix(s, "/") {
 			return problemf("%s: alert.notify_url_file must be an absolute path", name)
+		}
+	}
+	if v, ok := alert["webhooks"]; ok {
+		if _, err := alerting.ValidateWebhooks(v); err != nil {
+			return problemf("%s: %v", name, err)
 		}
 	}
 	return nil

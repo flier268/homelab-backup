@@ -7,6 +7,7 @@ import { forgetReauth, reauthLive, reauthRequired } from '../../domain/mfa'
 import { writeResticPassword } from '../../domain/storage'
 import { startTask, taskErrorText } from '../../domain/tasks'
 import ReauthStep from '../settings/ReauthStep.vue'
+import FixHint from '../shared/FixHint.vue'
 import { secretErrorText } from './secretError'
 
 const props = defineProps<{ file: SecretFile; hideTasks?: boolean }>()
@@ -91,7 +92,9 @@ async function run(kind: TaskKind): Promise<void> {
       {{ file.path ?? '（未設定）' }}
       <template v-if="file.modified_at">· 修改於 {{ formatTime(file.modified_at) }}</template>
     </p>
-    <el-alert v-if="file.error" :title="file.error" type="error" :closable="false" show-icon />
+    <el-alert v-if="file.error" :title="file.error" type="error" :closable="false" show-icon>
+      <FixHint :remediation="file" />
+    </el-alert>
     <el-alert
       type="info"
       :closable="false"

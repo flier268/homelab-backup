@@ -57,6 +57,9 @@ sudo backupctl repo unlock   # 僅確認無其他 restic 程序執行時使用</
     <p>
       告警只支援 healthchecks ping URL（<code>https://hc-ping.com/&lt;uuid&gt;</code> 或含 <code>/ping/</code> 的自架服務），設定於 <code>alert.notify_url_file</code>（root-owned <code>0600</code>）；healthchecks 建議設 period 6 小時、grace 至少 1 小時。<code>status --notify</code> 僅在完全正常時送出成功 ping，發現逾期、卡鎖（超過 <code>alert.max_lock_age</code>）、上次失敗或 unit failed 時送出 <code>/fail</code>；任何 unit 失敗也會即時由 <code>homelab-backup-notify@</code> 記錄 <code>ALERT</code> 並送出最後 30 行 journal。
     </p>
+    <p>
+      另可在 <code>alert.webhooks</code> 設定多個 webhook（Discord、Slack／Mattermost、Microsoft Teams Workflows、Telegram、ntfy、Gotify、通用 JSON、CloudEvents，或以 <code>custom</code> 自訂方法、Content-Type 與內容範本），各自以 <code>min_level</code>（<code>info</code>／<code>warning</code>／<code>error</code>）與選填的 <code>events</code> 清單篩選。事件包括 <code>backup.success</code>／<code>backup.failed</code>、<code>maintenance.*</code>、<code>check.*</code>、<code>status.ok</code>／<code>status.alert</code> 與 <code>unit.failed</code>。網址寫在各自 root-owned <code>0600</code> 的 <code>url_file</code>，可在「通知」頁寫入並傳送測試，或執行 <code>sudo backupctl notify test [名稱]</code>。
+    </p>
   </section>
 
   <section id="disaster">

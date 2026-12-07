@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 
 export type AppView =
   | 'login' | 'dashboard' | 'snapshots' | 'restores' | 'tasks' | 'audit' | 'editor' | 'guide'
-  | 'schedules' | 'storage' | 'settings' | 'setup'
+  | 'schedules' | 'storage' | 'notifications' | 'settings' | 'setup'
 export type EditorSection = 'overview' | 'sources' | 'actions' | 'global'
 
 export interface AppRoute {
@@ -12,7 +12,7 @@ export interface AppRoute {
 
 const views: readonly AppView[] = [
   'login', 'dashboard', 'snapshots', 'restores', 'tasks', 'audit', 'editor', 'guide',
-  'schedules', 'storage', 'settings', 'setup',
+  'schedules', 'storage', 'notifications', 'settings', 'setup',
 ]
 
 export function parseHash(hash: string): AppRoute {

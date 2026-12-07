@@ -91,6 +91,8 @@ sudo ./backupctl-linux-amd64 install   # aarch64 請改用 backupctl-linux-arm64
 sudo /usr/local/lib/homelab-backup/previous/backupctl install
 ```
 
+回到尚未支援 webhook 通知的版本（1.4.2 及更早）前，請先從 `config.yaml` 移除 `alert.webhooks`；舊版會把它視為不支援的 `alert` 欄位而拒絕整份設定，所有指令都會失敗。
+
 ### 回滾至 1.2.1 或更早版本前的檢查
 
 從含網頁介面與任意 repository 支援的版本（1.3.0+）回到 **1.2.1 或更早版本**前，請務必完成下列三項檢查：

@@ -65,15 +65,11 @@ pre,
 }
 
 .brand-mark {
-  display: grid;
+  display: block;
+  flex: none;
   width: 42px;
   height: 42px;
-  place-items: center;
-  border-radius: 13px;
-  color: white;
-  background: var(--accent);
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  border-radius: 10px;
   box-shadow: 0 8px 22px rgba(15, 118, 110, 0.25);
 }
 
@@ -1355,4 +1351,25 @@ footer {
   min-height: 12rem;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+.webhook-editor {
+  margin-top: 0.9rem;
+  padding: 1rem 1rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.event-tag {
+  margin: 0 0.3rem 0.3rem 0;
+}
+
+.mono-input textarea {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.85rem;
+}
+
+.template-field {
+  margin-right: 0.35rem;
 }

@@ -17,5 +17,5 @@
 // GlobalLock and the restic environment and stale-lock helpers. stdio is
 // also used by the tests.
 //
-// Allowed internal imports: actions, backupstate, capture, errs, identity, lock, manifest, restic, runner, security, staging, stdio, storage, types.
+// Allowed internal imports: actions, alerting, backupstate, capture, errs, identity, lock, manifest, restic, runner, security, staging, stdio, storage, types.
 package backup

@@ -126,9 +126,12 @@ func RunCleanup(primary *error, context string, action func() error) {
 }
 
 // Failure is one FailureSummary entry: an operation and str(error).
+// Detail, set by RecordException, is DescribeFailure of the error for
+// notifications; the printed summary never shows it.
 type Failure struct {
 	Operation string
 	Error     string
+	Detail    string
 }
 
 // FailureSummary collects per-item failures and reports them together at
@@ -166,7 +169,7 @@ func (s *FailureSummary) RecordException(operation string, err error, opts Recor
 	if text == "" {
 		text = err.Error()
 	}
-	s.Append(operation, text)
+	s.Items = append(s.Items, Failure{Operation: operation, Error: text, Detail: DescribeFailure(err)})
 }
 
 // HasFailures reports whether anything was recorded.
@@ -183,4 +186,36 @@ func (s *FailureSummary) RaiseIfAny(title string) error {
 		fmt.Fprintf(stdio.Err, "  - %s: %s\n", item.Operation, item.Error)
 	}
 	return errs.Exit(1)
+}
+
+// DescribeFailure is err for a notification: its message and, for a
+// failed command anywhere in its chain, the program and subcommand (not
+// the full argv), the exit status and the last lines of its stderr (or
+// stdout when stderr is empty).
+func DescribeFailure(err error) string {
+	text := err.Error()
+	var ce *CommandError
+	if !errors.As(err, &ce) {
+		return text
+	}
+	name := ""
+	if len(ce.Cmd) > 0 {
+		name = ce.Cmd[0]
+		if len(ce.Cmd) > 1 && !strings.HasPrefix(ce.Cmd[1], "-") {
+			name += " " + ce.Cmd[1]
+		}
+	}
+	text += fmt.Sprintf("\ncommand: %s (exit status %d)", name, ce.ReturnCode)
+	output := strings.TrimRightFunc(ce.Stderr, unicode.IsSpace)
+	if strings.TrimSpace(output) == "" {
+		output = strings.TrimRightFunc(ce.Stdout, unicode.IsSpace)
+	}
+	if lines := splitLines(output); len(lines) > 0 {
+		const keep = 15
+		if len(lines) > keep {
+			lines = append([]string{"…"}, lines[len(lines)-keep:]...)
+		}
+		text += "\n" + strings.Join(lines, "\n")
+	}
+	return text
 }

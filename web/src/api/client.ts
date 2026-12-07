@@ -39,6 +39,17 @@ interface ClientHooks {
 
 let hooks: ClientHooks = { csrf: () => null, onUnauthorized: () => {} }
 
+let remediationHandler: ((error: ApiError) => void) | null = null
+
+/**
+ * Called with every refused request (not background polls) whose answer
+ * says how to fix it (suggested_command / suggested_action): the app shows
+ * the fix in a dialog, so no caller can drop it.
+ */
+export function onRemediation(handler: ((error: ApiError) => void) | null): void {
+  remediationHandler = handler
+}
+
 /** Connects the client to the session store. */
 export function configureClient(next: ClientHooks): void {
   hooks = next
@@ -90,7 +101,7 @@ async function send(path: string, options: RequestOptions, accept: string): Prom
       // not JSON; keep the status line
     }
     const retry = Number(response.headers.get('Retry-After'))
-    throw new ApiError(
+    const error = new ApiError(
       response.status,
       message,
       Number.isFinite(retry) && retry > 0 ? retry : null,
@@ -98,6 +109,10 @@ async function send(path: string, options: RequestOptions, accept: string): Prom
       unquoteETag(response.headers.get('ETag')),
       details,
     )
+    if (!options.poll && remediationHandler && (details.suggested_command || details.suggested_action)) {
+      remediationHandler(error)
+    }
+    throw error
   }
   return response
 }

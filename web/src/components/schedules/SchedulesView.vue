@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ManifestFix from '../shared/ManifestFix.vue'
+import FixHint from '../shared/FixHint.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, apiRequest } from '../../api/client'
 import type { Dashboard, ManifestFile } from '../../api/types'
@@ -73,9 +73,9 @@ onMounted(load)
       show-icon
       :title="`${m.path}：${m.error}`"
     >
-      <ManifestFix :remediation="m">
+      <FixHint :remediation="m">
         <a :href="routeHash('editor', 'overview')">用設定編輯器修正</a>
-      </ManifestFix>
+      </FixHint>
     </el-alert>
     <p v-if="!loading && !error && !editable.length && !broken.length" class="muted">
       還沒有任何服務的 backup.yaml。到 <a :href="routeHash('editor', 'overview')">設定編輯器</a> 建立第一個服務。

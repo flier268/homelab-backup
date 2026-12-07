@@ -2,13 +2,28 @@
 import { computed } from 'vue'
 import type { GlobalConfig } from '../../domain/types'
 import { GLOBAL_PATH_DEFAULTS as D } from '../../domain/defaults'
+import { routeHash } from '../../composables/useHashNavigation'
+import { createWebhook } from '../../domain/notifications'
+import WebhookEditor from './WebhookEditor.vue'
 
 const model = defineModel<GlobalConfig>({ required: true })
 model.value.rclone ??= {}
 model.value.check ??= {}
+model.value.alert ??= {}
+model.value.alert.webhooks ??= []
 
 const rclone = computed(() => model.value.rclone!)
 const check = computed(() => model.value.check!)
+const alert = computed(() => model.value.alert!)
+const webhooks = computed(() => model.value.alert!.webhooks!)
+
+function addWebhook(): void {
+  webhooks.value.push(createWebhook(webhooks.value))
+}
+
+function removeWebhook(index: number): void {
+  webhooks.value.splice(index, 1)
+}
 </script>
 
 <template>
@@ -120,6 +135,50 @@ const check = computed(() => model.value.check!)
           </el-form-item>
         </div>
       </el-form>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">ALERTS</p>
+          <h2>告警與通知</h2>
+          <p class="field-help">
+            <code>backupctl status</code> 用這些門檻判斷備份是否逾期；healthchecks 與 webhook 的網址都是祕密，
+            只寫在權限 0600 的檔案裡，不放進 config.yaml。
+          </p>
+        </div>
+      </div>
+      <el-form label-position="top">
+        <div class="form-grid">
+          <el-form-item label="最長成功間隔（max_success_age）">
+            <el-input v-model="alert.max_success_age" placeholder="例如 36h；空白則依排程推算" />
+          </el-form-item>
+          <el-form-item label="全域鎖逾時（max_lock_age）">
+            <el-input v-model="alert.max_lock_age" placeholder="預設 13h" />
+          </el-form-item>
+          <el-form-item label="healthchecks ping URL 檔（選填）">
+            <el-input v-model="alert.notify_url_file" placeholder="/etc/homelab-backup/notify-url" />
+          </el-form-item>
+        </div>
+      </el-form>
+
+      <div class="section-heading top-gap">
+        <div>
+          <h3>Webhooks</h3>
+          <p class="field-help">
+            可設定多個 webhook，各自依等級與事件篩選；沒有內建的服務可選「自訂格式」。儲存 config.yaml 後，到
+            <a :href="routeHash('notifications')">通知頁</a> 寫入每個 webhook 的網址，之後就能用「傳送測試」試送目前的設定。
+          </p>
+        </div>
+        <el-button @click="addWebhook">新增 webhook</el-button>
+      </div>
+      <p v-if="!webhooks.length" class="muted small">尚未設定 webhook。</p>
+      <WebhookEditor
+        v-for="(hook, index) in webhooks"
+        :key="index"
+        v-model="webhooks[index]"
+        @remove="removeWebhook(index)"
+      />
     </section>
   </div>
 </template>

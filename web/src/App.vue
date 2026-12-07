@@ -14,6 +14,7 @@ import SchedulesView from './components/schedules/SchedulesView.vue'
 import SettingsView from './components/settings/SettingsView.vue'
 import SetupWizard from './components/setup/SetupWizard.vue'
 import StorageView from './components/storage/StorageView.vue'
+import NotificationsView from './components/notifications/NotificationsView.vue'
 import { needsSetup } from './composables/useFirstRun'
 import {
   useHashNavigation,
@@ -47,6 +48,7 @@ const navItems: { view: AppView; label: string; section?: string }[] = [
   { view: 'tasks', label: '任務' },
   { view: 'schedules', label: '排程' },
   { view: 'storage', label: '儲存' },
+  { view: 'notifications', label: '通知' },
   { view: 'editor', label: '設定編輯器', section: 'overview' },
   { view: 'settings', label: '設定' },
   { view: 'guide', label: '指南', section: 'goal' },
@@ -84,7 +86,7 @@ onMounted(() => {
   <div class="app-shell">
     <header class="app-header">
       <div class="brand">
-        <span class="brand-mark">HB</span>
+        <img class="brand-mark" src="/favicon.svg" alt="" width="42" height="42" />
         <div>
           <p>homelab-backup</p>
           <h1>備份管理</h1>
@@ -128,6 +130,7 @@ onMounted(() => {
       <AuditView v-if="route.view === 'audit'" />
       <SchedulesView v-if="route.view === 'schedules'" />
       <StorageView v-if="route.view === 'storage'" />
+      <NotificationsView v-if="route.view === 'notifications'" />
       <SettingsView v-if="route.view === 'settings'" />
       <SetupWizard v-if="route.view === 'setup'" />
       <GuideView

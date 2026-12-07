@@ -8,6 +8,13 @@ import type {
   ValidationIssue,
 } from './types'
 import { GLOBAL_PATH_DEFAULTS } from './defaults'
+import {
+  CUSTOM_METHODS,
+  NOTIFICATION_EVENTS,
+  NOTIFICATION_LEVELS,
+  WEBHOOK_NAME_PATTERN,
+  WEBHOOK_TYPES,
+} from './notifications'
 
 export const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const DISPLAY_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?: [A-Za-z0-9][A-Za-z0-9_.-]*)*$/
@@ -89,6 +96,58 @@ function localRepositoryPath(repository: string): string {
   return ''
 }
 
+function validateAlert(issues: ValidationIssue[], alert: GlobalConfig['alert']): void {
+  if (!alert) return
+  for (const key of ['max_success_age', 'max_lock_age'] as const) {
+    const value = alert[key]
+    if (value === undefined || value === '') continue
+    if (typeof value !== 'string' || !DURATION.test(value.trim().toLowerCase())) {
+      issues.push(issue(`alert.${key}`, '必須是 <數字><m|h|d|w>，例如 36h、13h 或 2d'))
+    }
+  }
+  if (alert.notify_url_file && !alert.notify_url_file.startsWith('/')) {
+    issues.push(issue('alert.notify_url_file', '必須是絕對路徑'))
+  }
+  const seen = new Set<string>()
+  const events = new Set(NOTIFICATION_EVENTS.map((e) => e.name))
+  const types = new Set<string>(WEBHOOK_TYPES.map((t) => t.value))
+  const levels = new Set<string>(NOTIFICATION_LEVELS.map((l) => l.value))
+  ;(alert.webhooks ?? []).forEach((hook, index) => {
+    const path = `alert.webhooks[${index}]`
+    if (typeof hook.name !== 'string' || !WEBHOOK_NAME_PATTERN.test(hook.name)) {
+      issues.push(issue(`${path}.name`, '名稱須為 1–64 個英數字、.、_ 或 -'))
+    } else if (/^(y|n|yes|no|on|off|true|false)$/i.test(hook.name)) {
+      issues.push(issue(`${path}.name`, 'backupctl 會把 yes、no、on、off 等讀成布林值，請換一個名稱'))
+    } else if (seen.has(hook.name)) {
+      issues.push(issue(`${path}.name`, `名稱 ${hook.name} 重複`))
+    } else {
+      seen.add(hook.name)
+    }
+    if (!types.has(hook.type)) issues.push(issue(`${path}.type`, '請選擇支援的 webhook 類型'))
+    if (typeof hook.url_file !== 'string' || !hook.url_file.startsWith('/')) {
+      issues.push(issue(`${path}.url_file`, 'URL 檔必須是絕對路徑'))
+    }
+    if (hook.min_level !== undefined && !levels.has(hook.min_level)) {
+      issues.push(issue(`${path}.min_level`, '等級必須是 info、warning 或 error'))
+    }
+    const unknown = (hook.events ?? []).filter((e) => !events.has(e))
+    if (unknown.length) issues.push(issue(`${path}.events`, `不支援的事件：${unknown.join(', ')}`))
+    if (hook.type === 'custom') {
+      if (hook.method && !CUSTOM_METHODS.includes(hook.method)) {
+        issues.push(issue(`${path}.method`, `HTTP 方法必須是 ${CUSTOM_METHODS.join('、')}`))
+      }
+      if (hook.method === 'GET' && hook.body) {
+        issues.push(issue(`${path}.body`, 'GET 不能帶內容；請把值放進網址範本'))
+      }
+      if (hook.content_type && /[\r\n]/.test(hook.content_type)) {
+        issues.push(issue(`${path}.content_type`, 'Content-Type 必須是一行'))
+      }
+      const unbalanced = (hook.body ?? '').split('{{').length !== (hook.body ?? '').split('}}').length
+      if (unbalanced) issues.push(issue(`${path}.body`, '範本的 {{ 與 }} 數量不一致'))
+    }
+  })
+}
+
 function validateGlobal(config: GlobalConfig): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   if (config.version !== 1) issues.push(issue('version', '目前只支援 version: 1'))
@@ -112,6 +171,7 @@ function validateGlobal(config: GlobalConfig): ValidationIssue[] {
       issues.push(issue(key, '必須是絕對路徑'))
     }
   }
+  validateAlert(issues, config.alert)
   const repository = typeof config.repository === 'string' ? config.repository : ''
   if (repository.startsWith('rclone:') && !config.rclone_config) {
     issues.push(issue('rclone_config', 'rclone: repository 必須設定 rclone 設定檔'))

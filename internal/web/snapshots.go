@@ -43,12 +43,12 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request, _ strin
 	defer s.snapshotsBusy.Unlock()
 	c, err := s.loadConfig()
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: "+err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
 		return
 	}
 	env, err := s.resticEnv(c)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		writeErrorFrom(w, http.StatusServiceUnavailable, "", err)
 		return
 	}
 	argv := []string{"restic", "snapshots", "--json", "--no-lock", "--host", str(c["host_id"])}
@@ -61,7 +61,7 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request, _ strin
 		writeError(w, http.StatusGatewayTimeout, "restic snapshots did not finish within 60 seconds")
 		return
 	case err != nil:
-		writeError(w, http.StatusBadGateway, "restic snapshots: "+err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "restic snapshots: ", err)
 		return
 	case res.ReturnCode != 0:
 		writeError(w, http.StatusBadGateway, "restic snapshots failed: "+lastLines(res.Stderr, 3))
@@ -69,7 +69,7 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request, _ strin
 	}
 	snapshots, err := parseSnapshots(res.Stdout)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshots})

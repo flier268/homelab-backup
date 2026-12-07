@@ -41,12 +41,13 @@ export interface ServiceStatus {
   error: string | null
 }
 
-export interface ManifestRemediation {
+/** How to fix a failed check: a command for the host, or an action. */
+export interface Remediation {
   suggested_command?: string
   suggested_action?: string
 }
 
-export interface ManifestError extends ManifestRemediation {
+export interface ManifestError extends Remediation {
   path: string
   error: string
 }
@@ -67,8 +68,10 @@ export interface Dashboard {
   host_id: string | null
   repository: string | null
   config_error: string | null
+  config_fix?: Remediation
   lock: LockHolder | null
   lock_error: string | null
+  lock_fix?: Remediation
   services: ServiceStatus[]
   manifest_errors: ManifestError[]
   units: UnitStatus[]
@@ -203,7 +206,7 @@ export interface ComposeSummary extends PermissionFix {
   error: string
 }
 
-export interface ManifestFile extends ManifestRemediation {
+export interface ManifestFile extends Remediation {
   dir: string
   path: string
   exists: boolean
@@ -232,7 +235,7 @@ export interface CronPreview {
   next: string[]
 }
 
-export interface SecretFile {
+export interface SecretFile extends Remediation {
   field: string
   path: string | null
   exists: boolean
@@ -249,6 +252,7 @@ export interface RcloneRemote {
 export interface Storage {
   repository: string | null
   config_error: string | null
+  config_fix?: Remediation
   password_file: SecretFile
   repository_env_file: SecretFile
   env_keys: string[]
@@ -417,4 +421,25 @@ export interface PasskeyAdded {
   id: string
   name: string
   rp_id: string
+}
+
+/** GET /api/notifications (internal/web/notifications.go). */
+export interface WebhookStatus {
+  name: string
+  type: string
+  min_level: string
+  events: string[]
+  enabled: boolean
+  url_file: SecretFile
+}
+
+export interface Notifications {
+  config_error: string | null
+  config_fix?: Remediation
+  webhooks: WebhookStatus[]
+}
+
+export interface WebhookTestResult extends Remediation {
+  ok: boolean
+  error: string | null
 }
