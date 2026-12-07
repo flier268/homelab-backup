@@ -33,9 +33,30 @@ func makeSpecial(fd int, name string, h *tar.Header) error {
 	return fmt.Errorf("unsupported special member type %q", h.Typeflag)
 }
 
-func setMode(fd int, name string, mode uint32) error {
+func setFDTimes(fd int, mtime unix.Timespec) error {
+	return unix.UtimesNano(fmt.Sprintf("/proc/self/fd/%d", fd), []unix.Timespec{mtime, mtime})
+}
+
+func setFDXattr(fd int, attr, value string) error {
+	return unix.Fsetxattr(fd, attr, []byte(value), 0)
+}
+
+func expectedSpecialKind(typeflag byte) uint32 {
+	switch typeflag {
+	case tar.TypeFifo:
+		return unix.S_IFIFO
+	case tar.TypeChar:
+		return unix.S_IFCHR
+	case tar.TypeBlock:
+		return unix.S_IFBLK
+	default:
+		return 0
+	}
+}
+
+func setSpecialMetadata(parentFD int, base, name string, h *tar.Header, chown bool, onXattrErr func(attr, name string, err error) error) error {
 	// O_PATH pins the inode without opening a device or blocking on a FIFO.
-	file, err := unix.Openat(fd, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	file, err := unix.Openat(parentFD, base, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
@@ -44,10 +65,40 @@ func setMode(fd int, name string, mode uint32) error {
 	if err := unix.Fstat(file, &info); err != nil {
 		return err
 	}
-	if info.Mode&unix.S_IFMT == unix.S_IFLNK {
-		return unix.ELOOP
+	if want := expectedSpecialKind(h.Typeflag); want == 0 || info.Mode&unix.S_IFMT != want {
+		return fmt.Errorf("special member %q changed before metadata was restored", name)
 	}
-	return unix.Chmod(fmt.Sprintf("/proc/self/fd/%d", file), mode)
+	if chown {
+		if uint64(h.Uid) >= 1<<32-1 || uint64(h.Gid) >= 1<<32-1 {
+			return fmt.Errorf("invalid numeric owner %d/%d", h.Uid, h.Gid)
+		}
+		if err := unix.Fchownat(file, "", h.Uid, h.Gid, unix.AT_EMPTY_PATH); err != nil {
+			return err
+		}
+	}
+	mtime, err := unix.TimeToTimespec(h.ModTime)
+	if err != nil {
+		return err
+	}
+	fdPath := fmt.Sprintf("/proc/self/fd/%d", file)
+	if err := unix.UtimesNano(fdPath, []unix.Timespec{mtime, mtime}); err != nil {
+		return fmt.Errorf("restore modification time: %w", err)
+	}
+	for key, value := range h.PAXRecords {
+		attr, ok := strings.CutPrefix(key, xattrPrefix)
+		if !ok {
+			continue
+		}
+		if err := unix.Setxattr(fdPath, attr, []byte(value), 0); err != nil {
+			if err := onXattrErr(attr, name, err); err != nil {
+				return err
+			}
+		}
+	}
+	if err := unix.Chmod(fdPath, uint32(h.Mode&07777)); err != nil {
+		return fmt.Errorf("restore mode: %w", err)
+	}
+	return nil
 }
 
 // Linux lacks fd-relative l*xattr calls. Resolve only the parent through the

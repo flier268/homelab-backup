@@ -37,8 +37,10 @@ type Sessions struct {
 	MaxAge time.Duration
 	Now    func() time.Time
 
-	mu       sync.Mutex
-	sessions map[[32]byte]*Session
+	mu          sync.Mutex
+	hasPassword bool
+	password    Identity
+	sessions    map[[32]byte]*Session
 }
 
 // NewSessions returns an empty store.
@@ -64,7 +66,26 @@ func (s *Sessions) Create(password Identity) (string, Session) {
 	session := &Session{CSRF: randomToken(), Created: now, LastActive: now, password: password}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.hasPassword {
+		s.hasPassword = true
+		s.password = password
+	}
 	s.expireLocked(now)
+	s.sessions[key(id)] = session
+	return id, *session
+}
+
+// Rotate ends every existing session, binds future checks to password, and
+// starts a fresh session for the caller.
+func (s *Sessions) Rotate(password Identity) (string, Session) {
+	now := s.Now()
+	id := randomToken()
+	session := &Session{CSRF: randomToken(), Created: now, LastActive: now, password: password}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.sessions)
+	s.hasPassword = true
+	s.password = password
 	s.sessions[key(id)] = session
 	return id, *session
 }
@@ -79,6 +100,9 @@ func (s *Sessions) Get(id string, password Identity, touch bool) (Session, bool)
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.hasPassword && s.password != password {
+		s.prunePasswordLocked(password)
+	}
 	k := key(id)
 	session, ok := s.sessions[k]
 	if !ok {
@@ -92,6 +116,15 @@ func (s *Sessions) Get(id string, password Identity, touch bool) (Session, bool)
 		session.LastActive = now
 	}
 	return *session, true
+}
+
+func (s *Sessions) prunePasswordLocked(password Identity) {
+	for k, session := range s.sessions {
+		if session.password != password {
+			delete(s.sessions, k)
+		}
+	}
+	s.password = password
 }
 
 // Delete ends the session for id.

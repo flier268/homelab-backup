@@ -200,6 +200,56 @@ func ancestorMetadata(entry *inventory.InventoryPathModel) []security.AncestorMe
 	return out
 }
 
+// restoreExistingDirectory rsyncs restored onto the live directory targetFD
+// without relying on rsync's size+mtime quick check, staging new inodes in a
+// private 0700 directory on the same filesystem before renaming them in.
+func restoreExistingDirectory(restored string, parentFD, targetFD int, source map[string]any) error {
+	parentSt, err := fstat(parentFD)
+	if err != nil {
+		return err
+	}
+	targetSt, err := fstat(targetFD)
+	if err != nil {
+		return err
+	}
+	tmpParentFD := parentFD
+	insideTarget := parentSt.Dev != targetSt.Dev
+	var (
+		tmpName string
+		tmpFD   int
+		tmpID   security.FileIdentity
+	)
+	if !insideTarget {
+		tmpName, tmpFD, tmpID, err = reserveTemporary(parentFD)
+		if err != nil {
+			insideTarget = true
+		}
+	}
+	if insideTarget {
+		tmpParentFD = targetFD
+		tmpName, tmpFD, tmpID, err = reserveTemporary(targetFD)
+		if err != nil {
+			return err
+		}
+	}
+	defer func() {
+		closeFD(tmpFD)
+		removeTemporary(tmpParentFD, tmpName, tmpID, security.RemoveDataEntry)
+	}()
+	command := []string{
+		"rsync", runner.RsyncArchive, "--numeric-ids", "--ignore-times",
+		"--delete", "--one-file-system",
+		fmt.Sprintf("--temp-dir=/proc/self/fd/%d", tmpFD),
+	}
+	if insideTarget {
+		command = append(command, "--filter", "P /"+tmpName, "--exclude", "/"+tmpName)
+	}
+	command = append(command, storage.BuildPathFilterArgs(source, true)...)
+	command = append(command, restored+"/", fmt.Sprintf("/proc/self/fd/%d/", targetFD))
+	_, err = run(command, runner.Options{PassFDs: []int{targetFD, tmpFD}})
+	return err
+}
+
 // restorePathSource restores one path source of
 // the downloaded restore in root onto its live target.
 func restorePathSource(m types.ServiceManifest, root string, source map[string]any, inv *Inventory, opts pathRestoreOptions) error {
@@ -264,10 +314,7 @@ func restorePathSource(m types.ServiceManifest, root string, source map[string]a
 			return err
 		}
 		defer closeFD(targetFD)
-		command := []string{"rsync", runner.RsyncArchive, "--numeric-ids", "--delete", "--one-file-system"}
-		command = append(command, storage.BuildPathFilterArgs(source, true)...)
-		command = append(command, restored+"/", fmt.Sprintf("/proc/self/fd/%d/", targetFD))
-		if _, err := run(command, runner.Options{PassFDs: []int{targetFD}}); err != nil {
+		if err := restoreExistingDirectory(restored, parentFD, targetFD, source); err != nil {
 			return err
 		}
 		st, err := fstat(targetFD)

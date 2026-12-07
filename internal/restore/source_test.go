@@ -8,7 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/inventory"
@@ -301,6 +305,162 @@ func TestHardlinksAreRebuiltOnlyInsideDestinationPayload(t *testing.T) {
 	sentinel, _ := os.Stat(outside)
 	if !os.SameFile(first, second) || os.SameFile(first, sentinel) {
 		t.Fatal("hardlinks not rebuilt inside the payload")
+	}
+}
+
+func TestExistingDirectoryRestoreReplacesSameSizeSameMtimeAndLeavesExternalHardlinkUntouched(t *testing.T) {
+	quiet(t)
+	base := t.TempDir()
+	restored := filepath.Join(base, "restore")
+	staged := filepath.Join(restored, "paths", "data")
+	target := filepath.Join(base, "live")
+	mkdirs(t, staged, target)
+
+	mtime := time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC)
+	stagedFirst := filepath.Join(staged, "first")
+	stagedSecond := filepath.Join(staged, "second")
+	stagedSolo := filepath.Join(staged, "solo")
+	writeFile(t, stagedFirst, "snapshot")
+	if err := os.Link(stagedFirst, stagedSecond); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, stagedSolo, "snapshot")
+	hasXattr := true
+	for _, p := range []string{stagedFirst, stagedSolo} {
+		if err := os.Chmod(p, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := unix.Lsetxattr(p, "user.snap", []byte("trusted"), 0); err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
+			hasXattr = false
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	outside := filepath.Join(base, "sentinel")
+	writeFile(t, outside, "untruste")
+	if err := os.Chmod(outside, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(outside, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(target, "first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(target, "second")); err != nil {
+		t.Fatal(err)
+	}
+	soloPath := filepath.Join(target, "solo")
+	writeFile(t, soloPath, "untruste")
+	if err := os.Chmod(soloPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(soloPath, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	oldSoloInfo, err := os.Lstat(soloPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := map[string]any{"id": "data", "path": target}
+	if err := restorePathSource(manifestFor(base), restored, source, pathInventory(dirEntry("data", target)), pathRestoreOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"first", "second", "solo"} {
+		p := filepath.Join(target, name)
+		if got := readText(t, p); got != "snapshot" {
+			t.Fatalf("%s content = %q, want snapshot", name, got)
+		}
+		info, err := os.Lstat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o750 {
+			t.Fatalf("%s mode = %o, want 750", name, info.Mode().Perm())
+		}
+		if hasXattr {
+			if got := xattrsOf(t, p)["user.snap"]; got != "trusted" {
+				t.Fatalf("%s xattr user.snap = %q, want trusted", name, got)
+			}
+		}
+	}
+	firstInfo, _ := os.Lstat(filepath.Join(target, "first"))
+	secondInfo, _ := os.Lstat(filepath.Join(target, "second"))
+	soloInfo, _ := os.Lstat(soloPath)
+	outsideInfo, _ := os.Lstat(outside)
+	if !os.SameFile(firstInfo, secondInfo) || os.SameFile(firstInfo, outsideInfo) {
+		t.Fatal("restored hardlinks should share a new inode separate from outside")
+	}
+	if os.SameFile(soloInfo, oldSoloInfo) {
+		t.Fatal("solo kept the pre-restore inode despite --ignore-times")
+	}
+	if got := readText(t, outside); got != "untruste" {
+		t.Fatalf("outside content = %q, want untruste", got)
+	}
+	if outsideInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("outside mode = %o, want 600", outsideInfo.Mode().Perm())
+	}
+	if hasXattr {
+		if _, ok := xattrsOf(t, outside)["user.snap"]; ok {
+			t.Fatal("outside received snapshot xattr")
+		}
+	}
+	for _, dir := range []string{base, target} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".backupctl-restore-") {
+				t.Fatalf("temporary left behind in %s: %s", dir, entry.Name())
+			}
+		}
+	}
+}
+
+func TestExistingDirectoryRestoreCleansTempDirOnFailure(t *testing.T) {
+	quiet(t)
+	base := t.TempDir()
+	restored := filepath.Join(base, "restore")
+	target := filepath.Join(base, "live")
+	mkdirs(t, filepath.Join(restored, "paths", "saved"), target)
+	fake := runnertest.Install(t, &run)
+	fake.Push(runner.Result{}, errs.Failedf("rsync failed"))
+
+	source := map[string]any{"id": "saved", "path": target}
+	err := restorePathSource(manifestFor(base), restored, source, pathInventory(dirEntry("saved", target)), pathRestoreOptions{})
+	if !errs.Is(err, errs.Failed) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(fake.Calls) != 1 {
+		t.Fatalf("calls = %d, want 1", len(fake.Calls))
+	}
+	call := fake.Calls[0]
+	if len(call.Opts.PassFDs) != 2 {
+		t.Fatalf("PassFDs = %v, want 2 descriptors", call.Opts.PassFDs)
+	}
+	if !slices.Contains(call.Argv, "--ignore-times") {
+		t.Fatalf("argv %v lacks --ignore-times", call.Argv)
+	}
+	if !slices.ContainsFunc(call.Argv, func(a string) bool { return strings.HasPrefix(a, "--temp-dir=/proc/self/fd/") }) {
+		t.Fatalf("argv %v lacks --temp-dir=/proc/self/fd/...", call.Argv)
+	}
+	for _, dir := range []string{base, target} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".backupctl-restore-") {
+				t.Fatalf("temporary left behind in %s: %s", dir, entry.Name())
+			}
+		}
 	}
 }
 

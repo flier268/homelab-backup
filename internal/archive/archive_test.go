@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"filippo.io/age"
 	"golang.org/x/sys/unix"
 
+	"github.com/flier268/homelab-backup/internal/errs"
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
@@ -261,6 +264,16 @@ func TestWrongPassphraseAndCorruption(t *testing.T) {
 	if err := Extract(filename, destination); err == nil || !strings.Contains(err.Error(), "wrong passphrase") {
 		t.Fatalf("wrong passphrase returned %v", err)
 	}
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed extract created %s: %v", destination, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(destination))
+	must(t, err)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".backupctl-extract-") {
+			t.Fatalf("temporary extract stage left behind: %s", entry.Name())
+		}
+	}
 
 	data, err := os.ReadFile(filename)
 	must(t, err)
@@ -295,4 +308,105 @@ func TestCreateNamesParentRelativeInputByAbsolutePath(t *testing.T) {
 		}
 	}
 	t.Fatal("parent-relative input was not restored under its absolute path")
+}
+
+func TestExtractExistingDestinationChecks(t *testing.T) {
+	t.Run("accepts private and 0755 empty directories owned by caller", func(t *testing.T) {
+		for _, mode := range []os.FileMode{0700, 0755} {
+			t.Run(fmt.Sprintf("%04o", mode), func(t *testing.T) {
+				usePassphrases(t, testPassword)
+				filename := writeFixture(t, tar.Header{Name: "file.txt", Typeflag: tar.TypeReg, Mode: 0600})
+				dest := filepath.Join(t.TempDir(), "out")
+				must(t, os.Mkdir(dest, mode))
+				must(t, Extract(filename, dest))
+				if _, err := os.Lstat(filepath.Join(dest, "file.txt")); err != nil {
+					t.Fatalf("extracted file missing: %v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("rejects group or world writable existing directory with remediable command", func(t *testing.T) {
+		for _, mode := range []os.FileMode{0775, 0777} {
+			t.Run(fmt.Sprintf("%04o", mode), func(t *testing.T) {
+				dest := filepath.Join(t.TempDir(), "out")
+				must(t, os.Mkdir(dest, mode))
+				must(t, os.Chmod(dest, mode))
+				filename := writeFixture(t, tar.Header{Name: "file.txt", Typeflag: tar.TypeReg, Mode: 0600})
+				err := Extract(filename, dest)
+				if err == nil {
+					t.Fatalf("extract into %04o directory succeeded", mode)
+				}
+				rem := errs.Remediation(err)
+				if rem == nil || !slices.Contains(rem.SuggestedCommand, "chmod") ||
+					!slices.Contains(rem.SuggestedCommand, "go-w") || !slices.Contains(rem.SuggestedCommand, dest) {
+					t.Fatalf("unexpected error or remediation: err=%v rem=%+v", err, rem)
+				}
+			})
+		}
+	})
+
+	t.Run("rejects existing directory owned by another uid with remediable action", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("requires unprivileged test user")
+		}
+		saved := geteuid
+		geteuid = func() int { return 0 }
+		t.Cleanup(func() { geteuid = saved })
+
+		dest := filepath.Join(t.TempDir(), "out")
+		must(t, os.Mkdir(dest, 0700))
+		filename := writeFixture(t, tar.Header{Name: "file.txt", Typeflag: tar.TypeReg, Mode: 0600})
+		err := Extract(filename, dest)
+		if err == nil {
+			t.Fatal("extract into differently-owned directory succeeded")
+		}
+		rem := errs.Remediation(err)
+		if rem == nil || rem.SuggestedAction == "" {
+			t.Fatalf("missing SuggestedAction remediation: err=%v rem=%+v", err, rem)
+		}
+	})
+
+	t.Run("rejects symlink destination without writing into target", func(t *testing.T) {
+		base := t.TempDir()
+		target := filepath.Join(base, "real")
+		must(t, os.Mkdir(target, 0700))
+		link := filepath.Join(base, "link")
+		must(t, os.Symlink(target, link))
+		filename := writeFixture(t, tar.Header{Name: "file.txt", Typeflag: tar.TypeReg, Mode: 0600})
+		err := Extract(filename, link)
+		if err == nil || !strings.Contains(err.Error(), "not a directory") {
+			t.Fatalf("extract into symlink returned %v", err)
+		}
+		entries, err := os.ReadDir(target)
+		must(t, err)
+		if len(entries) != 0 {
+			t.Fatalf("wrote into symlink target: %v", entries)
+		}
+	})
+
+	t.Run("cleans staging directory with read-only subdir on failure", func(t *testing.T) {
+		usePassphrases(t, testPassword)
+		base := t.TempDir()
+		filename := writeFixture(t,
+			tar.Header{Name: "ro", Typeflag: tar.TypeDir, Mode: 0555},
+			tar.Header{Name: "ro/file.txt", Typeflag: tar.TypeReg, Mode: 0600},
+			tar.Header{Name: "../escape", Typeflag: tar.TypeReg, Mode: 0600},
+		)
+		dest := filepath.Join(base, "out")
+		err := Extract(filename, dest)
+		if err == nil {
+			t.Fatal("expected extract failure")
+		}
+		if _, statErr := os.Lstat(dest); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("destination exists after failed extract: %v", statErr)
+		}
+		entries, readErr := os.ReadDir(base)
+		must(t, readErr)
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".backupctl-extract-") {
+				t.Fatalf("temporary stage left behind: %s", entry.Name())
+			}
+		}
+	})
 }
