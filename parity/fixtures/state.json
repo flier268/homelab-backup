@@ -14,7 +14,7 @@
    "tzdata": "2026f",
    "zoneinfo_source": "system /usr/share/zoneinfo (Debian tzdata)"
   },
-  "format": "CASE = {id, function, input, expected}; see parity/README.md",
+  "format": "CASE = {id, function, input, expected}; see parity/fixtures/generate.py",
   "expected": {
    "ok=true": "result is compared exactly after tag decoding",
    "match=exact": "error_type and error text must match byte for byte (error_type is the Python exception class; a Go port only needs the message, the type tells which family)",

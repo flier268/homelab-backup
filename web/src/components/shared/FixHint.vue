@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// How to fix a failed check, shown next to its error (DEVELOPMENT.md:
-// permission checks always say how to fix them). The slot is the fallback
+// How to fix a failed check, shown next to its error (permission
+// checks always say how to fix them). The slot is the fallback
 // when the check has no suggestion.
 import type { Remediation } from '../../api/types'
 import { copy } from '../../domain/permissions'

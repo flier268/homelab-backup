@@ -80,7 +80,7 @@ func wantDie(t *testing.T, err error) {
 	}
 }
 
-// fixture types, see parity/README.md.
+// fixture types, see parity/fixtures/generate.py.
 type fixtureCase struct {
 	ID       string `json:"id"`
 	Function string `json:"function"`

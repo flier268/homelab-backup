@@ -49,7 +49,7 @@ jobs:
       # tests and internal/shelltest, which checks the scripts, units,
       # Dockerfile and docs contract), so CI and local runs
       # cannot drift apart. Tests that need root, Docker or Btrfs skip here
-      # and run in the VM (TESTING.md).
+      # and run in the VM (vm-test.sh).
       - name: Format check, vet and test
         run: scripts/go-test.sh
 

@@ -47,7 +47,8 @@ Environment overrides:
   HOMELAB_VM_STATE_DIR     VM state directory (default: .vm-test)
   HOMELAB_VM_IMAGE_URL     Ubuntu cloud image URL
   HOMELAB_VM_CHECKSUM_URL  SHA256SUMS URL matching the image
-  HOMELAB_VM_OLD_TREE      Tarball of an older Python-based tree for the upgrade phase
+  HOMELAB_VM_OLD_TREE      Tarball of the last Python-based tree (git archive 64a1cda^)
+                           for the upgrade phase
 EOF
 }
 

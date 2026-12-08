@@ -529,7 +529,7 @@ def _filter_lines(text, patterns):
 
 
 def subject_vocabulary(scenario):
-    """Identifiers a free-form line can be about (see README "subject keys").
+    """Identifiers a free-form line can be about.
 
     Taken from the scenario inputs only, so output wording cannot change the keys:
     service IDs (manifest ``service:``, service directory names, state file

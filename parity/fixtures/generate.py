@@ -1,9 +1,8 @@
-"""Regenerate the golden fixtures for pure logic from the Python implementation.
+"""How the golden fixtures for pure logic were computed. Cannot run any more.
 
-Run inside the parity container (``parity/run.sh fixtures``); it needs root
-because config/manifest/state cases go through the real protected loaders at
-real paths. Writes ``<area>.json`` next to this file. Output is
-byte-deterministic: ``parity/run.sh check-fixtures`` regenerates and diffs.
+It imported the Python implementation, which is no longer in the tree. The
+JSON files are the reference now: edit them by hand, only for a deliberate
+behaviour change.
 
 File format (every area):
 
@@ -205,7 +204,7 @@ def versions():
 
 
 COMMON_META = {
-    'format': 'CASE = {id, function, input, expected}; see parity/README.md',
+    'format': 'CASE = {id, function, input, expected}; see parity/fixtures/generate.py',
     'expected': {
         'ok=true': 'result is compared exactly after tag decoding',
         'match=exact': 'error_type and error text must match byte for byte '
@@ -221,8 +220,8 @@ COMMON_META = {
 
 
 # --------------------------------------------------------------------------
-# Enforcement level (behaviour, not text; parity/README.md "Comparison
-# levels"). Every case is enforced as an outcome: accept/reject, plus the
+# Enforcement level (behaviour, not text).
+# Every case is enforced as an outcome: accept/reject, plus the
 # returned value when accepted. Error text, error_type and the `match`
 # field are informational. A case carrying `waived` tags depends on a YAML
 # 1.1 resolution that is left to the Go library and is not enforced.

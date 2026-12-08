@@ -1,5 +1,5 @@
 scenario: validate-config-relative-root
-description: a relative staging_root escapes as an uncaught ValueError (see FINDINGS.md)
+description: a relative staging_root escapes as an uncaught ValueError
 command: backupctl validate
 exit: 1
 

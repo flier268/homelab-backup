@@ -16,7 +16,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/types"
 )
 
-// fixtureCase is one parity/fixtures/schedule.json case (see parity/README.md).
+// fixtureCase is one parity/fixtures/schedule.json case (see parity/fixtures/generate.py).
 type fixtureCase struct {
 	ID       string          `json:"id"`
 	Function string          `json:"function"`

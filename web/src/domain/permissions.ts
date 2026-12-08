@@ -3,7 +3,7 @@
 // and the single suggested fix any other failed check carries
 // (suggested_command / suggested_action).
 //
-// Design rule (DEVELOPMENT.md): a failed permission or ownership check is
+// Design rule: a failed permission or ownership check is
 // never shown as a bare error. The page shows the fix next to the error
 // (FixHint), or the dialog below when an action is refused.
 

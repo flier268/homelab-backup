@@ -8,8 +8,8 @@
 #                                             matching the docker server arch)
 #   parity/run.sh record --binary PATH [NAME...]
 #                                             re-record CLI goldens from a binary
-#                                             (a deliberate behaviour change;
-#                                             see parity/README.md)
+#                                             (only for a deliberate behaviour
+#                                             change; review the golden diff)
 #   parity/run.sh list                        list scenarios
 #   parity/run.sh shell                       interactive container shell
 #

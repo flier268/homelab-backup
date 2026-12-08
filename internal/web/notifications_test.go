@@ -152,7 +152,7 @@ func TestWebhookURLFileKeepsSecretHeaders(t *testing.T) {
 }
 
 // A URL file the sender would refuse shows the error and the command
-// that fixes it (DEVELOPMENT.md: permission checks say how to fix them).
+// that fixes it.
 func TestWebhookURLFilePermissionShowsTheFix(t *testing.T) {
 	f, urlFile := newNotificationsFixture(t)
 	if err := os.WriteFile(urlFile, []byte("https://api.telegram.org/bot123:abc/sendMessage?chat_id=42\n"), 0o600); err != nil {
