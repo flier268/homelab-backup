@@ -18,7 +18,7 @@ exit: 1
 + restic snapshots --json --host parity-host --tag service:alpha
 
 == stderr (selected lines) ==
-ERROR: [11111111 alpha]
+ERROR: [11111111 alpha parity-host]
 
 == files ==
 d 0700 0:0 /etc/homelab-backup (unchanged)

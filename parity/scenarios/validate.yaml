@@ -492,7 +492,7 @@ scenarios:
         retention: {keep_last: 1}
         consistency: {mode: live}
   fakes:
-    - {tool: docker, prefix: [info], stdout: "[\"name=rootless\"]\n"}
+    - {tool: docker, prefix: [info], stdout: "{\"SecurityOptions\":[\"name=rootless\"]}\n"}
     - {tool: docker, prefix: [image, inspect], exit: 1, stderr: "Error: No such image\n"}
   expect_exit: 1
 

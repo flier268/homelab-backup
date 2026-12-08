@@ -25,10 +25,10 @@ exit: 0
     env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
     env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
     env: +RESTIC_REPOSITORY=rclone:remote:parity
-[4] docker context inspect --format {{json .Endpoints.docker.Host}}
+[4] docker info --format {{json .}}
     cwd: /
     id: 0:0
-[5] docker info --format {{json .SecurityOptions}}
+[5] docker context inspect --format {{json .Endpoints.docker.Host}}
     cwd: /
     id: 0:0
 [6] docker image inspect homelab/volume-rsync:parity
@@ -39,6 +39,7 @@ exit: 0
     id: 0:0
     env: +LC_ALL=C.UTF-8
     env: -PARITY_MARKER
+    env: +PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin
 [8] docker volume inspect web_db
     cwd: /
     id: 0:0
@@ -50,6 +51,7 @@ exit: 0
     id: 0:0
     env: +LC_ALL=C.UTF-8
     env: -PARITY_MARKER
+    env: +PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin
 [11] docker ps -q
     cwd: /
     id: 0:0
@@ -58,6 +60,7 @@ exit: 0
     id: 0:0
     env: +LC_ALL=C.UTF-8
     env: -PARITY_MARKER
+    env: +PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin
 [13] docker ps -q
     cwd: /
     id: 0:0
@@ -70,11 +73,12 @@ exit: 0
 [16] docker volume inspect web_db
     cwd: /
     id: 0:0
-[17] rsync -aHAX --numeric-ids --delete --one-file-system /var/lib/homelab-backup/restores/web/<RESTORE_ID>/paths/conf/ /proc/self/fd/<FD>/
+[17] rsync -aHAX --numeric-ids --ignore-times --delete --one-file-system --temp-dir=/proc/self/fd/<FD> /var/lib/homelab-backup/restores/web/<RESTORE_ID>/paths/conf/ /proc/self/fd/<FD>/
     cwd: /
     id: 0:0
+    fd: /proc/self/fd/<FD> -> /srv/parity/data/.backupctl-restore-<HEX16>
     fd: /proc/self/fd/<FD> -> /srv/parity/data/web
-[18] docker run --rm --network none --mount type=volume,src=web_db,dst=/dst --mount type=bind,src=/var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db,dst=/src,readonly homelab/volume-rsync:parity rsync -aHAX --numeric-ids --delete /src/ /dst/
+[18] docker run --rm --network none --mount type=volume,src=web_db,dst=/dst --mount type=bind,src=/var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db,dst=/src,readonly homelab/volume-rsync:parity rsync -aHAX --numeric-ids --ignore-times --delete /src/ /dst/
     cwd: /
     id: 0:0
     tree bind:/src = /var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db:
@@ -86,6 +90,7 @@ exit: 0
     id: 0:0
     env: +LC_ALL=C.UTF-8
     env: -PARITY_MARKER
+    env: +PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin
 
 == http ==
 
@@ -96,8 +101,8 @@ exit: 0
 + restic restore latest --host parity-host --tag service:web --target /var/lib/homelab-backup/restores/web/<RESTORE_ID>
 <capture 2: ^Keeping local manifest> [web]
 <capture 0: ^Restored snapshot> [web]
++ docker info --format '{{json .}}'
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
-+ docker info --format '{{json .SecurityOptions}}'
 + docker image inspect homelab/volume-rsync:parity
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
 + docker volume inspect web_db
@@ -112,8 +117,8 @@ exit: 0
 + docker ps -q --filter label=com.docker.compose.project=web
 + docker volume inspect web_db
 + docker volume inspect web_db
-+ rsync -aHAX --numeric-ids --delete --one-file-system /var/lib/homelab-backup/restores/web/<RESTORE_ID>/paths/conf/ /proc/self/fd/<FD>/
-+ docker run --rm --network none --mount type=volume,src=web_db,dst=/dst --mount type=bind,src=/var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db,dst=/src,readonly homelab/volume-rsync:parity rsync -aHAX --numeric-ids --delete /src/ /dst/
++ rsync -aHAX --numeric-ids --ignore-times --delete --one-file-system --temp-dir=/proc/self/fd/<FD> /var/lib/homelab-backup/restores/web/<RESTORE_ID>/paths/conf/ /proc/self/fd/<FD>/
++ docker run --rm --network none --mount type=volume,src=web_db,dst=/dst --mount type=bind,src=/var/lib/homelab-backup/restores/web/<RESTORE_ID>/volumes/db,dst=/src,readonly homelab/volume-rsync:parity rsync -aHAX --numeric-ids --ignore-times --delete /src/ /dst/
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml up -d
 <capture 5: ^Applied restore> [web]
 <capture 7: ^RESTORE SUMMARY> []

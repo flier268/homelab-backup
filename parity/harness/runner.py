@@ -357,7 +357,7 @@ def default_rules(scenario, config):
         {'tool': 'docker', 'prefix': ['context', 'inspect'],
          'stdout': '"unix:///var/run/docker.sock"\n'},
         {'tool': 'docker', 'prefix': ['info'],
-         'stdout': '["name=seccomp,profile=builtin","name=cgroupns"]\n'},
+         'stdout': '{"SecurityOptions":["name=seccomp,profile=builtin","name=cgroupns"]}\n'},
         {'tool': 'docker', 'prefix': ['compose', 'version'],
          'stdout': 'Docker Compose version v2.29.7\n'},
         {'tool': 'docker', 'prefix': ['image', 'inspect'], 'stdout': '[]\n'},

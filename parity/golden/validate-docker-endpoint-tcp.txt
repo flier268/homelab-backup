@@ -4,25 +4,30 @@ command: backupctl validate
 exit: 1
 
 == calls ==
-[1] docker context inspect --format {{json .Endpoints.docker.Host}}
+[1] docker info --format {{json .}}
     cwd: /
     id: 0:0
-[2] docker compose version
+[2] docker context inspect --format {{json .Endpoints.docker.Host}}
     cwd: /
     id: 0:0
-[3] docker image inspect homelab/volume-rsync:parity
+[3] docker compose version
     cwd: /
     id: 0:0
-[4] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
+[4] docker image inspect homelab/volume-rsync:parity
+    cwd: /
+    id: 0:0
+[5] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
     cwd: /srv/parity/services/web
     id: 0:0
     env: +LC_ALL=C.UTF-8
     env: -PARITY_MARKER
+    env: +PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin
 
 == http ==
 
 == stdout (selected lines) ==
 <capture 1: ^== Validating > [web]
++ docker info --format '{{json .}}'
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
 + docker compose version
 + docker image inspect homelab/volume-rsync:parity
@@ -54,6 +59,5 @@ d 0700 0:0 /var/lib/homelab-backup/state (unchanged)
 d 0700 0:0 /var/cache/homelab-backup (unchanged)
 d 0700 0:0 /var/cache/homelab-backup/restic (unchanged)
 d 0700 0:0 /run/homelab-backup (unchanged)
-f 0600 0:0 /run/homelab-backup/backupctl.lock (empty)
 d 0755 0:0 /srv/parity-btrfs (unchanged)
 /tmp entries: (none)
