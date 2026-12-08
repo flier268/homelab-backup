@@ -687,9 +687,8 @@ def collect(scenario, result, before):
 
 
 def snapshot_files():
-    roots = list(CAPTURE_ROOTS)
-    if _btrfs_available():
-        roots.append(BTRFS_ROOT)
+    # Listed on every host, so the goldens do not depend on Btrfs.
+    roots = [*CAPTURE_ROOTS, BTRFS_ROOT]
     return {root: tree(root) for root in roots if os.path.lexists(root)}
 
 
