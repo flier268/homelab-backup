@@ -11,10 +11,10 @@ exit: 1
     env: +RESTIC_CACHE_DIR=/var/cache/homelab-backup/restic
     env: +RESTIC_PASSWORD_FILE=/etc/homelab-backup/restic-password
     env: +RESTIC_REPOSITORY=rclone:remote:parity
-[2] docker context inspect --format {{json .Endpoints.docker.Host}}
+[2] docker info --format {{json .}}
     cwd: /
     id: 0:0
-[3] docker info --format {{json .SecurityOptions}}
+[3] docker context inspect --format {{json .Endpoints.docker.Host}}
     cwd: /
     id: 0:0
 [4] docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
@@ -22,6 +22,7 @@ exit: 1
     id: 0:0
     env: +LC_ALL=C.UTF-8
     env: -PARITY_MARKER
+    env: +PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/snapd/snap/bin
 [5] docker volume inspect vol_db
     cwd: /
     id: 0:0
@@ -33,8 +34,8 @@ exit: 1
 
 == stdout (selected lines) ==
 + restic unlock
++ docker info --format '{{json .}}'
 + docker context inspect --format '{{json .Endpoints.docker.Host}}'
-+ docker info --format '{{json .SecurityOptions}}'
 + docker compose --project-directory /srv/parity/services/web --env-file /dev/null -f /srv/parity/services/web/compose.yaml config --format json
 + docker volume inspect vol_db
 + docker image inspect homelab/volume-rsync:parity

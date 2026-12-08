@@ -4,7 +4,7 @@ Every rule replaces a value that legitimately differs between runs (or
 between implementations for reasons that are not behaviour) with a
 placeholder that still keeps the *shape* of the value, so a format change
 (``Z`` instead of ``+08:00``, dropped microseconds, float vs int) is still a
-diff. Rules are applied line by line in this order; README.md lists them.
+diff. Rules are applied line by line in this order.
 """
 import json
 import re
@@ -68,7 +68,7 @@ RULES = (
 
 # --------------------------------------------------------------------------
 # Behaviour-level rendering (behaviour, not text). These run on the raw output *before* normalize_text and turn
-# free-form text into the structure that is compared. README.md lists them.
+# free-form text into the structure that is compared.
 
 PREFIX_RE = re.compile(r'^(ALERT|SKIP|WARNING|ERROR):')
 ECHO_RE = re.compile(r'^\+ ')

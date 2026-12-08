@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-// DEVELOPMENT.md: a failed permission or ownership check always says how
+// A failed permission or ownership check always says how
 // to fix it. These pin the web half: the fix reaches the page.
 
 import { describe, expect, it } from 'vitest'

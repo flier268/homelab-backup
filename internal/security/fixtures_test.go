@@ -12,7 +12,7 @@ import (
 )
 
 // A self-contained loader for parity/fixtures/security.json (format in
-// parity/README.md), checked for outcome only: accept or reject, and the
+// parity/fixtures/generate.py), checked for outcome only: accept or reject, and the
 // returned value. Not applicable: the RemediableValidationError
 // constructor (package errs, whose constructors cannot build an invalid
 // error) and the three command forms of the private _permission_error

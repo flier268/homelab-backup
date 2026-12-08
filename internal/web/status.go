@@ -66,7 +66,7 @@ type ManifestProblem struct {
 // Remediation is how to fix a failed check (usually a permission or
 // ownership check): a command to run on the host, or an action to take.
 // Every API answer that reports such a failure carries it, so the web UI
-// can show the fix instead of only the error (see DEVELOPMENT.md).
+// can show the fix instead of only the error.
 type Remediation struct {
 	SuggestedCommand string `json:"suggested_command,omitempty"`
 	SuggestedAction  string `json:"suggested_action,omitempty"`

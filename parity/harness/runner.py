@@ -357,7 +357,7 @@ def default_rules(scenario, config):
         {'tool': 'docker', 'prefix': ['context', 'inspect'],
          'stdout': '"unix:///var/run/docker.sock"\n'},
         {'tool': 'docker', 'prefix': ['info'],
-         'stdout': '["name=seccomp,profile=builtin","name=cgroupns"]\n'},
+         'stdout': '{"SecurityOptions":["name=seccomp,profile=builtin","name=cgroupns"]}\n'},
         {'tool': 'docker', 'prefix': ['compose', 'version'],
          'stdout': 'Docker Compose version v2.29.7\n'},
         {'tool': 'docker', 'prefix': ['image', 'inspect'], 'stdout': '[]\n'},
@@ -529,7 +529,7 @@ def _filter_lines(text, patterns):
 
 
 def subject_vocabulary(scenario):
-    """Identifiers a free-form line can be about (see README "subject keys").
+    """Identifiers a free-form line can be about.
 
     Taken from the scenario inputs only, so output wording cannot change the keys:
     service IDs (manifest ``service:``, service directory names, state file
@@ -687,9 +687,8 @@ def collect(scenario, result, before):
 
 
 def snapshot_files():
-    roots = list(CAPTURE_ROOTS)
-    if _btrfs_available():
-        roots.append(BTRFS_ROOT)
+    # Listed on every host, so the goldens do not depend on Btrfs.
+    roots = [*CAPTURE_ROOTS, BTRFS_ROOT]
     return {root: tree(root) for root in roots if os.path.lexists(root)}
 
 

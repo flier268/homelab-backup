@@ -3,7 +3,10 @@ package shelltest
 // Text and structure assertions on the shell scripts.
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -61,5 +64,36 @@ func TestRepositoryCheckIsNotMaintenanceCleanup(t *testing.T) {
 	assertNotContains(t, unit, "backupctl repo check")
 	if n := strings.Count(unit, "ExecStart="); n != 1 {
 		t.Errorf("ExecStart= appears %d times, want 1", n)
+	}
+}
+
+func TestVMUsesThePinnedGoVersion(t *testing.T) {
+	m := regexp.MustCompile(`GO_IMAGE=golang:([0-9.]+)-`).FindStringSubmatch(readRepo(t, "scripts/go-test.sh"))
+	if m == nil {
+		t.Fatal("scripts/go-test.sh has no GO_IMAGE version")
+	}
+	assertContains(t, readRepo(t, "vm-guest-e2e.sh"), "GO_VERSION="+m[1])
+}
+
+func TestEveryParityScenarioHasAGolden(t *testing.T) {
+	var scenarios, goldens []string
+	files, _ := filepath.Glob(filepath.Join(repoRoot, "parity", "scenarios", "*.yaml"))
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`(?m)^ {0,2}- name: (\S+)$`).FindAllStringSubmatch(string(data), -1) {
+			scenarios = append(scenarios, m[1])
+		}
+	}
+	files, _ = filepath.Glob(filepath.Join(repoRoot, "parity", "golden", "*.txt"))
+	for _, file := range files {
+		goldens = append(goldens, strings.TrimSuffix(filepath.Base(file), ".txt"))
+	}
+	slices.Sort(scenarios)
+	slices.Sort(goldens)
+	if len(scenarios) == 0 || !slices.Equal(scenarios, goldens) {
+		t.Errorf("parity/scenarios and parity/golden differ (record the new scenario with parity/run.sh record):\nscenarios %q\ngoldens %q", scenarios, goldens)
 	}
 }

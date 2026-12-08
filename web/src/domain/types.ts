@@ -94,6 +94,8 @@ export interface ActionDefinition {
   timeout?: number
   required?: boolean
   run_as: string
+  /** actions.backup only: skip the action when a named container is not running. */
+  skip_if_not_running?: string | string[]
 }
 
 export type OperationActions = Partial<Record<ActionPhase, ActionDefinition[]>>

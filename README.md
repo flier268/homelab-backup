@@ -147,6 +147,3 @@ sudo backupctl restore apply minecraft /var/lib/homelab-backup/restores/minecraf
 | [備份、還原、維運與災難復原](docs/backup-and-restore.md) | 手動備份、空間保護、還原流程、timers 與告警、repository 搬移、災難復原與安裝器細節 |
 | [版本升級與遷移指南](docs/migration.md) | 1.0–1.3 → 1.4 改版變更、CLI 新舊指令對照、手動升級與回滾 1.2.1 檢查清單 |
 | [加密設定封存說明](configs/README.md) | `config export` / `import` 封存內容、Git 模式限制與金鑰規範 |
-| [開發指南](DEVELOPMENT.md) | Go 與 Web UI 開發環境、套件邊界、建置與 Release 流程 |
-| [測試指南](TESTING.md) | Go／Web UI 單元測試、rclone 相容性測試與 QEMU VM 端對端測試 |
-| [Parity 回歸測試](parity/README.md) | CLI 黑箱行為回歸套件（scenarios 與 golden fixtures） |

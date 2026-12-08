@@ -32,11 +32,16 @@ var (
 		"compose", "consistency", "actions", "sources", "_path", "_dir",
 		"_relative_dir", "_snapshot_manifest", "_restore_manifest_requested",
 	}, retiredManifestFields...)
-	actionFields     = []string{"name", "command", "script", "timeout", "required", "run_as", "skip_if_not_running"}
-	consistencyModes = []string{"stop", "hooks", "external", "live", "snapshot", "files"}
-	operations       = []string{"backup", "restore"}
-	phases           = []string{"before", "after", "finally", "on_success", "on_failure"}
-	legacyPhases     = []string{"before", "finally", "on_success", "on_failure"}
+	actionFields       = []string{"name", "command", "script", "timeout", "required", "run_as", "skip_if_not_running"}
+	consistencyFields  = []string{"mode", "timeout", "before", "after"}
+	composeFields      = []string{"files", "env_file"}
+	sourcesFields      = []string{"paths", "volumes"}
+	pathSourceFields   = []string{"id", "path", "required", "include", "exclude"}
+	volumeSourceFields = []string{"id", "name", "compose_volume", "required", "exclude"}
+	consistencyModes   = []string{"stop", "hooks", "external", "live", "snapshot", "files"}
+	operations         = []string{"backup", "restore"}
+	phases             = []string{"before", "after", "finally", "on_success", "on_failure"}
+	legacyPhases       = []string{"before", "finally", "on_success", "on_failure"}
 )
 
 func truthy(v any) bool {
@@ -197,7 +202,7 @@ func validateConsistency(m types.ServiceManifest, path string) error {
 	default:
 		return errs.Invalidf("%s: consistency must be a mapping", path)
 	}
-	if unknown := unknownKeys(consistency, "mode", "timeout", "before", "after"); unknown != "" {
+	if unknown := unknownKeys(consistency, consistencyFields...); unknown != "" {
 		return errs.Invalidf("%s: unsupported consistency fields: %s", path, unknown)
 	}
 	mode, _ := getd(consistency, "mode", "stop").(string)
@@ -360,7 +365,7 @@ func validateCompose(m types.ServiceManifest, path string) error {
 	default:
 		return errs.Invalidf("%s: compose must be a mapping", path)
 	}
-	if unknown := unknownKeys(compose, "files", "env_file"); unknown != "" {
+	if unknown := unknownKeys(compose, composeFields...); unknown != "" {
 		return errs.Invalidf("%s: unsupported compose fields: %s", path, unknown)
 	}
 	if !strList(getd(compose, "files", []any{"compose.yaml"}), 1, nonEmpty) {
@@ -375,9 +380,9 @@ func validateCompose(m types.ServiceManifest, path string) error {
 }
 
 func validateSourceCommon(path, kind string, index int, source map[string]any, ids map[string]bool) error {
-	allowed := []string{"id", "name", "compose_volume", "required", "exclude"}
+	allowed := volumeSourceFields
 	if kind == "paths" {
-		allowed = []string{"id", "path", "required", "include", "exclude"}
+		allowed = pathSourceFields
 	}
 	where := fmt.Sprintf("%s: sources.%s[%d]", path, kind, index)
 	if unknown := unknownKeys(source, allowed...); unknown != "" {
@@ -473,7 +478,7 @@ func validateSources(m types.ServiceManifest, path string) error {
 	default:
 		return errs.Invalidf("%s: sources must be a mapping", path)
 	}
-	if unknown := unknownKeys(sources, "paths", "volumes"); unknown != "" {
+	if unknown := unknownKeys(sources, sourcesFields...); unknown != "" {
 		return errs.Invalidf("%s: unsupported sources fields: %s", path, unknown)
 	}
 	ids := map[string]bool{}

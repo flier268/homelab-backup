@@ -1,7 +1,6 @@
 // Package cli implements the backupctl command line: argument parsing,
-// dispatch, the global-lock loop and the mapping of errors to exit codes
-// (see DEVELOPMENT.md, "Errors and exit codes"). cmd/backupctl
-// calls HandleInterrupt and Main.
+// dispatch, the global-lock loop and the mapping of errors to exit codes.
+// cmd/backupctl calls HandleInterrupt and Main.
 //
 // The hidden "config-ops" subcommand forwards its arguments to
 // configops.Main.
