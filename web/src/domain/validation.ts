@@ -8,6 +8,7 @@ import type {
   ValidationIssue,
 } from './types'
 import { GLOBAL_PATH_DEFAULTS } from './defaults'
+import { RETENTION_FIELDS } from './schemaKeys'
 import {
   CUSTOM_METHODS,
   NOTIFICATION_EVENTS,
@@ -22,10 +23,6 @@ const DURATION = /^[1-9]\d*[mhdw]$/
 const VOLUME_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const USER_NAME = /^[a-z_][a-z0-9_-]{0,31}$/
 const NUMERIC_IDENTITY = /^(\d+):(\d+)$/
-const RETENTION_KEYS = [
-  'keep_last', 'keep_hourly', 'keep_daily',
-  'keep_weekly', 'keep_monthly', 'keep_yearly',
-] as const
 
 function issue(path: string, message: string): ValidationIssue {
   return { path, message }
@@ -269,6 +266,15 @@ function validateAction(
   if (action.required !== undefined && typeof action.required !== 'boolean') {
     issues.push(issue(`${path}.required`, '必須是布林值'))
   }
+  if (action.skip_if_not_running !== undefined) {
+    const containers = [action.skip_if_not_running].flat()
+    if (path.startsWith('actions.restore')) {
+      issues.push(issue(`${path}.skip_if_not_running`, '只支援 actions.backup'))
+    } else if (!containers.length
+        || containers.some((name) => typeof name !== 'string' || !VOLUME_NAME.test(name))) {
+      issues.push(issue(`${path}.skip_if_not_running`, '必須是容器名稱或非空的容器名稱清單'))
+    }
+  }
 }
 
 export function composeControlFiles(manifest: ServiceManifest): Array<{ path: string; file: string }> {
@@ -360,7 +366,7 @@ function validateService(service: ServiceManifest, directory: string): Validatio
     issues.push(issue('retention', '至少需要一項保留規則'))
   } else {
     let positive = false
-    RETENTION_KEYS.forEach((key) => {
+    RETENTION_FIELDS.forEach((key) => {
       const value = service.retention[key]
       if (value === undefined) return
       if (!Number.isInteger(value) || value < 0) {

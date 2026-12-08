@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { useEditorWorkspace } from '../src/composables/useEditorWorkspace'
 import { createGlobalConfig, createServiceManifest } from '../src/domain/defaults'
+import { WEBHOOK_TYPES } from '../src/domain/notifications'
+import { WEBHOOK_TYPE_VALUES } from '../src/domain/schemaKeys'
 import { validateDocument } from '../src/domain/validation'
 import { parseEditorDocument, serializeEditorDocument } from '../src/domain/yaml'
 import type { GlobalConfig } from '../src/domain/types'
@@ -22,6 +24,30 @@ describe('YAML document codec', () => {
     }
     const parsed = parseEditorDocument(serializeEditorDocument(original))
     expect(parsed).toEqual(original)
+  })
+
+  it('keeps and validates skip_if_not_running', () => {
+    const load = (operation: string, value: string) => parseEditorDocument(`
+version: 1
+service: demo
+actions:
+  ${operation}:
+    before:
+      - {name: dump, command: [dump], run_as: root, skip_if_not_running: ${value}}
+`)
+    const problems = (operation: string, value: string) => validateDocument(load(operation, value))
+      .filter((found) => found.path.endsWith('.skip_if_not_running'))
+    for (const value of ['db', '[db, web.1]']) {
+      expect(serializeEditorDocument(load('backup', value))).toContain('skip_if_not_running')
+      expect(problems('backup', value)).toEqual([])
+    }
+    for (const value of ['[]', '-db']) expect(problems('backup', value)).toHaveLength(1)
+    expect(problems('restore', 'db')).toHaveLength(1)
+    expect(() => load('backup', '3')).toThrow(/skip_if_not_running/)
+  })
+
+  it('offers every webhook type backupctl accepts', () => {
+    expect(WEBHOOK_TYPES.map((type) => type.value).sort()).toEqual([...WEBHOOK_TYPE_VALUES].sort())
   })
 
   it('rejects unknown top-level fields instead of silently dropping them', () => {

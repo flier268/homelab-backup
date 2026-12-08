@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -294,6 +295,9 @@ func truthy(v any) bool {
 	return true
 }
 
+// Fields are the accepted fields of a manifest's schedule.
+var Fields = []string{"cron", "retry_after", "max_lateness", "enabled"}
+
 // ValidateSchedule checks the schedule mapping of a manifest.
 func ValidateSchedule(m types.ServiceManifest) error {
 	path := "<manifest>"
@@ -305,10 +309,9 @@ func ValidateSchedule(m types.ServiceManifest) error {
 	if !isMap {
 		return errs.Invalidf("%s: schedule must be a mapping", path)
 	}
-	allowed := map[string]bool{"cron": true, "retry_after": true, "max_lateness": true, "enabled": true}
 	var unknown []any
 	for _, k := range keys {
-		if s, ok := k.(string); ok && allowed[s] {
+		if s, ok := k.(string); ok && slices.Contains(Fields, s) {
 			continue
 		}
 		unknown = append(unknown, k)

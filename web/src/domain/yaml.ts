@@ -5,18 +5,15 @@ import type {
   GlobalConfig,
   ServiceManifest,
 } from './types'
+import {
+  ACTION_FIELDS, ACTION_OPERATIONS, ACTION_PHASES, ALERT_FIELDS, CHECK_FIELDS, COMPOSE_FIELDS,
+  CONSISTENCY_FIELDS, GLOBAL_FIELDS, PATH_SOURCE_FIELDS, RCLONE_FIELDS, RETENTION_FIELDS,
+  RETIRED_ALERT_FIELDS, RETIRED_GLOBAL_FIELDS, RETIRED_SERVICE_FIELDS, SCHEDULE_FIELDS,
+  SERVICE_FIELDS, SOURCES_FIELDS, VOLUME_SOURCE_FIELDS, WEBHOOK_FIELDS,
+} from './schemaKeys'
 
-const GLOBAL_KEYS = new Set([
-  'version', 'host_id', 'services_root', 'repository', 'password_file',
-  'rclone_config', 'staging_root', 'restore_root', 'cache_root',
-  'volume_helper_image', 'docker_command', 'state_root', 'lock_file', 'trusted_data_roots',
-  'repository_env_file', 'rclone', 'check', 'alert',
-])
-
-const ALERT_FIELDS = ['max_success_age', 'max_lock_age', 'notify_url_file', 'webhooks', 'renotify_after'] as const
-const WEBHOOK_FIELDS = [
-  'name', 'type', 'url_file', 'min_level', 'events', 'enabled', 'method', 'content_type', 'body',
-] as const
+const GLOBAL_KEYS = new Set<string>([...GLOBAL_FIELDS, ...RETIRED_GLOBAL_FIELDS])
+const SERVICE_KEYS = new Set<string>([...SERVICE_FIELDS, ...RETIRED_SERVICE_FIELDS])
 const CUSTOM_ONLY_FIELDS = ['method', 'content_type', 'body']
 
 // Optional global fields an empty editor input removes instead of writing
@@ -27,14 +24,6 @@ const OPTIONAL_GLOBAL_STRINGS = [
   'rclone_config', 'repository_env_file', 'docker_command',
 ] as const
 
-const SERVICE_KEYS = new Set([
-  'version', 'service', 'name', 'enabled', 'create_snapshot_if_unchanged',
-  'schedule', 'retention', 'compose', 'consistency', 'actions', 'sources',
-])
-const ACTION_OPERATIONS = ['backup', 'restore'] as const
-const ACTION_PHASES = [
-  'before', 'after', 'finally', 'on_success', 'on_failure',
-] as const
 const LEGACY_ACTION_PHASES = [
   'before', 'finally', 'on_success', 'on_failure',
 ] as const
@@ -187,7 +176,7 @@ function migrateLegacyServiceActions(value: Record<string, unknown>): boolean {
 }
 
 function validateAlert(alert: Record<string, unknown>): void {
-  assertAllowed(alert, ALERT_FIELDS, 'alert')
+  assertAllowed(alert, [...ALERT_FIELDS, ...RETIRED_ALERT_FIELDS], 'alert')
   for (const key of ['max_success_age', 'max_lock_age', 'notify_url_file']) {
     assertOptionalType(alert, key, 'string', 'alert')
   }
@@ -217,8 +206,8 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
     }
     assertOptionalStringArray(value, 'trusted_data_roots', 'global')
     for (const [name, fields] of [
-      ['rclone', ['bwlimit']],
-      ['check', ['read_data_subset']],
+      ['rclone', RCLONE_FIELDS],
+      ['check', CHECK_FIELDS],
     ] as const) {
       if (value[name] === undefined) continue
       const section = assertMapping(value[name], name)
@@ -237,16 +226,10 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
   delete value.create_snapshot_if_unchanged
 
   const mappingSections = [
-    ['schedule', ['cron', 'retry_after', 'max_lateness', 'enabled']],
-    [
-      'retention',
-      [
-        'keep_last', 'keep_hourly', 'keep_daily',
-        'keep_weekly', 'keep_monthly', 'keep_yearly',
-      ],
-    ],
-    ['compose', ['files', 'env_file']],
-    ['consistency', ['mode', 'timeout', 'before', 'after']],
+    ['schedule', SCHEDULE_FIELDS],
+    ['retention', RETENTION_FIELDS],
+    ['compose', COMPOSE_FIELDS],
+    ['consistency', CONSISTENCY_FIELDS],
   ] as const
   for (const [name, fields] of mappingSections) {
     if (value[name] === undefined) continue
@@ -263,10 +246,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
 
   if (value.retention !== undefined) {
     const retention = assertMapping(value.retention, 'retention')
-    for (const key of [
-      'keep_last', 'keep_hourly', 'keep_daily',
-      'keep_weekly', 'keep_monthly', 'keep_yearly',
-    ]) {
+    for (const key of RETENTION_FIELDS) {
       assertOptionalType(retention, key, 'number', 'retention')
     }
   }
@@ -301,11 +281,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
         entries.forEach((entry, index) => {
           const path = `actions.${operation}.${phase}[${index}]`
           const action = assertMapping(entry, path)
-          assertAllowed(
-            action,
-            ['name', 'command', 'script', 'timeout', 'required', 'run_as'],
-            path,
-          )
+          assertAllowed(action, ACTION_FIELDS, path)
           assertOptionalType(action, 'name', 'string', path)
           assertOptionalType(action, 'run_as', 'string', path)
           const hasCommand = action.command !== undefined
@@ -317,6 +293,11 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
           if (hasScript) assertOptionalType(action, 'script', 'string', path)
           assertOptionalType(action, 'timeout', 'number', path)
           assertOptionalType(action, 'required', 'boolean', path)
+          if (Array.isArray(action.skip_if_not_running)) {
+            assertStringArray(action.skip_if_not_running, `${path}.skip_if_not_running`)
+          } else {
+            assertOptionalType(action, 'skip_if_not_running', 'string', path)
+          }
         })
       })
     })
@@ -324,7 +305,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
 
   if (value.sources !== undefined) {
     const sources = assertMapping(value.sources, 'sources')
-    assertAllowed(sources, ['paths', 'volumes'], 'sources')
+    assertAllowed(sources, SOURCES_FIELDS, 'sources')
     for (const kindName of ['paths', 'volumes'] as const) {
       const entries = sources[kindName]
       if (entries === undefined) continue
@@ -334,9 +315,7 @@ function validateNestedShape(kind: DocumentKind, value: Record<string, unknown>)
         const source = assertMapping(entry, path)
         assertAllowed(
           source,
-          kindName === 'paths'
-            ? ['id', 'path', 'required', 'include', 'exclude']
-            : ['id', 'name', 'compose_volume', 'required', 'exclude'],
+          kindName === 'paths' ? PATH_SOURCE_FIELDS : VOLUME_SOURCE_FIELDS,
           path,
         )
         assertOptionalType(source, 'id', 'string', path)
