@@ -22,6 +22,7 @@ const DESTRUCTIVE_LABELS: Record<DestructiveKind, string> = {
   'restore-apply': '套用還原',
   'snapshot-delete': '刪除快照',
   'restore-clean': '刪除下載的還原',
+  'restore-install-manifest': '安裝 backup.yaml',
 }
 
 export function kindLabel(kind: TaskKind | DestructiveKind): string {

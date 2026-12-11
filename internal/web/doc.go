@@ -24,6 +24,8 @@
 //     service's Compose files (parsed without running Docker).
 //   - permissions.go: the chown and chmod commands suggested for a service's
 //     control files and directories.
+//   - restores.go: GET /api/restores and the review of a restore's
+//     _meta/backup.yaml before "restore install-manifest" installs it.
 //   - snapshots.go: GET /api/snapshots, "restic snapshots --no-lock" (no
 //     global lock, so it works during a backup; one run at a time, 60s).
 //
@@ -37,5 +39,5 @@
 // remote access, throttled sign-in and a password re-check for destructive
 // actions.
 //
-// Allowed internal imports: alerting, backup, backupstate, config, errs, lock, manifest, restic, runner, schedule, security, shlex, stdio, treelist, types, units, version, web/auth, web/tasks.
+// Allowed internal imports: alerting, backup, backupstate, config, errs, lock, manifest, restic, restore, runner, schedule, security, shlex, stdio, treelist, types, units, version, web/auth, web/tasks.
 package web

@@ -57,16 +57,19 @@ sudo backupctl restore minecraft --snapshot 01234567 --apply --yes
 ```bash
 sudo backupctl restore minecraft
 
-sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
-sudo install -o root -g root -m 0600 \
-  /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
-  /srv/stacks/minecraft/backup.yaml
+sudo less /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml   # 審核內容
+sudo backupctl restore install-manifest minecraft \
+  /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --yes
 
 sudo backupctl validate
 sudo backupctl restore apply minecraft \
   /var/lib/homelab-backup/restores/minecraft/RESTORE_ID \
   --start --yes
 ```
+
+`restore install-manifest` 依快照 inventory 記錄的服務目錄，把 `_meta/backup.yaml` 以 root、`0600` 安裝到 `services_root` 下（缺少的目錄以 `0700` 建立）。服務已有本機 `backup.yaml`、或目標位置已有檔案時一律拒絕，不會覆寫。加上 `--sha256 HEX` 時，檔案內容與審核時的 SHA-256 不同就拒絕安裝。
+
+Web UI 的「還原」頁也提供同樣的步驟：本機沒有 `backup.yaml` 的服務會標示「缺少 backup.yaml」，按「審核 backup.yaml」會顯示快照裡的完整內容、安裝位置與 SHA-256；勾選已檢查內容並再次確認身分、輸入服務名稱後，網頁會以審核時的 SHA-256 執行 `restore install-manifest`，安裝完成即可按「套用」。
 
 還原其他主機（`OLD`）的快照時，先以 `--from-host OLD` 下載：
 
@@ -182,7 +185,7 @@ sudo backupctl notify test ops-discord  # 只測試一個
    sudo backupctl snapshots --missing-manifest   # 列出還沒有本機 backup.yaml、需要從快照重建的服務
    ```
 
-4. 依上方「兩階段全新重建」流程下載所有服務（`sudo backupctl restore --all`），逐一審核 `_meta/backup.yaml` 並以 `0600` 安裝至 `services_root`，執行 `sudo backupctl validate` 後以 `backupctl restore apply ... --start --yes` 套用。
+4. 依上方「兩階段全新重建」流程下載所有服務（`sudo backupctl restore --all`），逐一審核 `_meta/backup.yaml` 並以 `backupctl restore install-manifest` 安裝至 `services_root`（或在 Web UI 的「還原」頁「審核 backup.yaml」），執行 `sudo backupctl validate` 後以 `backupctl restore apply ... --start --yes` 套用。
 5. 檢查 `docker ps`、`docker compose ps` 與服務 log 確認正常後，再啟用四個 systemd timers。
 
 ## 安裝器內部運作與解除安裝

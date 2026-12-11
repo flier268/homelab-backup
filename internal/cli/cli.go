@@ -84,6 +84,11 @@ var commands = map[string]commandFunc{
 			Targets: a.list("targets"), All: a.flag("all"), Yes: a.flag("yes"),
 		})
 	},
+	"restore install-manifest": func(c types.GlobalConfig, a *args) error {
+		return restore.CmdInstallManifest(c, restore.InstallManifestArgs{
+			Service: a.one("service"), RestoreDir: a.one("restore_dir"), SHA256: a.value("sha256", ""), Yes: a.flag("yes"),
+		})
+	},
 	"restore apply": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdApply(c, restore.ApplyArgs{
 			Service: a.one("service"), RestoreDir: a.one("restore_dir"), Start: a.flag("start"), Yes: a.flag("yes"),

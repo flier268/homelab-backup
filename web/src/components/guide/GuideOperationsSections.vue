@@ -28,13 +28,11 @@ sudo backupctl restore minecraft --from-host OLD --yes         # 下載其他主
     <h3>還原規則與兩階段全新重建</h3>
     <ul>
       <li><strong>現有部署</strong>：受保護的本機 <code>backup.yaml</code> 決定所有 target 並與 snapshot inventory 交叉驗證；部分 target 存在的混合狀態一律拒絕。</li>
-      <li><strong>全新重建</strong>：先只下載、審核 <code>_meta/backup.yaml</code>，再以 <code>0600</code> 安裝到 <code>services_root</code> 並 <code>validate</code>，最後用 <code>restore apply</code> 套用：</li>
+      <li><strong>全新重建</strong>：先只下載、審核 <code>_meta/backup.yaml</code>，再用 <code>restore install-manifest</code> 以 <code>0600</code> 安裝到 <code>services_root</code>（不覆寫既有檔案）並 <code>validate</code>，最後用 <code>restore apply</code> 套用。網頁「還原」頁的「審核 backup.yaml」可完成同樣的審核與安裝：</li>
     </ul>
     <pre v-pre><code>sudo backupctl restore minecraft
-sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
-sudo install -o root -g root -m 0600 \
-  /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
-  /srv/stacks/minecraft/backup.yaml
+sudo less /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml
+sudo backupctl restore install-manifest minecraft /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --yes
 sudo backupctl validate
 sudo backupctl restore apply minecraft /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --start --yes</code></pre>
     <p>

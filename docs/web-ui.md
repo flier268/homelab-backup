@@ -24,7 +24,7 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 - **儀表板**：顯示主機與 repository 摘要、全域鎖狀態、各服務的排程／上次結果／下次執行／「逾期未成功」警示，以及四個 systemd timers 與網頁服務的狀態開關和最近 journal；`homelab-backup.timer` 需至少有一個服務成功備份過才能從網頁啟用，未啟用時會顯示醒目提醒。
 - **快照**：依服務篩選並列出主機在 Restic repository 中的 snapshots。本機沒有 `backup.yaml` 的服務快照也會列出並標示「缺少 backup.yaml」，勾選「只顯示缺少 backup.yaml」可只看這些快照（災難復原時用來找出要從快照重建的服務）。查詢時使用 `--no-lock`、不取得全域鎖，因此備份進行中也能瀏覽；同時只會執行一個查詢，逾時為 60 秒。可對單一快照執行「下載還原」或「刪除」（可選擇立即 `prune`）。
 - **任務**：從網頁啟動固定清單的維護任務，包含立即備份（全部或指定服務）、`validate`、測試／初始化／檢查 repository、`repo maintain`、`repo unlock` 與「下載還原」（只下載到 `restore_root`，不覆寫服務資料）。可即時查看輸出及取消執行中的任務。
-- **還原**：列出已下載到 `restore_root` 的還原複本，可執行「套用」（覆寫服務資料，並可勾選套用後啟動 Compose stack，相當於 `restore apply --start`）或「刪除」（相當於 `restore clean`）。
+- **還原**：列出已下載到 `restore_root` 的還原複本，可執行「套用」（覆寫服務資料，並可勾選套用後啟動 Compose stack，相當於 `restore apply --start`）或「刪除」（相當於 `restore clean`）。本機還沒有 `backup.yaml` 的服務會標示「缺少 backup.yaml」並提供「審核 backup.yaml」：先顯示快照裡 `_meta/backup.yaml` 的完整內容、安裝位置與 SHA-256，勾選已檢查並確認後才安裝（相當於 `restore install-manifest --sha256`，不會覆寫既有檔案），之後即可套用。
 - **排程**：集中查看並修改各服務的 `cron`、啟用狀態、`retry_after` 與 `max_lateness`，並預覽接下來 5 次執行時間（依伺服器時區計算）；儲存時只改寫 `schedule:` 區塊，保留 `backup.yaml` 其餘內容與註解。各服務的「立即執行」可手動備份，即使服務排程或 `homelab-backup.timer` 停用也能使用。
 - **儲存**：設定 Restic 密碼檔（只寫入密碼檔，不會變更現有 repository 金鑰，適合接回既有 repository）、`repository_env_file` 的環境變數憑證（S3、B2 等）及 `rclone` remote。這些秘密只能寫入，網頁讀不回內容，只會顯示已設定的 key 名稱或 remote 名稱。
 - **通知**：列出 `alert.webhooks` 中的每個 webhook，顯示類型、最低等級、會收到哪些事件與 URL 檔狀態；可寫入或取代 webhook 網址（只能寫入，讀不回內容，舊檔保留為 `.bak`）並「傳送測試通知」。每個 webhook 也可以一併寫入祕密 HTTP 標頭（例如 `Authorization`）。webhook 的新增、類型、篩選條件與自訂格式範本在設定編輯器的全域設定「告警與通知」區塊編輯，儲存後再到此頁寫入網址；之後編輯器中每個 webhook 的「傳送測試」會用畫面上尚未儲存的設定試送，方便調整範本。
@@ -81,7 +81,7 @@ sudo backupctl validate
 
 ### 破壞性操作確認
 
-在快照頁刪除快照（`snapshots delete`）或於還原頁套用還原（`restore apply`）／刪除已下載還原（`restore clean`）時，必須重新驗證管理員身分（輸入管理員密碼或使用 Passkey），並輸入對應服務名稱（刪除已下載還原則輸入 `delete`）作為確認。
+在快照頁刪除快照（`snapshots delete`）或於還原頁套用還原（`restore apply`）／安裝審核過的 backup.yaml（`restore install-manifest`）／刪除已下載還原（`restore clean`）時，必須重新驗證管理員身分（輸入管理員密碼或使用 Passkey），並輸入對應服務名稱（刪除已下載還原則輸入 `delete`）作為確認。
 
 ## 任務執行機制
 

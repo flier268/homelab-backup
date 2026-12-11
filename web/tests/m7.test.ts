@@ -15,6 +15,7 @@ import {
   destructiveFailure,
   restoreApplyRequest,
   restoreCleanRequest,
+  restoreInstallManifestRequest,
   snapshotDeleteRequest,
   startDestructiveTask,
 } from '../src/domain/destructive'
@@ -96,6 +97,14 @@ describe('destructive requests', () => {
     const all = restoreCleanRequest(null, { confirm: 'delete' })
     expect(all.kind === 'restore-clean' && all.targets).toEqual(['all'])
     expect(destructiveArgv(all).join(' ')).toBe('restore clean --all --yes')
+
+    const sha = 'ab'.repeat(32)
+    const install = restoreInstallManifestRequest('nextcloud', '20261203-100000-000000001', sha, c)
+    expect(install).toEqual({
+      kind: 'restore-install-manifest', services: ['nextcloud'], restore_id: '20261203-100000-000000001', sha256: sha,
+      confirm: 'nextcloud', admin_password: '',
+    })
+    expect(destructiveArgv(install, '/r/nextcloud/x').join(' ')).toBe(`restore install-manifest nextcloud /r/nextcloud/x --sha256 ${sha} --yes`)
   })
 
   it('post the body unchanged and open the task page', async () => {
@@ -120,6 +129,7 @@ describe('destructive requests', () => {
   it('label destructive tasks', () => {
     expect(kindLabel('snapshot-delete')).toBe('刪除快照')
     expect(kindLabel('restore-apply')).toBe('套用還原')
+    expect(kindLabel('restore-install-manifest')).toBe('安裝 backup.yaml')
     expect(kindLabel('backup')).toBe('立即備份')
   })
 })
@@ -253,6 +263,71 @@ describe('RestoresView', () => {
     await flushPromises()
     expect(requests.at(-1)!.body).toEqual({ kind: 'restore-clean', targets: ['all'], confirm: 'delete', admin_password: '' })
     expect(requests.some((r) => r.path.startsWith('/api/reauth'))).toBe(false)
+  })
+})
+
+describe('RestoresView backup.yaml review', () => {
+  const sha = 'ab'.repeat(32)
+  const fresh = restore('vaultwarden', '20261203-100000-000000002')
+  const review = {
+    service: 'vaultwarden', content: 'version: 1\nservice: vaultwarden\n', sha256: sha,
+    target: '/srv/stacks/vaultwarden/backup.yaml', installed: false, target_exists: false, problem: '',
+  }
+  const manifestPath = 'GET /api/restores/vaultwarden/20261203-100000-000000002/manifest'
+
+  it('shows the snapshot manifest and installs it only after review and confirmation', async () => {
+    trackReauth(soon())
+    const { requests } = signedInApi({
+      'GET /api/restores': () => ({ status: 200, body: { restore_root: '/var/restore', restores: [restore('nextcloud', '20261203-100000-000000001'), fresh] } }),
+      [manifestPath]: () => ({ status: 200, body: review }),
+      'POST /api/tasks': () => ({ status: 201, body: taskInfo({ kind: 'restore-install-manifest' }) }),
+    })
+    wrapper = mount(RestoresView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
+    await flushPromises()
+    // nextcloud has a local backup.yaml (dashboard): only vaultwarden is offered the review.
+    expect(wrapper.text()).toContain('缺少 backup.yaml')
+    expect([...document.body.querySelectorAll('button')].filter((b) => b.textContent?.trim() === '審核 backup.yaml')).toHaveLength(1)
+    button('審核 backup.yaml').click()
+    await flushPromises()
+    expect(requests.some((r) => r.path === '/api/restores/vaultwarden/20261203-100000-000000002/manifest')).toBe(true)
+    expect(document.body.querySelector('.manifest-review__content')?.textContent).toBe(review.content)
+    expect(document.body.textContent).toContain('/srv/stacks/vaultwarden/backup.yaml')
+    expect(document.body.textContent).toContain(sha)
+    expect(button('安裝 backup.yaml').disabled).toBe(true)
+    document.body.querySelector<HTMLInputElement>('.manifest-review input[type="checkbox"]')!.click()
+    await flushPromises()
+    button('安裝 backup.yaml').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain(`backupctl restore install-manifest vaultwarden ${fresh.path} --sha256 ${sha} --yes`)
+    expect(button('安裝 backup.yaml').disabled).toBe(true)
+    await fill('確認字', 'vaultwarden')
+    button('安裝 backup.yaml').click()
+    await flushPromises()
+    expect(requests.filter((r) => r.path === '/api/tasks').map((r) => r.body)).toEqual([{
+      kind: 'restore-install-manifest', services: ['vaultwarden'], restore_id: '20261203-100000-000000002', sha256: sha,
+      confirm: 'vaultwarden', admin_password: '',
+    }])
+    expect(window.location.hash).toBe(`#/tasks/${ID}`)
+  })
+
+  it('offers no install when the service already has a backup.yaml or the target is taken', async () => {
+    let body = { ...review, installed: true, problem: 'the service already has a local manifest' }
+    signedInApi({
+      'GET /api/restores': () => ({ status: 200, body: { restore_root: '/var/restore', restores: [fresh] } }),
+      [manifestPath]: () => ({ status: 200, body }),
+    })
+    wrapper = mount(RestoresView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
+    await flushPromises()
+    button('審核 backup.yaml').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('不需要安裝，可以直接套用')
+    expect([...document.body.querySelectorAll('button')].some((b) => b.textContent?.trim() === '安裝 backup.yaml')).toBe(false)
+
+    body = { ...review, target_exists: true, problem: '/srv/stacks/vaultwarden/backup.yaml already exists' }
+    button('審核 backup.yaml').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('無法安裝：/srv/stacks/vaultwarden/backup.yaml already exists')
+    expect([...document.body.querySelectorAll('button')].some((b) => b.textContent?.trim() === '安裝 backup.yaml')).toBe(false)
   })
 })
 

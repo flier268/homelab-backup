@@ -15,6 +15,7 @@ import (
 )
 
 func TestSpecCheckAndArgv(t *testing.T) {
+	sha := strings.Repeat("ab", 32)
 	for _, tc := range []struct {
 		spec Spec
 		argv string
@@ -34,6 +35,8 @@ func TestSpecCheckAndArgv(t *testing.T) {
 			"restore apply web /r/web/20261203-120000-000000001 --yes"},
 		{Spec{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001", Start: true},
 			"restore apply web /r/web/20261203-120000-000000001 --yes --start"},
+		{Spec{Kind: RestoreInstallManifest, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001", SHA256: sha},
+			"restore install-manifest web /r/web/20261203-120000-000000001 --sha256 " + sha + " --yes"},
 		{Spec{Kind: SnapshotDelete, Services: []string{"web"}, Snapshot: "0123abcd"}, "snapshots delete web 0123abcd --yes"},
 		{Spec{Kind: SnapshotDelete, Services: []string{"web"}, Snapshot: "0123abcd", Prune: true}, "snapshots delete web 0123abcd --yes --prune"},
 		{Spec{Kind: RestoreClean, Targets: []string{"web/20261203-120000-000000001", "db/20261203-120000-000000002"}},
@@ -76,6 +79,10 @@ func TestSpecCheckAndArgv(t *testing.T) {
 		{Kind: RestoreClean, Targets: []string{"web/../x"}},
 		{Kind: RestoreClean, Targets: []string{"--all"}},
 		{Kind: Backup, Targets: []string{"all"}},
+		{Kind: RestoreInstallManifest, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001"},
+		{Kind: RestoreInstallManifest, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001", SHA256: "--yes"},
+		{Kind: RestoreInstallManifest, Services: []string{"web"}, RestoreDir: "/r/db/20261203-120000-000000001", SHA256: sha},
+		{Kind: RestoreApply, Services: []string{"web"}, RestoreDir: "/r/web/20261203-120000-000000001", SHA256: sha},
 	} {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v accepted", bad)
@@ -84,7 +91,8 @@ func TestSpecCheckAndArgv(t *testing.T) {
 	if !ReadOnly(Validate) || !ReadOnly(RepoTest) || ReadOnly(Backup) || ReadOnly(Restore) {
 		t.Error("ReadOnly")
 	}
-	if Destructive(Restore) || !Destructive(RestoreApply) || !Destructive(SnapshotDelete) || !Destructive(RestoreClean) {
+	if Destructive(Restore) || !Destructive(RestoreApply) || !Destructive(SnapshotDelete) || !Destructive(RestoreClean) ||
+		!Destructive(RestoreInstallManifest) {
 		t.Error("Destructive")
 	}
 }

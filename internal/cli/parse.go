@@ -128,6 +128,12 @@ var parserCommands = []command{
 	{name: "restore apply", help: "put a downloaded restore in place of the service's data",
 		positionals: []positional{{name: "service", nargs: "1"}, {name: "restore_dir", nargs: "1"}},
 		options:     []option{{name: "start"}, {name: "yes"}}},
+	{name: "restore install-manifest", help: "install a downloaded restore's reviewed _meta/backup.yaml as the service's missing local manifest",
+		positionals: []positional{{name: "service", nargs: "1"}, {name: "restore_dir", nargs: "1"}},
+		options: []option{
+			{name: "sha256", value: true, metavar: "HEX", help: "refuse unless _meta/backup.yaml still has this SHA-256 (the reviewed content)"},
+			{name: "yes", help: "confirm the installation"},
+		}},
 	{name: "restore clean", help: "delete downloaded restores from restore_root",
 		positionals: []positional{{name: "targets", nargs: "*", help: "SERVICE/RESTORE_ID"}},
 		options: []option{

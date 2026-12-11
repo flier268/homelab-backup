@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flier268/homelab-backup/internal/errs"
+	"github.com/flier268/homelab-backup/internal/restore"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/runner/runnertest"
 	"github.com/flier268/homelab-backup/internal/types"
@@ -110,6 +112,70 @@ func TestRestoresList(t *testing.T) {
 	if w.Code != 200 || len(out.Restores) != 3 || out.Restores[0].ID != "20261203-090000-000000002" || out.Restores[0].Service != "web" ||
 		out.Restores[0].CreatedAt == nil || out.Restores[0].CreatedAt.Hour() != 9 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestRestoreManifestReview(t *testing.T) {
+	h := defaultHarness(t)
+	cookie, _ := h.login()
+	h.server.loadConfig = func() (types.GlobalConfig, error) { return types.GlobalConfig{"restore_root": "/r"}, nil }
+	var asked []string
+	h.server.reviewManifest = func(_ types.GlobalConfig, service, dir string) (restore.ManifestReview, error) {
+		asked = append(asked, service+" "+dir)
+		if service == "gone" {
+			return restore.ManifestReview{}, errs.Failedf("restored snapshot does not contain /r/gone/x/_meta/backup.yaml")
+		}
+		return restore.ManifestReview{Service: service, Content: "service: web\n", SHA256: strings.Repeat("ab", 32), Target: "/srv/stacks/web/backup.yaml"}, nil
+	}
+	w := h.do(req{method: "GET", path: "/api/restores/web/20261203-090000-000000002/manifest", cookie: cookie})
+	var out restore.ManifestReview
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if w.Code != 200 || out.Content != "service: web\n" || out.Target != "/srv/stacks/web/backup.yaml" || out.Installed ||
+		len(asked) != 1 || asked[0] != "web /r/web/20261203-090000-000000002" {
+		t.Fatalf("%d %s %v", w.Code, w.Body, asked)
+	}
+	if w := h.do(req{method: "GET", path: "/api/restores/gone/20261203-090000-000000002/manifest", cookie: cookie}); w.Code != 422 ||
+		!strings.Contains(w.Body.String(), "does not contain") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	for _, path := range []string{"/api/restores/web/junk/manifest", "/api/restores/BAD%20NAME/20261203-090000-000000002/manifest"} {
+		if w := h.do(req{method: "GET", path: path, cookie: cookie}); w.Code != 404 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	if w := h.do(req{method: "GET", path: "/api/restores/web/20261203-090000-000000002/manifest"}); w.Code != 401 {
+		t.Errorf("without a session: %d", w.Code)
+	}
+}
+
+func TestInstallManifestTaskNeedsConfirmationAndTheReviewedDigest(t *testing.T) {
+	h, cookie, csrf, exec := taskHarness(t)
+	h.server.loadConfig = func() (types.GlobalConfig, error) {
+		return types.GlobalConfig{"restore_root": "/var/lib/homelab-backup/restores"}, nil
+	}
+	const id = "20261203-110000-000000001"
+	sha := strings.Repeat("ab", 32)
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{"kind":"restore-install-manifest","services":["web"],"restore_id":"` + id + `","sha256":"` + sha + `","confirm":"web"}`, 403},
+		{`{"kind":"restore-install-manifest","services":["web"],"restore_id":"` + id + `","sha256":"` + sha + `","confirm":"delete","admin_password":"` + testPassword + `"}`, 422},
+		{`{"kind":"restore-install-manifest","services":["web"],"restore_id":"` + id + `","confirm":"web","admin_password":"` + testPassword + `"}`, 400},
+		{`{"kind":"restore-install-manifest","services":["web"],"restore_id":"../x","sha256":"` + sha + `","confirm":"web","admin_password":"` + testPassword + `"}`, 400},
+		{`{"kind":"restore-apply","services":["web"],"restore_id":"` + id + `","sha256":"` + sha + `","confirm":"web","admin_password":"` + testPassword + `"}`, 400},
+	} {
+		if code, body := h.post("/api/tasks", tc.body, cookie, csrf); code != tc.code {
+			t.Errorf("%s: %d %v", tc.body, code, body)
+		}
+	}
+	if len(exec.launched) != 0 {
+		t.Fatalf("launched %v", exec.launched)
+	}
+	code, created := h.post("/api/tasks", `{"kind":"restore-install-manifest","services":["web"],"restore_id":"`+id+`","sha256":"`+sha+`","confirm":"web","admin_password":"`+testPassword+`"}`, cookie, csrf)
+	want := "restore install-manifest web /var/lib/homelab-backup/restores/web/" + id + " --sha256 " + sha + " --yes"
+	if code != 201 || strings.Join(toStrings(created["argv"]), " ") != want {
+		t.Fatalf("%d %v", code, created)
 	}
 }
 

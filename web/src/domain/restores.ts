@@ -2,10 +2,18 @@
 // (GET /api/units/{unit}/log).
 
 import { ApiError, apiRequest } from '../api/client'
-import type { DownloadedRestore, RestoreList, UnitLog } from '../api/types'
+import type { DownloadedRestore, ManifestReview, RestoreList, UnitLog } from '../api/types'
 
 export function loadRestores(send: typeof apiRequest = apiRequest): Promise<RestoreList> {
   return send<RestoreList>('/api/restores')
+}
+
+/** Reads, without changing anything, r's _meta/backup.yaml for review. */
+export function loadManifestReview(r: DownloadedRestore, send: typeof apiRequest = apiRequest): Promise<ManifestReview> {
+  return send<ManifestReview>(
+    `/api/restores/${encodeURIComponent(r.service)}/${encodeURIComponent(r.id)}/manifest`,
+    { poll: false },
+  )
 }
 
 /** The restore-clean target of r. */

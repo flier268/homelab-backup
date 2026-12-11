@@ -111,7 +111,7 @@ export type TaskKind =
   | 'restore'
 
 /** The kinds that need the admin password and a typed confirmation word. */
-export type DestructiveKind = 'restore-apply' | 'snapshot-delete' | 'restore-clean'
+export type DestructiveKind = 'restore-apply' | 'snapshot-delete' | 'restore-clean' | 'restore-install-manifest'
 
 export type TaskStatus = 'starting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost'
 
@@ -127,6 +127,29 @@ export type DestructiveRequest =
   | { kind: 'restore-apply'; services: [string]; restore_id: string; start: boolean; confirm: string; admin_password: string }
   | { kind: 'snapshot-delete'; services: [string]; snapshot: string; prune: boolean; confirm: string; admin_password: string }
   | { kind: 'restore-clean'; targets: string[]; confirm: string; admin_password: string }
+  | {
+      kind: 'restore-install-manifest'
+      services: [string]
+      restore_id: string
+      sha256: string
+      confirm: string
+      admin_password: string
+    }
+
+/** GET /api/restores/{service}/{id}/manifest: a restore's _meta/backup.yaml. */
+export interface ManifestReview {
+  service: string
+  content: string
+  sha256: string
+  /** Where it is (or would be) installed under services_root. */
+  target: string
+  /** The service already has a local backup.yaml. */
+  installed: boolean
+  /** target is taken by another file. */
+  target_exists: boolean
+  /** Why it cannot be installed ("" when it can). */
+  problem: string
+}
 
 export interface TaskInfo {
   id: string
