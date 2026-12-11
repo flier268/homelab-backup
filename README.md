@@ -119,6 +119,7 @@ sudo backupctl repo test && sudo backupctl snapshots   # 接回既有 repository
 
 ```bash
 sudo backupctl snapshots --from-host OLD
+sudo backupctl snapshots --from-host OLD --missing-manifest   # 只列出本機還沒有 backup.yaml 的服務
 sudo backupctl restore minecraft --from-host OLD --yes   # 僅下載（或用 --all 下載全部）
 
 # 審核 _meta/backup.yaml 後安裝為受保護的本機 manifest，驗證後套用

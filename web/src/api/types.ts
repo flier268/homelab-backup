@@ -86,10 +86,18 @@ export interface Snapshot {
   paths: string[]
   tags: string[]
   service: string | null
+  /**
+   * true: the snapshot's service has no backup.yaml under services_root (lost,
+   * or a new host during disaster recovery); false: it has one; null: no
+   * service tag, or services_root could not be read.
+   */
+  manifest_missing?: boolean | null
 }
 
 export interface SnapshotList {
   snapshots: Snapshot[]
+  /** Why services_root could not be read (manifest_missing is then null). */
+  manifest_error?: string | null
 }
 
 export type TaskKind =

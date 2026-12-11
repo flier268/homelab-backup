@@ -23,10 +23,11 @@ sudo backupctl backup   # 備份全部啟用中的服務
 sudo backupctl snapshots
 sudo backupctl snapshots minecraft                 # 顯示單一服務快照與唯讀 retention preview
 sudo backupctl snapshots --from-host OLD           # 查詢其他主機 (OLD 為舊 host_id) 寫入的快照
+sudo backupctl snapshots --missing-manifest        # 只列出 services_root 下沒有 backup.yaml 的服務快照（可加 --from-host OLD）
 sudo backupctl snapshots delete minecraft 01234567 --prune --yes
 ```
 
-Web UI 的「快照」頁使用 `--no-lock` 直接查詢 repository，備份進行中也能瀏覽。
+Web UI 的「快照」頁使用 `--no-lock` 直接查詢 repository，備份進行中也能瀏覽。本機 `backup.yaml` 遺失（或新主機尚未安裝）的服務快照同樣會列出，並標示「缺少 backup.yaml」；勾選「只顯示缺少 backup.yaml」即可只看這些快照，服務篩選也會列出只存在於 repository 的服務。這些快照仍可「下載還原」，每份快照都保存了當時的 `_meta/backup.yaml`，再依下方「兩階段全新重建」審核、安裝後套用。
 
 ## 還原流程
 
@@ -51,7 +52,7 @@ sudo backupctl restore minecraft --snapshot 01234567 --apply --yes
 
 ### 兩階段全新重建
 
-全新主機或全新服務（目標路徑與 volume 尚不存在）必須使用兩階段流程：先只下載、審核 `_meta/backup.yaml`，再以 root-only 權限安裝到 `services_root` 下預定的服務目錄，最後套用：
+全新主機或全新服務（目標路徑與 volume 尚不存在）必須使用兩階段流程：先只下載、審核 `_meta/backup.yaml`，再以 root-only 權限安裝到 `services_root` 下預定的服務目錄，最後套用。僅下載不需要本機 `backup.yaml`，`services_root` 尚未建立時也能下載：
 
 ```bash
 sudo backupctl restore minecraft
@@ -178,6 +179,7 @@ sudo backupctl notify test ops-discord  # 只測試一個
    ```bash
    sudo backupctl repo test
    sudo backupctl snapshots
+   sudo backupctl snapshots --missing-manifest   # 列出還沒有本機 backup.yaml、需要從快照重建的服務
    ```
 
 4. 依上方「兩階段全新重建」流程下載所有服務（`sudo backupctl restore --all`），逐一審核 `_meta/backup.yaml` 並以 `0600` 安裝至 `services_root`，執行 `sudo backupctl validate` 後以 `backupctl restore apply ... --start --yes` 套用。

@@ -1129,3 +1129,64 @@ func TestUTF8CutsNeverSplitACharacter(t *testing.T) {
 		}
 	}
 }
+
+const repositoryWithLostManifests = `[
+ {"id":"aaaaaaaa11111111","hostname":"OLD","tags":["service:web"]},
+ {"id":"bbbbbbbb22222222","hostname":"OLD","tags":["service:db"]},
+ {"id":"cccccccc33333333","hostname":"OLD","tags":["service:mail"]},
+ {"id":"dddddddd44444444","hostname":"OLD","tags":["service:db"]},
+ {"id":"eeeeeeee55555555","hostname":"OLD","tags":null}
+]`
+
+func TestSnapshotsMissingManifestListsOnlyServicesWithoutBackupYAML(t *testing.T) {
+	f := newFixture(t)
+	f.cfg["host_id"] = "NEW"
+	f.cfg["services_root"] = "/srv/stacks"
+	patch(t, &localServices, func(types.GlobalConfig) (map[string]bool, error) { return map[string]bool{"web": true}, nil })
+	f.fake.Push(runner.Result{Stdout: repositoryWithLostManifests}, nil)
+	f.fake.Push(runner.Result{}, nil)
+	if err := CmdSnapshots(f.cfg, SnapshotsArgs{FromHost: "OLD", MissingManifest: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"restic", "snapshots", "--json", "--host", "OLD"},
+		{"restic", "snapshots", "--host", "OLD", "--tag", "service:db", "--tag", "service:mail"},
+	}
+	if !reflect.DeepEqual(f.argvs(), want) {
+		t.Fatal(f.argvs())
+	}
+	out := f.out.String()
+	if !strings.Contains(out, "no backup.yaml under /srv/stacks: db, mail") ||
+		!strings.Contains(out, "backupctl restore SERVICE --from-host OLD --yes") {
+		t.Fatal(out)
+	}
+}
+
+func TestSnapshotsMissingManifestWhenEveryServiceHasOne(t *testing.T) {
+	f := newFixture(t)
+	f.cfg["services_root"] = "/srv/stacks"
+	patch(t, &localServices, func(types.GlobalConfig) (map[string]bool, error) {
+		return map[string]bool{"web": true, "db": true, "mail": true}, nil
+	})
+	f.fake.Push(runner.Result{Stdout: repositoryWithLostManifests}, nil)
+	if err := CmdSnapshots(f.cfg, SnapshotsArgs{MissingManifest: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.argvs()) != 1 || !strings.Contains(f.out.String(), "Every service with snapshots on host h has a backup.yaml") {
+		t.Fatal(f.argvs(), f.out.String())
+	}
+}
+
+func TestSnapshotsMissingManifestRefusesAServiceOrUnreadableRoot(t *testing.T) {
+	f := newFixture(t)
+	if err := CmdSnapshots(f.cfg, SnapshotsArgs{Service: "web", MissingManifest: true}); f.exitCode(err) != 1 ||
+		!strings.Contains(f.err.String(), "do not name a service") || len(f.argvs()) != 0 {
+		t.Fatal(err, f.err.String(), f.argvs())
+	}
+	patch(t, &localServices, func(types.GlobalConfig) (map[string]bool, error) {
+		return nil, cmdErr("control directory is group/world writable: /srv/stacks")
+	})
+	if err := CmdSnapshots(f.cfg, SnapshotsArgs{MissingManifest: true}); err == nil || len(f.argvs()) != 0 {
+		t.Fatal(err, f.argvs())
+	}
+}

@@ -98,7 +98,10 @@ var parserCommands = []command{
 		}},
 	{name: "snapshots", help: "list the snapshots in the repository, with retention reasons for one service",
 		positionals: []positional{{name: "service", nargs: "?"}},
-		options:     []option{{name: "from-host", value: true, metavar: "HOST", help: "list snapshots written by HOST (default: this host's host_id)"}}},
+		options: []option{
+			{name: "from-host", value: true, metavar: "HOST", help: "list snapshots written by HOST (default: this host's host_id)"},
+			{name: "missing-manifest", help: "list only the snapshots of services without a backup.yaml under services_root (disaster recovery)"},
+		}},
 	{name: "snapshots delete", help: "delete one snapshot of a service",
 		positionals: []positional{
 			{name: "service", nargs: "1"},

@@ -351,3 +351,60 @@ func TestParseManifestMatchesTheLoaderWithoutReadingTheFile(t *testing.T) {
 		t.Error("a backup.yaml directly in services_root accepted")
 	}
 }
+
+func TestLocalServicesListsEveryInstalledServiceID(t *testing.T) {
+	root, cfg := newRoot(t)
+	service(t, root, "Games/One", "version: 1\nservice: duplicate\n")
+	service(t, root, "Archive/Two", "version: 1\nservice: duplicate\n")
+	service(t, root, "Quiet", "version: 1\nservice: quiet\nenabled: false\n")
+	service(t, root, "Broken", "service: [\n")
+	got, err := LocalServices(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, map[string]bool{"duplicate": true, "quiet": true}) {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestMissingServicesRootHasNoManifests(t *testing.T) {
+	// Disaster recovery on a new host: config.yaml is back, services_root
+	// is not created yet.
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := types.GlobalConfig{"services_root": filepath.Join(parent, "stacks")}
+	got, err := LocalServices(cfg)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if m, err := FindManifestAllowMissingRoot(cfg, "web", true); m != nil || err != nil {
+		t.Fatalf("%v %v", m, err)
+	}
+	// The strict lookup still reports the missing directory.
+	if _, err := FindManifest(cfg, "web", true); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("FindManifest: %v", err)
+	}
+	// An unsafe existing parent is still refused.
+	if err := os.Chmod(parent, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LocalServices(cfg); err == nil || !strings.Contains(err.Error(), "writable") {
+		t.Fatalf("writable parent: %v", err)
+	}
+	if _, err := FindManifestAllowMissingRoot(cfg, "web", true); err == nil {
+		t.Fatal("writable parent accepted")
+	}
+}
+
+func TestFindManifestAllowMissingRootFindsInstalledManifests(t *testing.T) {
+	root, cfg := newRoot(t)
+	service(t, root, "web", "version: 1\nservice: web\nenabled: false\n")
+	if m, err := FindManifestAllowMissingRoot(cfg, "web", true); err != nil || m["service"] != "web" {
+		t.Fatalf("%v %v", m, err)
+	}
+	if m, err := FindManifestAllowMissingRoot(cfg, "web", false); err != nil || m != nil {
+		t.Fatalf("disabled: %v %v", m, err)
+	}
+}

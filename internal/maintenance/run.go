@@ -22,6 +22,7 @@ var (
 	now                               = schedule.LocalNow
 	loadManifests                     = manifest.Manifests
 	loadManifest                      = manifest.Manifest
+	localServices                     = manifest.LocalServices
 	validateManifest                  = manifest.ValidateManifest
 	loadState                         = backupstate.LoadState
 	saveState                         = backupstate.SaveState

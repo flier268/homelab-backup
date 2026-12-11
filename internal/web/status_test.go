@@ -61,6 +61,12 @@ func statusHarness(t *testing.T) (*harness, string, *runnertest.Fake) {
 			{"service": "old", "enabled": false, "_path": "/srv/stacks/old/backup.yaml", "schedule": map[string]any{"cron": "0 1 * * *"}},
 		}, nil
 	}
+	h.server.localServices = func(c types.GlobalConfig) (map[string]bool, error) {
+		if c["services_root"] != "/srv/stacks" {
+			t.Errorf("services_root %v", c["services_root"])
+		}
+		return map[string]bool{"web": true}, nil
+	}
 	h.server.loadState = func(_ types.GlobalConfig, service string) (types.BackupState, error) {
 		if service == "web" {
 			return types.BackupState{"service": "web", "last_result": "failed", "last_success_at": "2026-11-20T03:00:00+00:00", "last_error": "boom"}, nil
@@ -200,8 +206,43 @@ func TestSnapshots(t *testing.T) {
 	if s := body.Snapshots[2]; s.Service == nil || *s.Service != "web" {
 		t.Errorf("service %+v", s)
 	}
-	if s := body.Snapshots[0]; s.Service != nil || s.Paths == nil || s.Tags == nil {
+	if s := body.Snapshots[0]; s.Service != nil || s.Paths == nil || s.Tags == nil || s.ManifestMissing != nil {
 		t.Errorf("untagged %+v", s)
+	}
+	// web has a local backup.yaml; db lost its own and is still listed.
+	if s := body.Snapshots[2]; s.ManifestMissing == nil || *s.ManifestMissing {
+		t.Errorf("web %+v", s)
+	}
+	if s := body.Snapshots[1]; s.Service == nil || *s.Service != "db" || s.ManifestMissing == nil || !*s.ManifestMissing {
+		t.Errorf("db %+v", s)
+	}
+	if !strings.Contains(w.Body.String(), `"manifest_error":null`) {
+		t.Errorf("body %s", w.Body)
+	}
+}
+
+func TestSnapshotsListedWhenServicesRootCannotBeRead(t *testing.T) {
+	h, cookie, fake := statusHarness(t)
+	h.server.localServices = func(types.GlobalConfig) (map[string]bool, error) {
+		return nil, errs.Invalidf("control directory is group/world writable: /srv/stacks")
+	}
+	fake.Push(runner.Result{Stdout: resticSnapshots}, nil)
+	w := h.do(req{method: "GET", path: "/api/snapshots", cookie: cookie})
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var body struct {
+		Snapshots     []Snapshot
+		ManifestError *string `json:"manifest_error"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &body)
+	if len(body.Snapshots) != 3 || body.ManifestError == nil || !strings.Contains(*body.ManifestError, "writable") {
+		t.Fatalf("%s", w.Body)
+	}
+	for _, s := range body.Snapshots {
+		if s.ManifestMissing != nil {
+			t.Errorf("unknown state reported as known: %+v", s)
+		}
 	}
 }
 

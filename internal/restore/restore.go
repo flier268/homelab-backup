@@ -438,7 +438,9 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	if !manifest.ValidServiceName(service) {
 		return nil, errs.Invalidf("invalid service name from repository: %s", errs.Quote(service))
 	}
-	local, err := manifest.FindManifest(c, service, true)
+	// A new host may not have services_root yet: the snapshot then
+	// supplies the manifest and the service directory.
+	local, err := manifest.FindManifestAllowMissingRoot(c, service, true)
 	if err != nil {
 		return nil, err
 	}
@@ -748,7 +750,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	if args.Apply && truthy(c["services_root"]) {
 		var missing []string
 		for _, service := range selected {
-			found, err := manifest.FindManifest(c, service, false)
+			found, err := manifest.FindManifestAllowMissingRoot(c, service, false)
 			if err != nil {
 				return err
 			}

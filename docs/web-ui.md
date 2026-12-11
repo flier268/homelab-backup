@@ -22,7 +22,7 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 
 - **首次設定精靈**：`config.yaml` 尚未建立或仍是安裝時寫入的範例時，引導填寫 `host_id`、`services_root` 與備份目的地、設定 Restic 密碼與憑證、測試連線並視需要執行 `repo init`、建立第一個服務、執行首次備份與啟用排程。
 - **儀表板**：顯示主機與 repository 摘要、全域鎖狀態、各服務的排程／上次結果／下次執行／「逾期未成功」警示，以及四個 systemd timers 與網頁服務的狀態開關和最近 journal；`homelab-backup.timer` 需至少有一個服務成功備份過才能從網頁啟用，未啟用時會顯示醒目提醒。
-- **快照**：依服務篩選並列出主機在 Restic repository 中的 snapshots。查詢時使用 `--no-lock`、不取得全域鎖，因此備份進行中也能瀏覽；同時只會執行一個查詢，逾時為 60 秒。可對單一快照執行「下載還原」或「刪除」（可選擇立即 `prune`）。
+- **快照**：依服務篩選並列出主機在 Restic repository 中的 snapshots。本機沒有 `backup.yaml` 的服務快照也會列出並標示「缺少 backup.yaml」，勾選「只顯示缺少 backup.yaml」可只看這些快照（災難復原時用來找出要從快照重建的服務）。查詢時使用 `--no-lock`、不取得全域鎖，因此備份進行中也能瀏覽；同時只會執行一個查詢，逾時為 60 秒。可對單一快照執行「下載還原」或「刪除」（可選擇立即 `prune`）。
 - **任務**：從網頁啟動固定清單的維護任務，包含立即備份（全部或指定服務）、`validate`、測試／初始化／檢查 repository、`repo maintain`、`repo unlock` 與「下載還原」（只下載到 `restore_root`，不覆寫服務資料）。可即時查看輸出及取消執行中的任務。
 - **還原**：列出已下載到 `restore_root` 的還原複本，可執行「套用」（覆寫服務資料，並可勾選套用後啟動 Compose stack，相當於 `restore apply --start`）或「刪除」（相當於 `restore clean`）。
 - **排程**：集中查看並修改各服務的 `cron`、啟用狀態、`retry_after` 與 `max_lateness`，並預覽接下來 5 次執行時間（依伺服器時區計算）；儲存時只改寫 `schedule:` 區塊，保留 `backup.yaml` 其餘內容與註解。各服務的「立即執行」可手動備份，即使服務排程或 `homelab-backup.timer` 停用也能使用。

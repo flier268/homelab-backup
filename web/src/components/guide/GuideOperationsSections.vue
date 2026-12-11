@@ -12,6 +12,7 @@ sudo backupctl backup                                          # 備份全部啟
 sudo backupctl backup minecraft --allow-low-space              # 略過 staging 1 GiB 空間保護（run-due 不略過）
 sudo backupctl snapshots minecraft                             # 含唯讀 retention preview
 sudo backupctl snapshots --from-host OLD                       # 查詢其他主機快照
+sudo backupctl snapshots --missing-manifest                    # 只列出本機沒有 backup.yaml 的服務快照
 sudo backupctl snapshots delete minecraft 01234567 --prune --yes</code></pre>
     <p>所有來源 staging 完成才提交 Restic snapshot，任一來源失敗即跳過該服務並清除半成品；成功後立即清除 staging，不在本機保留副本。</p>
   </section>

@@ -489,6 +489,10 @@ func TestSnapshotHostArguments(t *testing.T) {
 	if a.cmd != "snapshots" || a.value("from-host", "") != "OLD" {
 		t.Fatalf("%+v", a)
 	}
+	a = mustParse(t, "snapshots", "--from-host", "OLD", "--missing-manifest")
+	if a.cmd != "snapshots" || !a.flag("missing-manifest") || a.value("from-host", "") != "OLD" {
+		t.Fatalf("%+v", a)
+	}
 	a = mustParse(t, "restore", "demo", "--from-host", "OLD", "--yes")
 	if a.cmd != "restore" || a.value("from-host", "") != "OLD" || !a.flag("yes") ||
 		!reflect.DeepEqual(a.list("services"), []string{"demo"}) {

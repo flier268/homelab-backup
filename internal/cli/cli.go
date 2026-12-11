@@ -62,7 +62,8 @@ var commands = map[string]commandFunc{
 	},
 	"run-due": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdRunDue(c) },
 	"snapshots": func(c types.GlobalConfig, a *args) error {
-		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service"), FromHost: a.value("from-host", "")})
+		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service"), FromHost: a.value("from-host", ""),
+			MissingManifest: a.flag("missing-manifest")})
 	},
 	"snapshots delete": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
