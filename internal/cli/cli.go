@@ -62,7 +62,8 @@ var commands = map[string]commandFunc{
 	},
 	"run-due": func(c types.GlobalConfig, _ *args) error { return maintenance.CmdRunDue(c) },
 	"snapshots": func(c types.GlobalConfig, a *args) error {
-		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service"), FromHost: a.value("from-host", "")})
+		return maintenance.CmdSnapshots(c, maintenance.SnapshotsArgs{Service: a.one("service"), FromHost: a.value("from-host", ""),
+			MissingManifest: a.flag("missing-manifest")})
 	},
 	"snapshots delete": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdDeleteSnapshot(c, restore.DeleteSnapshotArgs{
@@ -81,6 +82,11 @@ var commands = map[string]commandFunc{
 	"restore clean": func(c types.GlobalConfig, a *args) error {
 		return restore.CmdCleanupRestores(c, restore.CleanupRestoresArgs{
 			Targets: a.list("targets"), All: a.flag("all"), Yes: a.flag("yes"),
+		})
+	},
+	"restore install-manifest": func(c types.GlobalConfig, a *args) error {
+		return restore.CmdInstallManifest(c, restore.InstallManifestArgs{
+			Service: a.one("service"), RestoreDir: a.one("restore_dir"), SHA256: a.value("sha256", ""), Yes: a.flag("yes"),
 		})
 	},
 	"restore apply": func(c types.GlobalConfig, a *args) error {

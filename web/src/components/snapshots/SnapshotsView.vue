@@ -8,17 +8,32 @@ import { formatTime } from '../../domain/format'
 import { startTask } from '../../domain/tasks'
 import ConfirmDestructiveDialog from '../shared/ConfirmDestructiveDialog.vue'
 
-const services = ref<string[]>([])
+// Services with a local backup.yaml (dashboard) and services seen in the
+// repository: a service whose backup.yaml is lost is only in the latter.
+const localServices = ref<string[]>([])
+const repositoryServices = ref<string[]>([])
+const services = computed(() => [...new Set([...localServices.value, ...repositoryServices.value])].sort())
 const service = ref('')
 const snapshots = ref<Snapshot[]>([])
 const loaded = ref(false)
 const loading = ref(false)
 const error = ref('')
+const manifestError = ref('')
+// Show only the snapshots whose service has no backup.yaml under services_root.
+const onlyMissing = ref(false)
+
+const missingSnapshots = computed(() => snapshots.value.filter((s) => s.manifest_missing === true))
+const missingServices = computed(() => [...new Set(missingSnapshots.value.map((s) => s.service ?? ''))].sort())
+const visibleSnapshots = computed(() => (onlyMissing.value ? missingSnapshots.value : snapshots.value))
+const emptyText = computed(() => {
+  if (!loaded.value) return '載入中'
+  return onlyMissing.value ? '沒有缺少 backup.yaml 的快照' : '沒有快照'
+})
 
 async function loadServices(): Promise<void> {
   try {
     const dashboard = await apiRequest<Dashboard>('/api/dashboard', { poll: true })
-    services.value = dashboard.services.map((s) => s.service).sort()
+    localServices.value = dashboard.services.map((s) => s.service)
   } catch {
     // the list still works without the filter choices
   }
@@ -32,6 +47,9 @@ async function load(): Promise<void> {
     const result = await apiRequest<SnapshotList>(`/api/snapshots${query}`)
     // The server sorts newest first by instant (offsets may differ).
     snapshots.value = result.snapshots
+    manifestError.value = result.manifest_error ?? ''
+    const seen = result.snapshots.flatMap((s) => (s.service ? [s.service] : []))
+    repositoryServices.value = [...new Set([...repositoryServices.value, ...seen])]
     loaded.value = true
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
@@ -100,6 +118,9 @@ onMounted(() => {
         <h2>快照</h2>
       </div>
       <div class="inline-row">
+        <el-checkbox v-model="onlyMissing" border aria-label="只顯示缺少 backup.yaml">
+          只顯示缺少 backup.yaml<template v-if="loaded">（{{ missingSnapshots.length }}）</template>
+        </el-checkbox>
         <el-select v-model="service" placeholder="全部服務" style="width: 220px" aria-label="服務" @change="load">
           <el-option label="全部服務" value="" />
           <el-option v-for="name in services" :key="name" :label="name" :value="name" />
@@ -111,13 +132,36 @@ onMounted(() => {
       直接查詢 restic repository（不取得全域鎖，備份進行中也能瀏覽）；遠端 repository 可能需要數十秒。
     </p>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
+    <el-alert
+      v-if="manifestError"
+      title="無法讀取 services_root，無法判斷哪些快照缺少 backup.yaml"
+      :description="manifestError"
+      type="warning"
+      show-icon
+      :closable="false"
+    />
+    <el-alert
+      v-if="missingServices.length"
+      :title="`${missingServices.join('、')} 在 services_root 下沒有 backup.yaml`"
+      type="warning"
+      show-icon
+      :closable="false"
+    >
+      <p class="small">
+        這些快照仍可「下載還原」，每份快照都保存了當時的 <code>_meta/backup.yaml</code>。下載後請審核還原目錄中的
+        <code>_meta/backup.yaml</code>，以 root 安裝到 services_root 下的服務目錄（權限 0600），執行驗證後再到「還原」頁套用。
+      </p>
+    </el-alert>
     <section class="panel">
-      <el-table v-loading="loading" :data="snapshots" row-key="id" :empty-text="loaded ? '沒有快照' : '載入中'">
+      <el-table v-loading="loading" :data="visibleSnapshots" row-key="id" :empty-text="emptyText">
         <el-table-column label="時間" min-width="160">
           <template #default="{ row }">{{ formatTime(row.time) }}</template>
         </el-table-column>
         <el-table-column label="服務" min-width="140">
-          <template #default="{ row }">{{ row.service ?? '—' }}</template>
+          <template #default="{ row }">
+            {{ row.service ?? '—' }}
+            <el-tag v-if="row.manifest_missing" size="small" type="warning" class="snapshot-tag">缺少 backup.yaml</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="ID" width="110">
           <template #default="{ row }"><code>{{ row.short_id }}</code></template>

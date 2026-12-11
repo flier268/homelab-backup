@@ -25,11 +25,18 @@ type Snapshot struct {
 	Paths    []string `json:"paths"`
 	Tags     []string `json:"tags"`
 	Service  *string  `json:"service"`
+	// ManifestMissing is true when the snapshot's service has no backup.yaml
+	// below services_root (lost, or a new host during disaster recovery),
+	// false when it has one, and null for a snapshot without a service tag
+	// or when services_root could not be read.
+	ManifestMissing *bool `json:"manifest_missing"`
 }
 
 // handleSnapshots lists this host's snapshots, optionally of one service.
 // restic runs without the global lock (--no-lock), so the list works
-// while a backup runs; one listing at a time.
+// while a backup runs; one listing at a time. Every snapshot is listed,
+// also those of services without a local backup.yaml, which are marked
+// (manifest_missing) so that they can be found and restored.
 func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
 	service := r.URL.Query().Get("service")
 	if service != "" && !manifest.ValidServiceName(service) {
@@ -72,7 +79,25 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request, _ strin
 		writeErrorFrom(w, http.StatusBadGateway, "", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshots})
+	// The list does not depend on services_root: a problem there only
+	// leaves manifest_missing unknown.
+	var manifestError *string
+	if local, err := s.localServices(c); err != nil {
+		manifestError = ptr(err.Error())
+	} else {
+		markMissingManifests(snapshots, local)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshots, "manifest_error": manifestError})
+}
+
+// markMissingManifests sets ManifestMissing on every snapshot with a
+// service tag: whether local, the services with a backup.yaml, lacks it.
+func markMissingManifests(snapshots []Snapshot, local map[string]bool) {
+	for i := range snapshots {
+		if svc := snapshots[i].Service; svc != nil {
+			snapshots[i].ManifestMissing = ptr(!local[*svc])
+		}
+	}
 }
 
 // parseSnapshots decodes restic's JSON, newest first.

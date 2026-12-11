@@ -489,6 +489,10 @@ func TestSnapshotHostArguments(t *testing.T) {
 	if a.cmd != "snapshots" || a.value("from-host", "") != "OLD" {
 		t.Fatalf("%+v", a)
 	}
+	a = mustParse(t, "snapshots", "--from-host", "OLD", "--missing-manifest")
+	if a.cmd != "snapshots" || !a.flag("missing-manifest") || a.value("from-host", "") != "OLD" {
+		t.Fatalf("%+v", a)
+	}
 	a = mustParse(t, "restore", "demo", "--from-host", "OLD", "--yes")
 	if a.cmd != "restore" || a.value("from-host", "") != "OLD" || !a.flag("yes") ||
 		!reflect.DeepEqual(a.list("services"), []string{"demo"}) {
@@ -631,6 +635,14 @@ func TestDoubleDashReachesAServiceNamedLikeACommand(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 	if a = mustParse(t, "restore", "apply", "svc", "dir"); a.cmd != "restore apply" {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestRestoreInstallManifestArguments(t *testing.T) {
+	a := mustParse(t, "restore", "install-manifest", "svc", "/r/svc/20260101-000000-000000000", "--sha256", "abc", "--yes")
+	if a.cmd != "restore install-manifest" || a.one("service") != "svc" || a.one("restore_dir") != "/r/svc/20260101-000000-000000000" ||
+		a.value("sha256", "") != "abc" || !a.flag("yes") {
 		t.Fatalf("%+v", a)
 	}
 }

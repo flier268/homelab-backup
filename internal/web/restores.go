@@ -57,6 +57,28 @@ func (s *Server) handleRestores(w http.ResponseWriter, _ *http.Request, _ string
 	writeJSON(w, http.StatusOK, map[string]any{"restore_root": root, "restores": out})
 }
 
+// handleRestoreManifest is GET /api/restores/{service}/{id}/manifest: the
+// downloaded restore's _meta/backup.yaml, its SHA-256 and where "restore
+// install-manifest" would install it. Nothing is changed.
+func (s *Server) handleRestoreManifest(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {
+	service, id := r.PathValue("service"), r.PathValue("id")
+	if !manifest.ValidServiceName(service) || !tasks.RestoreIDRE.MatchString(id) {
+		writeError(w, http.StatusNotFound, "no such restore")
+		return
+	}
+	c, err := s.loadConfig()
+	if err != nil {
+		writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)
+		return
+	}
+	review, err := s.reviewManifest(c, service, filepath.Join(str(c["restore_root"]), service, id))
+	if err != nil {
+		writeErrorFrom(w, http.StatusUnprocessableEntity, "cannot read the restore's backup.yaml: ", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, review)
+}
+
 // handleUnitLog is GET /api/units/{unit}/log?lines=N: the unit's recent
 // journal (a timer's log is its service's).
 func (s *Server) handleUnitLog(w http.ResponseWriter, r *http.Request, _ string, _ auth.Session) {

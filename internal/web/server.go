@@ -17,6 +17,7 @@ import (
 	"github.com/flier268/homelab-backup/internal/lock"
 	"github.com/flier268/homelab-backup/internal/manifest"
 	"github.com/flier268/homelab-backup/internal/restic"
+	"github.com/flier268/homelab-backup/internal/restore"
 	"github.com/flier268/homelab-backup/internal/runner"
 	"github.com/flier268/homelab-backup/internal/types"
 	"github.com/flier268/homelab-backup/internal/web/auth"
@@ -43,9 +44,15 @@ type Server struct {
 	loadConfig func() (types.GlobalConfig, error)
 	now        func() time.Time
 	manifests  func(types.GlobalConfig, bool, func(string, error)) ([]types.ServiceManifest, error)
-	loadState  backupstate.StateLoader
-	lockHolder func(string) (*lock.HolderInfo, error)
-	resticEnv  func(types.GlobalConfig) (map[string]string, error)
+	// localServices is the set of service IDs with a backup.yaml below
+	// services_root (manifest.LocalServices).
+	localServices func(types.GlobalConfig) (map[string]bool, error)
+	// reviewManifest reads a downloaded restore's _meta/backup.yaml
+	// (restore.ReviewRestoredManifest).
+	reviewManifest func(c types.GlobalConfig, service, restoreDir string) (restore.ManifestReview, error)
+	loadState      backupstate.StateLoader
+	lockHolder     func(string) (*lock.HolderInfo, error)
+	resticEnv      func(types.GlobalConfig) (map[string]string, error)
 
 	tasks    *tasks.Store
 	executor tasks.Executor // nil: tasks are unavailable, see executorProblem
@@ -95,10 +102,13 @@ func NewServer(settings Settings, passwordPath string, static fs.FS, logOut io.W
 		loadConfig: loadConfig,
 		now:        time.Now,
 		manifests:  manifest.Manifests,
-		loadState:  backupstate.LoadState,
-		lockHolder: lock.Holder,
-		resticEnv:  restic.Env,
-		tasks:      tasks.NewStore(filepath.Join(StateDir, "tasks")),
+		// The snapshot list marks snapshots whose service lost its backup.yaml.
+		localServices:  manifest.LocalServices,
+		reviewManifest: restore.ReviewRestoredManifest,
+		loadState:      backupstate.LoadState,
+		lockHolder:     lock.Holder,
+		resticEnv:      restic.Env,
+		tasks:          tasks.NewStore(filepath.Join(StateDir, "tasks")),
 
 		executorProblem: "this server was started without a task executor",
 		configPath:      config.CFG,
@@ -172,6 +182,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/inventory", s.authed(s.handleInventory))
 	mux.Handle("GET /api/compose", s.authed(s.handleCompose))
 	mux.Handle("GET /api/restores", s.authed(s.handleRestores))
+	mux.Handle("GET /api/restores/{service}/{id}/manifest", s.authed(s.handleRestoreManifest))
 	mux.Handle("GET /api/units/{unit}/log", s.authed(s.handleUnitLog))
 	mux.Handle("GET /api/rclone/providers", s.authed(s.handleRcloneProviders))
 	mux.Handle("GET /api/rclone/wizard", s.authed(s.handleWizardGet))

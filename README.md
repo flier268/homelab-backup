@@ -119,16 +119,17 @@ sudo backupctl repo test && sudo backupctl snapshots   # 接回既有 repository
 
 ```bash
 sudo backupctl snapshots --from-host OLD
+sudo backupctl snapshots --from-host OLD --missing-manifest   # 只列出本機還沒有 backup.yaml 的服務
 sudo backupctl restore minecraft --from-host OLD --yes   # 僅下載（或用 --all 下載全部）
 
-# 審核 _meta/backup.yaml 後安裝為受保護的本機 manifest，驗證後套用
-sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
-sudo install -o root -g root -m 0600 \
-  /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
-  /srv/stacks/minecraft/backup.yaml
+# 審核 _meta/backup.yaml 後安裝為受保護的本機 manifest（不覆寫既有檔案），驗證後套用
+sudo less /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml
+sudo backupctl restore install-manifest minecraft /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --yes
 sudo backupctl validate
 sudo backupctl restore apply minecraft /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --start --yes
 ```
+
+Web UI 也能完成整個流程：「快照」頁勾選「只顯示缺少 backup.yaml」並「下載還原」，再到「還原」頁按「審核 backup.yaml」檢查內容、安裝，最後「套用」。
 
 ## 升級與解除安裝
 

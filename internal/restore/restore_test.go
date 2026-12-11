@@ -886,3 +886,38 @@ func TestEndOfInputExternalName(t *testing.T) {
 		t.Fatalf("external name %q, want EOFError", got)
 	}
 }
+
+// Disaster recovery on a new host: config.yaml is back, but services_root
+// does not exist yet. A download still prepares the snapshot's manifest
+// for the recorded service directory and creates nothing there.
+func TestDownloadWithoutServicesRootUsesSnapshotManifest(t *testing.T) {
+	quiet(t)
+	root := t.TempDir()
+	services := filepath.Join(root, "services")
+	restored := filepath.Join(root, "restored")
+	writeFile(t, filepath.Join(restored, "_meta", "backup.yaml"), advantManifest)
+	writeInventory(t, restored, "advent-plus", "Minecraft/Advent Plus", nil)
+	m, err := PrepareRestoredManifest(types.GlobalConfig{"services_root": services}, "advent-plus", restored, "ask")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m["_path"] != filepath.Join(services, "Minecraft", "Advent Plus", "backup.yaml") ||
+		m["_restore_manifest_requested"] != true || m["_snapshot_manifest"] != filepath.Join(restored, "_meta", "backup.yaml") {
+		t.Fatalf("manifest = %v", m)
+	}
+	if lexists(services) {
+		t.Fatal("services_root was created by a download")
+	}
+}
+
+func TestMissingServicesRootRejectsCombinedApplyWithInstructions(t *testing.T) {
+	_, errOut := quiet(t)
+	root := t.TempDir()
+	commandSeams(t, "one")
+	calls := recordRestoreOne(t, root, nil)
+	err := CmdRestore(types.GlobalConfig{"host_id": "host", "services_root": filepath.Join(root, "services")},
+		RestoreArgs{All: true, Yes: true, Apply: true, Snapshot: "latest"})
+	if !isExit(err) || !strings.Contains(errOut.String(), "requires a protected local manifest for: one") || len(*calls) != 0 {
+		t.Fatalf("err = %v, stderr %q, calls %v", err, errOut, *calls)
+	}
+}

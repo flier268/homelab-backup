@@ -30,6 +30,9 @@ type taskRequest struct {
 	// restore-apply: the downloaded restore and whether to start the stack.
 	RestoreID string `json:"restore_id"`
 	Start     bool   `json:"start"`
+	// restore-install-manifest: the reviewed manifest's digest (and
+	// restore_id).
+	SHA256 string `json:"sha256"`
 	// snapshot-delete: reclaim space at once.
 	Prune bool `json:"prune"`
 	// restore-clean: SERVICE/RESTORE_ID targets, or ["all"].
@@ -89,8 +92,8 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request, _ stri
 	client := clientAddress(r)
 	now := s.now()
 	spec := tasks.Spec{ID: tasks.NewID(now), Kind: req.Kind, Services: req.Services, Snapshot: req.Snapshot,
-		DryRun: req.DryRun, Start: req.Start, Prune: req.Prune, Targets: req.Targets, CreatedAt: now, Client: client}
-	if req.Kind == tasks.RestoreApply && len(req.Services) == 1 {
+		DryRun: req.DryRun, Start: req.Start, Prune: req.Prune, Targets: req.Targets, SHA256: req.SHA256, CreatedAt: now, Client: client}
+	if (req.Kind == tasks.RestoreApply || req.Kind == tasks.RestoreInstallManifest) && len(req.Services) == 1 {
 		c, err := s.loadConfig()
 		if err != nil {
 			writeErrorFrom(w, http.StatusServiceUnavailable, "the configuration cannot be loaded: ", err)

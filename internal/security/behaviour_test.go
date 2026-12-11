@@ -671,3 +671,22 @@ func TestAtomicWriteFileReplacesContentWithAPrivateFile(t *testing.T) {
 		t.Fatal("write into a missing directory succeeded")
 	}
 }
+
+func TestAtomicCreateFileNeverReplacesAFile(t *testing.T) {
+	dir := tempDir(t)
+	path := filepath.Join(dir, "backup.yaml")
+	if err := AtomicCreateFile(path, []byte("service: a\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "service: a\n" || stat(t, path).Mode&0o7777 != 0o600 {
+		t.Fatalf("content %q mode %o", got, stat(t, path).Mode&0o7777)
+	}
+	wantError(t, AtomicCreateFile(path, []byte("service: b\n")), errs.Exists, "")
+	if got, _ := os.ReadFile(path); string(got) != "service: a\n" {
+		t.Fatalf("existing file replaced: %q", got)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("temporary file left behind: %v", entries)
+	}
+}

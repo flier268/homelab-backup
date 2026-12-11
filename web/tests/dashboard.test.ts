@@ -92,6 +92,63 @@ describe('SnapshotsView', () => {
     wrapper.unmount()
   })
 
+  it('lists snapshots of services without a backup.yaml and filters them', async () => {
+    signedInApi({
+      'GET /api/snapshots': () => ({
+        status: 200,
+        body: {
+          manifest_error: null,
+          snapshots: [
+            { id: 'c'.repeat(64), short_id: 'cccccccc', time: '2026-12-03T03:00:00Z', hostname: 'server-a', paths: ['/x'], tags: ['service:minecraft'], service: 'minecraft', manifest_missing: true },
+            { id: 'b'.repeat(64), short_id: 'bbbbbbbb', time: '2026-12-02T03:00:00Z', hostname: 'server-a', paths: ['/x'], tags: ['service:gitea'], service: 'gitea', manifest_missing: false },
+            { id: 'a'.repeat(64), short_id: 'aaaaaaaa', time: '2026-12-01T03:00:00Z', hostname: 'server-a', paths: ['/x'], tags: [], service: null, manifest_missing: null },
+          ],
+        },
+      }),
+    })
+    const wrapper = mount(SnapshotsView, { global: { plugins: [ElementPlus] }, attachTo: document.body })
+    await flushPromises()
+    let text = wrapper.text()
+    // Every snapshot is listed; the one without a backup.yaml is marked.
+    expect(text).toContain('cccccccc')
+    expect(text).toContain('bbbbbbbb')
+    expect(text).toContain('aaaaaaaa')
+    expect(text).toContain('缺少 backup.yaml')
+    expect(text).toContain('minecraft 在 services_root 下沒有 backup.yaml')
+    expect(text).toContain('只顯示缺少 backup.yaml（1）')
+    // It can still be downloaded.
+    expect(wrapper.findAll('button').filter((b) => b.text() === '下載還原')).toHaveLength(2)
+    // The repository's services join the service filter.
+    await wrapper.find('.el-select').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('minecraft')
+
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    text = wrapper.text()
+    expect(text).toContain('cccccccc')
+    expect(text).not.toContain('bbbbbbbb')
+    expect(text).not.toContain('aaaaaaaa')
+    wrapper.unmount()
+  })
+
+  it('says when services_root cannot be read', async () => {
+    signedInApi({
+      'GET /api/snapshots': () => ({
+        status: 200,
+        body: { manifest_error: 'control directory is group/world writable: /srv/stacks', snapshots: [] },
+      }),
+    })
+    const wrapper = mount(SnapshotsView, { global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('無法判斷哪些快照缺少 backup.yaml')
+    expect(wrapper.text()).toContain('group/world writable')
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('沒有缺少 backup.yaml 的快照')
+    wrapper.unmount()
+  })
+
   it('explains a busy listing', async () => {
     signedInApi({ 'GET /api/snapshots': () => ({ status: 409, body: { error: 'busy' } }) })
     const wrapper = mount(SnapshotsView, { global: { plugins: [ElementPlus] } })

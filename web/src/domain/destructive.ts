@@ -1,4 +1,5 @@
-// Destructive tasks (restore-apply, snapshot-delete, restore-clean): the
+// Destructive tasks (restore-apply, snapshot-delete, restore-clean,
+// restore-install-manifest): the
 // request bodies, the word the user must type (internal/web confirmWord)
 // and what each API error means in the confirmation dialog.
 
@@ -55,6 +56,23 @@ export function snapshotDeleteRequest(
   }
 }
 
+/** Installs the reviewed _meta/backup.yaml (sha256) of a downloaded restore. */
+export function restoreInstallManifestRequest(
+  service: string,
+  restoreId: string,
+  sha256: string,
+  c: Confirmation,
+): DestructiveRequest {
+  return {
+    kind: 'restore-install-manifest',
+    services: [service],
+    restore_id: restoreId,
+    sha256,
+    confirm: c.confirm.trim(),
+    admin_password: '',
+  }
+}
+
 /** targets: SERVICE/RESTORE_ID entries, or null for every restore. */
 export function restoreCleanRequest(targets: string[] | null, c: Confirmation): DestructiveRequest {
   return {
@@ -67,13 +85,17 @@ export function restoreCleanRequest(targets: string[] | null, c: Confirmation): 
 
 /**
  * The backupctl arguments the server will run (internal/web/tasks Argv).
- * restoreDir is the restore's path (restore-apply), when known.
+ * restoreDir is the restore's path (restore-apply, restore-install-manifest),
+ * when known.
  */
 export function destructiveArgv(request: DestructiveRequest, restoreDir?: string): string[] {
   switch (request.kind) {
     case 'restore-apply':
       return ['restore', 'apply', request.services[0], restoreDir ?? `RESTORE_ROOT/${request.services[0]}/${request.restore_id}`, '--yes',
         ...(request.start ? ['--start'] : [])]
+    case 'restore-install-manifest':
+      return ['restore', 'install-manifest', request.services[0],
+        restoreDir ?? `RESTORE_ROOT/${request.services[0]}/${request.restore_id}`, '--sha256', request.sha256, '--yes']
     case 'snapshot-delete':
       return ['snapshots', 'delete', request.services[0], request.snapshot, '--yes', ...(request.prune ? ['--prune'] : [])]
     case 'restore-clean':

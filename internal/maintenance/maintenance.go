@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -609,8 +610,13 @@ func CmdRunDue(c types.GlobalConfig) error {
 		})
 }
 
-// SnapshotsArgs are the arguments of "backupctl snapshots"; Service may be "".
-type SnapshotsArgs struct{ Service, FromHost string }
+// SnapshotsArgs are the arguments of "backupctl snapshots"; Service may be
+// "". MissingManifest lists only the snapshots of services that have no
+// backup.yaml below services_root.
+type SnapshotsArgs struct {
+	Service, FromHost string
+	MissingManifest   bool
+}
 
 // CmdSnapshots lists restic snapshots for the selected host. For a local host
 // and one service, it also shows a retention preview. A CommandError from
@@ -624,6 +630,12 @@ func CmdSnapshots(c types.GlobalConfig, args SnapshotsArgs) error {
 	host := args.FromHost
 	if host == "" {
 		host = localHost
+	}
+	if args.MissingManifest {
+		if args.Service != "" {
+			return errs.Die("--missing-manifest lists every service; do not name a service")
+		}
+		return snapshotsMissingManifest(c, env, host, host != localHost)
 	}
 	cmd := []string{"restic", "snapshots", "--host", host}
 	if args.Service != "" {
@@ -650,6 +662,61 @@ func CmdSnapshots(c types.GlobalConfig, args SnapshotsArgs) error {
 	printf("\n== Retention preview: %s ==\n", args.Service)
 	_, err = run(backup.RetentionCmd(c, m, false, true), runner.Options{Env: env})
 	return err
+}
+
+// snapshotsMissingManifest lists host's snapshots of the services that have
+// no backup.yaml below services_root: lost, or not installed yet on a new
+// host during disaster recovery. Such a snapshot can still be downloaded;
+// its _meta/backup.yaml is the manifest to review and install.
+func snapshotsMissingManifest(c types.GlobalConfig, env map[string]string, host string, otherHost bool) error {
+	local, err := localServices(c)
+	if err != nil {
+		return err
+	}
+	res, err := run([]string{"restic", "snapshots", "--json", "--host", host}, runner.Options{Env: env, Capture: true})
+	if err != nil {
+		return err
+	}
+	stdout := strings.TrimSpace(res.Stdout)
+	if stdout == "" {
+		stdout = "[]"
+	}
+	var snapshots []struct {
+		Tags []string `json:"tags"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &snapshots); err != nil {
+		return errs.Errorf(errs.Failed, "invalid JSON from restic snapshots: %w", err)
+	}
+	var missing []string
+	for _, snapshot := range snapshots {
+		for _, tag := range snapshot.Tags {
+			if name, ok := strings.CutPrefix(tag, "service:"); ok && manifest.ValidServiceName(name) && !local[name] {
+				missing = append(missing, name)
+			}
+		}
+	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	root := str(c["services_root"])
+	if len(missing) == 0 {
+		printf("Every service with snapshots on host %s has a backup.yaml under %s.\n", host, root)
+		return nil
+	}
+	printf("Services with snapshots on host %s but no backup.yaml under %s: %s\n\n", host, root, strings.Join(missing, ", "))
+	cmd := []string{"restic", "snapshots", "--host", host}
+	for _, name := range missing {
+		cmd = append(cmd, "--tag", "service:"+name)
+	}
+	if _, err := run(cmd, runner.Options{Env: env}); err != nil {
+		return err
+	}
+	from := ""
+	if otherHost {
+		from = " --from-host " + host
+	}
+	printf("\nDownload one with: backupctl restore SERVICE%s --yes\n"+
+		"Then review its _meta/backup.yaml, install it under services_root, run backupctl validate and backupctl restore apply.\n", from)
+	return nil
 }
 
 // MaintenanceArgs are the arguments of "backupctl repo maintain".

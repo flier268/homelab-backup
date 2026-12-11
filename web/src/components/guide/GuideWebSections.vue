@@ -6,8 +6,8 @@
       <thead><tr><th>頁面</th><th>主要功能</th></tr></thead>
       <tbody>
         <tr><td>儀表板</td><td>主機與 repository 狀態、全域鎖、各服務排程／上次結果／逾期警示、四個 systemd timers 開關與 journal 檢視。</td></tr>
-        <tr><td>快照</td><td>依服務篩選查詢 snapshots（使用 <code>--no-lock</code>，備份中也可瀏覽，60 秒逾時），並提供「下載還原」與刪除（可選 <code>prune</code>）。</td></tr>
-        <tr><td>還原</td><td>檢視已下載至 <code>restore_root</code> 的複本，執行「套用」（可勾選啟動 Compose stack）或「刪除」。</td></tr>
+        <tr><td>快照</td><td>依服務篩選查詢 snapshots（使用 <code>--no-lock</code>，備份中也可瀏覽，60 秒逾時），並提供「下載還原」與刪除（可選 <code>prune</code>）。本機沒有 <code>backup.yaml</code> 的服務快照會標示「缺少 backup.yaml」，可勾選「只顯示缺少 backup.yaml」篩選。</td></tr>
+        <tr><td>還原</td><td>檢視已下載至 <code>restore_root</code> 的複本，執行「套用」（可勾選啟動 Compose stack）或「刪除」。本機沒有 <code>backup.yaml</code> 的服務可先「審核 backup.yaml」：檢查快照內容後安裝，再套用。</td></tr>
         <tr><td>任務</td><td>即時查看與取消任務輸出；涵蓋立即備份、<code>validate</code>、repository 測試／初始化／檢查／維護／解鎖與下載還原。</td></tr>
         <tr><td>排程</td><td>修改各服務 <code>cron</code>、啟用狀態、<code>retry_after</code>、<code>max_lateness</code> 並預覽接下來 5 次執行時間（只改 <code>schedule:</code> 區塊、保留註解），支援單一服務「立即執行」。</td></tr>
         <tr><td>儲存</td><td>管理 Restic 密碼（接回既有 repository 用，不更改 repository 金鑰）、<code>repository_env_file</code> 憑證與 <code>rclone</code> remote 精靈。</td></tr>

@@ -30,14 +30,21 @@ const (
 	RestoreApply   Kind = "restore-apply"
 	SnapshotDelete Kind = "snapshot-delete"
 	RestoreClean   Kind = "restore-clean"
+	// RestoreInstallManifest installs a downloaded restore's reviewed
+	// _meta/backup.yaml as a service's missing local manifest.
+	RestoreInstallManifest Kind = "restore-install-manifest"
 )
 
 // Kinds lists every kind, in the order the UI offers them.
 var Kinds = []Kind{Backup, Validate, RepoTest, RepoCheck, RepoMaintain, RepoUnlock, RepoInit, Restore,
-	RestoreApply, SnapshotDelete, RestoreClean}
+	RestoreApply, SnapshotDelete, RestoreClean, RestoreInstallManifest}
 
-// Destructive reports whether k replaces or deletes data.
-func Destructive(k Kind) bool { return k == RestoreApply || k == SnapshotDelete || k == RestoreClean }
+// Destructive reports whether k replaces or deletes data, or installs a
+// manifest that decides what a restore replaces: the server asks for the
+// administrator and a typed confirmation first.
+func Destructive(k Kind) bool {
+	return k == RestoreApply || k == SnapshotDelete || k == RestoreClean || k == RestoreInstallManifest
+}
 
 // ReadOnly reports whether a kind only reads: such tasks may run next to
 // others. Every other kind takes the global lock or writes the repository,
@@ -51,9 +58,13 @@ type Spec struct {
 	Services []string `json:"services,omitempty"`
 	Snapshot string   `json:"snapshot,omitempty"`
 	DryRun   bool     `json:"dry_run,omitempty"`
-	// RestoreDir is restore_root/SERVICE/RESTORE_ID (restore-apply; the
-	// server fills it in from the configuration).
+	// RestoreDir is restore_root/SERVICE/RESTORE_ID (restore-apply,
+	// restore-install-manifest; the server fills it in from the
+	// configuration).
 	RestoreDir string `json:"restore_dir,omitempty"`
+	// SHA256 is the digest of the manifest the user reviewed
+	// (restore-install-manifest).
+	SHA256 string `json:"sha256,omitempty"`
 	// Start starts the Compose stack after restore-apply.
 	Start bool `json:"start,omitempty"`
 	// Prune reclaims space right after snapshot-delete.
@@ -68,6 +79,7 @@ type Spec struct {
 var (
 	idRE       = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}-[0-9a-f]{8}$`)
 	snapshotRE = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+	sha256RE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	// RestoreIDRE is the name of a downloaded restore (restore.restoreIDRE).
 	RestoreIDRE = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]{9}$`)
 )
@@ -89,14 +101,15 @@ func (s Spec) Check() error {
 			return errs.Invalidf("invalid service name %q", svc)
 		}
 	}
-	oneService := s.Kind == Restore || s.Kind == RestoreApply || s.Kind == SnapshotDelete
+	withRestoreDir := s.Kind == RestoreApply || s.Kind == RestoreInstallManifest
+	oneService := s.Kind == Restore || withRestoreDir || s.Kind == SnapshotDelete
 	if len(s.Services) > 0 && s.Kind != Backup && !oneService {
 		return errs.Invalidf("%s does not take services", s.Kind)
 	}
 	if oneService && len(s.Services) != 1 {
 		return errs.Invalidf("%s takes exactly one service", s.Kind)
 	}
-	if s.RestoreDir != "" && s.Kind != RestoreApply {
+	if s.RestoreDir != "" && !withRestoreDir {
 		return errs.Invalidf("%s does not take restore_dir", s.Kind)
 	}
 	if s.Start && s.Kind != RestoreApply {
@@ -105,11 +118,17 @@ func (s Spec) Check() error {
 	if s.Prune && s.Kind != SnapshotDelete {
 		return errs.Invalidf("%s does not take prune", s.Kind)
 	}
+	if s.SHA256 != "" && s.Kind != RestoreInstallManifest {
+		return errs.Invalidf("%s does not take sha256", s.Kind)
+	}
 	if len(s.Targets) > 0 && s.Kind != RestoreClean {
 		return errs.Invalidf("%s does not take targets", s.Kind)
 	}
 	switch s.Kind {
-	case RestoreApply:
+	case RestoreApply, RestoreInstallManifest:
+		if s.Kind == RestoreInstallManifest && !sha256RE.MatchString(s.SHA256) {
+			return errs.Invalidf("sha256 must be the 64 character hexadecimal SHA-256 of the reviewed manifest")
+		}
 		if !filepath.IsAbs(s.RestoreDir) || !RestoreIDRE.MatchString(filepath.Base(s.RestoreDir)) ||
 			filepath.Base(filepath.Dir(s.RestoreDir)) != s.Services[0] {
 			return errs.Invalidf("restore_dir must be RESTORE_ROOT/%s/RESTORE_ID", s.Services[0])
@@ -182,6 +201,8 @@ func Argv(s Spec) []string {
 			argv = append(argv, "--start")
 		}
 		return argv
+	case RestoreInstallManifest:
+		return []string{"restore", "install-manifest", s.Services[0], s.RestoreDir, "--sha256", s.SHA256, "--yes"}
 	case SnapshotDelete:
 		argv := []string{"snapshots", "delete", s.Services[0], s.Snapshot, "--yes"}
 		if s.Prune {

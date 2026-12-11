@@ -429,45 +429,59 @@ func selectServicesInteractively(services []string) ([]string, bool, error) {
 
 func restoredManifestPath(root string) string { return joinPath(root, "_meta", "backup.yaml") }
 
+// restoredManifestLocation returns the service's local manifest (nil when
+// it has none) and the service directory, absolute and relative to
+// services_root, that the restore in root belongs to: the local
+// manifest's, else the one recorded in the restore's inventory.
+func restoredManifestLocation(c types.GlobalConfig, service, root string) (types.ServiceManifest, string, string, error) {
+	if !manifest.ValidServiceName(service) {
+		return nil, "", "", errs.Invalidf("invalid service name from repository: %s", errs.Quote(service))
+	}
+	// A new host may not have services_root yet: the snapshot then
+	// supplies the manifest and the service directory.
+	local, err := manifest.FindManifestAllowMissingRoot(c, service, true)
+	if err != nil {
+		return nil, "", "", err
+	}
+	servicesRoot, err := security.LexicalAbsolute(str(c["services_root"]))
+	if err != nil {
+		return nil, "", "", err
+	}
+	var serviceDir, relativeDir string
+	if local != nil {
+		if serviceDir, err = security.LexicalAbsolute(str(local["_dir"])); err != nil {
+			return nil, "", "", err
+		}
+		relativeDir = joinPath(str(local["_relative_dir"]))
+	} else {
+		inv, err := LoadRestoreInventory(root, "")
+		if err != nil {
+			return nil, "", "", err
+		}
+		if relativeDir, err = RestoreInventoryServiceDirectory(inv, service); err != nil {
+			return nil, "", "", err
+		}
+		if serviceDir, err = security.LexicalAbsolute(joinPath(servicesRoot, relativeDir)); err != nil {
+			return nil, "", "", err
+		}
+	}
+	if inside, err := security.PathContains(servicesRoot, serviceDir); err != nil {
+		return nil, "", "", err
+	} else if !inside {
+		return nil, "", "", errs.Invalidf("restored service directory escapes services_root: %s", serviceDir)
+	}
+	return local, serviceDir, relativeDir, nil
+}
+
 // PrepareRestoredManifest returns the manifest an
 // apply of the restore in root uses, either the local one or (by policy
 // "restore", "keep" or "ask") the snapshot's _meta/backup.yaml placed at the
 // local service directory.
 func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string) (types.ServiceManifest, error) {
 	source := restoredManifestPath(root)
-	if !manifest.ValidServiceName(service) {
-		return nil, errs.Invalidf("invalid service name from repository: %s", errs.Quote(service))
-	}
-	local, err := manifest.FindManifest(c, service, true)
+	_, serviceDir, relativeDir, err := restoredManifestLocation(c, service, root)
 	if err != nil {
 		return nil, err
-	}
-	servicesRoot, err := security.LexicalAbsolute(str(c["services_root"]))
-	if err != nil {
-		return nil, err
-	}
-	var serviceDir, relativeDir string
-	if local != nil {
-		if serviceDir, err = security.LexicalAbsolute(str(local["_dir"])); err != nil {
-			return nil, err
-		}
-		relativeDir = joinPath(str(local["_relative_dir"]))
-	} else {
-		inv, err := LoadRestoreInventory(root, "")
-		if err != nil {
-			return nil, err
-		}
-		if relativeDir, err = RestoreInventoryServiceDirectory(inv, service); err != nil {
-			return nil, err
-		}
-		if serviceDir, err = security.LexicalAbsolute(joinPath(servicesRoot, relativeDir)); err != nil {
-			return nil, err
-		}
-	}
-	if inside, err := security.PathContains(servicesRoot, serviceDir); err != nil {
-		return nil, err
-	} else if !inside {
-		return nil, errs.Invalidf("restored service directory escapes services_root: %s", serviceDir)
 	}
 	target := joinPath(serviceDir, "backup.yaml")
 	_, statErr := os.Stat(target)
@@ -495,13 +509,29 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	if err != nil {
 		return nil, err
 	}
+	m, err := parseRestoredManifest(text, manifestSource, service, serviceDir, relativeDir)
+	if err != nil {
+		return nil, err
+	}
+	m["_snapshot_manifest"] = source
+	m["_restore_manifest_requested"] = restoreIt
+	if !restoreIt {
+		fmt.Fprintf(stdio.Out, "Keeping local manifest: %s\n", target)
+	}
+	return m, nil
+}
+
+// parseRestoredManifest parses and validates the manifest text read from
+// origin as the manifest of service at serviceDir/backup.yaml.
+func parseRestoredManifest(text, origin, service, serviceDir, relativeDir string) (types.ServiceManifest, error) {
+	target := joinPath(serviceDir, "backup.yaml")
 	value, err := config.ParseYAML(text)
 	if err != nil {
-		return nil, errs.Errorf(errs.Invalid, "%s: invalid manifest YAML: %w", manifestSource, err)
+		return nil, errs.Errorf(errs.Invalid, "%s: invalid manifest YAML: %w", origin, err)
 	}
 	m, ok := value.(map[string]any)
 	if !ok {
-		return nil, errs.Invalidf("%s: manifest must be a mapping", manifestSource)
+		return nil, errs.Invalidf("%s: manifest must be a mapping", origin)
 	}
 	m["_path"] = target
 	m["_dir"] = serviceDir
@@ -511,11 +541,6 @@ func PrepareRestoredManifest(c types.GlobalConfig, service, root, policy string)
 	}
 	if err := manifest.ValidateManifest(m); err != nil {
 		return nil, err
-	}
-	m["_snapshot_manifest"] = source
-	m["_restore_manifest_requested"] = restoreIt
-	if !restoreIt {
-		fmt.Fprintf(stdio.Out, "Keeping local manifest: %s\n", target)
 	}
 	return m, nil
 }
@@ -748,7 +773,7 @@ func CmdRestore(c types.GlobalConfig, args RestoreArgs) error {
 	if args.Apply && truthy(c["services_root"]) {
 		var missing []string
 		for _, service := range selected {
-			found, err := manifest.FindManifest(c, service, false)
+			found, err := manifest.FindManifestAllowMissingRoot(c, service, false)
 			if err != nil {
 				return err
 			}

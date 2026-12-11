@@ -119,6 +119,16 @@ func AtomicWriteFile(path string, data []byte) error {
 	}, nil, false)
 }
 
+// AtomicCreateFile is AtomicWriteFile for a path that must not exist yet:
+// it publishes with linkat, so an existing (or racing) file is never
+// replaced and the error is Exists.
+func AtomicCreateFile(path string, data []byte) error {
+	return publish(path, func(fd int) error {
+		_, err := fdWriter(fd).Write(data)
+		return err
+	}, nil, true)
+}
+
 // ReadJSON decodes one JSON document into v. Numbers decoded into
 // interface values become json.Number, so integers keep their exact value
 // and stay integers through a load-modify-save cycle (callers validate

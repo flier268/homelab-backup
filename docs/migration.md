@@ -59,7 +59,7 @@ sudo ./backupctl-linux-amd64 install   # aarch64 請改用 backupctl-linux-arm64
 | `docs` | `web url` |
 
 > [!NOTE]
-> 若服務 ID 剛好是 `delete`、`apply` 或 `clean`，在 `snapshots delete`、`restore apply`、`restore clean` 會被視為子指令；請改用 `--` 分隔，例如 `backupctl snapshots -- delete` 或 `backupctl restore -- apply`。
+> 若服務 ID 剛好是 `delete`、`apply`、`clean` 或 `install-manifest`，在 `snapshots delete`、`restore apply`、`restore clean`、`restore install-manifest` 會被視為子指令；請改用 `--` 分隔，例如 `backupctl snapshots -- delete` 或 `backupctl restore -- apply`。
 
 ### 4. 設定檔與相容欄位清理
 

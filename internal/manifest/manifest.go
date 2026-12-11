@@ -1,7 +1,9 @@
 package manifest
 
 import (
+	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -288,6 +290,49 @@ func FindManifest(c types.GlobalConfig, name string, includeDisabled bool) (type
 		return nil, nil
 	}
 	return matches[0], nil
+}
+
+// servicesRootMissing reports whether services_root does not exist yet, as
+// on a new host during disaster recovery. The parts of the path that do
+// exist must still be protected control directories.
+func servicesRootMissing(c types.GlobalConfig) (bool, error) {
+	root, _ := c["services_root"].(string)
+	p, err := security.ValidateControlDirectory(root, true)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.Lstat(p)
+	return errors.Is(err, fs.ErrNotExist), nil
+}
+
+// FindManifestAllowMissingRoot is FindManifest, except that a services_root
+// that does not exist yet has no manifests instead of being an error. A
+// download-only restore uses it: the snapshot's _meta/backup.yaml is what
+// a new host has before the service directory exists.
+func FindManifestAllowMissingRoot(c types.GlobalConfig, name string, includeDisabled bool) (types.ServiceManifest, error) {
+	if missing, err := servicesRootMissing(c); err != nil || missing {
+		return nil, err
+	}
+	return FindManifest(c, name, includeDisabled)
+}
+
+// LocalServices returns the service IDs that have a backup.yaml below
+// services_root: disabled services and duplicate IDs included, files whose
+// service ID cannot be read left out. A services_root that does not exist
+// yet has none.
+func LocalServices(c types.GlobalConfig) (map[string]bool, error) {
+	out := map[string]bool{}
+	if missing, err := servicesRootMissing(c); err != nil || missing {
+		return out, err
+	}
+	s, err := manifestScan(c)
+	if err != nil {
+		return nil, err
+	}
+	for name := range s.byService {
+		out[name] = true
+	}
+	return out, nil
 }
 
 // Manifest returns the one enabled manifest for a service ID, or an

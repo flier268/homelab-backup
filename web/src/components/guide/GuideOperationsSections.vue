@@ -12,6 +12,7 @@ sudo backupctl backup                                          # 備份全部啟
 sudo backupctl backup minecraft --allow-low-space              # 略過 staging 1 GiB 空間保護（run-due 不略過）
 sudo backupctl snapshots minecraft                             # 含唯讀 retention preview
 sudo backupctl snapshots --from-host OLD                       # 查詢其他主機快照
+sudo backupctl snapshots --missing-manifest                    # 只列出本機沒有 backup.yaml 的服務快照
 sudo backupctl snapshots delete minecraft 01234567 --prune --yes</code></pre>
     <p>所有來源 staging 完成才提交 Restic snapshot，任一來源失敗即跳過該服務並清除半成品；成功後立即清除 staging，不在本機保留副本。</p>
   </section>
@@ -27,13 +28,11 @@ sudo backupctl restore minecraft --from-host OLD --yes         # 下載其他主
     <h3>還原規則與兩階段全新重建</h3>
     <ul>
       <li><strong>現有部署</strong>：受保護的本機 <code>backup.yaml</code> 決定所有 target 並與 snapshot inventory 交叉驗證；部分 target 存在的混合狀態一律拒絕。</li>
-      <li><strong>全新重建</strong>：先只下載、審核 <code>_meta/backup.yaml</code>，再以 <code>0600</code> 安裝到 <code>services_root</code> 並 <code>validate</code>，最後用 <code>restore apply</code> 套用：</li>
+      <li><strong>全新重建</strong>：先只下載、審核 <code>_meta/backup.yaml</code>，再用 <code>restore install-manifest</code> 以 <code>0600</code> 安裝到 <code>services_root</code>（不覆寫既有檔案）並 <code>validate</code>，最後用 <code>restore apply</code> 套用。網頁「還原」頁的「審核 backup.yaml」可完成同樣的審核與安裝：</li>
     </ul>
     <pre v-pre><code>sudo backupctl restore minecraft
-sudo install -d -o root -g root -m 0700 /srv/stacks/minecraft
-sudo install -o root -g root -m 0600 \
-  /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml \
-  /srv/stacks/minecraft/backup.yaml
+sudo less /var/lib/homelab-backup/restores/minecraft/RESTORE_ID/_meta/backup.yaml
+sudo backupctl restore install-manifest minecraft /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --yes
 sudo backupctl validate
 sudo backupctl restore apply minecraft /var/lib/homelab-backup/restores/minecraft/RESTORE_ID --start --yes</code></pre>
     <p>
