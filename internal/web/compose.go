@@ -217,7 +217,7 @@ func (p *composeParser) load(files []string, envFile string) error {
 		}
 	}
 	for _, path := range paths {
-		text, err := readComposeText(path)
+		text, err := readComposeText(path, false)
 		if err != nil {
 			return err
 		}
@@ -234,18 +234,20 @@ func (p *composeParser) load(files []string, envFile string) error {
 	return nil
 }
 
-func readComposeText(path string) (string, error) {
+// readComposeText reads a Compose control file; private (env files, which
+// hold secrets) also refuses any group/other access, as backups do.
+func readComposeText(path string, private bool) (string, error) {
 	if info, err := os.Lstat(path); err == nil && info.Size() > maxConfigFile {
 		return "", errs.Invalidf("%s is too large", path)
 	}
-	return security.ReadControlText(path, security.ControlFileOptions{})
+	return security.ReadControlText(path, security.ControlFileOptions{Private: private})
 }
 
 // readComposeEnv reads the simple KEY=VALUE lines of an env file. A value
 // that refers to other variables is left out, so its users are reported as
 // unresolved instead of guessed.
 func readComposeEnv(path string) (map[string]string, error) {
-	text, err := readComposeText(path)
+	text, err := readComposeText(path, true)
 	if err != nil {
 		return nil, err
 	}

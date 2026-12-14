@@ -229,6 +229,9 @@ func isCommandError(err error) bool {
 func validateRuntime(c types.GlobalConfig, m types.ServiceManifest) error {
 	var model map[string]any
 	if manifest.RequiresDocker(m) {
+		if _, _, err := manifest.ValidateComposeControls(m); err != nil {
+			return err
+		}
 		var err error
 		if model, err = composeModel(m); err != nil {
 			return err

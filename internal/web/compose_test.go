@@ -111,6 +111,13 @@ volumes:
 	if env, _ := summary(""); len(env.Files) != 1 || len(env.Volumes) != 2 || env.Volumes[0].Key != "debug-data" {
 		t.Errorf("%+v", env)
 	}
+	// The env file holds secrets: only root may read it.
+	os.Chmod(filepath.Join(dir, ".env"), 0o644)
+	if bad, _ := summary("&file=docker-compose.yml&env_file=.env"); !strings.Contains(bad.Error, "group/others") ||
+		!strings.Contains(bad.Error, "chmod 600") {
+		t.Errorf("readable env file: %+v", bad)
+	}
+	os.Chmod(filepath.Join(dir, ".env"), 0o600)
 	if w := f.do(req{method: "GET", path: "/api/compose?dir=../etc", cookie: f.cookie}); w.Code != 400 {
 		t.Errorf("outside: %d", w.Code)
 	}

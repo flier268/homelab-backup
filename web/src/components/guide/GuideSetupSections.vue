@@ -81,7 +81,7 @@ sudo install -o root -g root -m 0600 /dev/null "/srv/stacks/Minecraft/Advent of 
         ├── backup.yaml
         └── content/</code></pre>
     <div class="box">
-      Compose 不會自動載入隱含 <code>.env</code> 或外部 <code>COMPOSE_*</code> 變數。需要插值時必須在 <code>compose.env_file</code> 明確指定，且所有控制檔不可為 symlink。可選將 Compose 與非機密腳本放入 private Git 保存，但切勿提交 <code>.env</code>、Restic 密碼或 rclone token。
+      Compose 不會自動載入隱含 <code>.env</code> 或外部 <code>COMPOSE_*</code> 變數。需要插值時必須在 <code>compose.env_file</code> 明確指定，且所有控制檔不可為 symlink；env 檔存放秘密，必須是 root-only <code>0600</code>。可選將 Compose 與非機密腳本放入 private Git 保存，但切勿提交 <code>.env</code>、Restic 密碼或 rclone token。
     </div>
   </section>
 </template>

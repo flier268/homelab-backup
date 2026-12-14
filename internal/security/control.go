@@ -175,6 +175,18 @@ func ValidateControlFile(path string) (string, error) {
 	return LexicalAbsolute(path)
 }
 
+// ValidatePrivateControlFile is ValidateControlFile for a file holding
+// secrets: it also refuses any group/other permission bit, so only root
+// can read it.
+func ValidatePrivateControlFile(path string) (string, error) {
+	fd, err := openControlFile(path, true, true)
+	if err != nil {
+		return "", err
+	}
+	closeFD(fd)
+	return LexicalAbsolute(path)
+}
+
 // ValidateControlRoot checks that path (or with
 // allowMissing and path absent, its parent) must be a valid control
 // directory, and no other mount may sit below path.

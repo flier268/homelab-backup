@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -194,6 +195,19 @@ func TestMissingHelperImageWithReleaseDockerfileIsAWarning(t *testing.T) {
 	must(t, CmdValidate(f.config))
 	if strings.Count(stderr.String(), "WARNING: ") != 1 {
 		t.Fatalf("%q", stderr)
+	}
+}
+
+// validate reports a group/other-readable env file before running Compose.
+func TestValidateRejectsReadableEnvFile(t *testing.T) {
+	m := testManifest(t, t.TempDir(), map[string]any{"compose": map[string]any{"env_file": "compose.env"}})
+	env := filepath.Join(str(m["_dir"]), "compose.env")
+	must(t, os.WriteFile(env, []byte("TOKEN=secret\n"), 0o644))
+	f := newValidate(t, m)
+	_, stderr := captureOutput(t)
+	wantKind(t, CmdValidate(f.config), errs.ExitRequest)
+	if slices.Contains(f.calls, "compose demo") || !strings.Contains(stderr.String(), "group/others") || !strings.Contains(stderr.String(), "chmod 600") {
+		t.Fatalf("%v %q", f.calls, stderr)
 	}
 }
 

@@ -170,27 +170,52 @@ func ComposeCmd(m types.ServiceManifest) ([]string, error) {
 		return nil, err
 	}
 	cmd := []string{runner.DockerCommand(), "compose", "--project-directory", dir}
-	env, err := ComposeEnvPath(m)
+	files, env, err := composeControls(m, false)
 	if err != nil {
 		return nil, err
 	}
 	if env == "" {
 		env = "/dev/null"
-	} else if env, err = security.ValidateControlFile(env); err != nil {
-		return nil, err
 	}
 	cmd = append(cmd, "--env-file", env)
-	files, err := ComposeFilePaths(m)
-	if err != nil {
-		return nil, err
-	}
 	for _, f := range files {
-		if f, err = security.ValidateControlFile(f); err != nil {
-			return nil, err
-		}
 		cmd = append(cmd, "-f", f)
 	}
 	return cmd, nil
+}
+
+// ValidateComposeControls checks m's Compose files (protected: root-owned,
+// not group/world writable) and its env file, which holds secrets and must
+// also be private (no group/other access). Backup, validate and the web UI
+// require it; ComposeCmd only checks protection, so a restore can still
+// run Compose with a readable env file from an older snapshot. It returns
+// the absolute paths; env is "" when m has no env_file.
+func ValidateComposeControls(m types.ServiceManifest) (files []string, env string, err error) {
+	return composeControls(m, true)
+}
+
+func composeControls(m types.ServiceManifest, private bool) (files []string, env string, err error) {
+	if env, err = ComposeEnvPath(m); err != nil {
+		return nil, "", err
+	}
+	if env != "" {
+		validate := security.ValidateControlFile
+		if private {
+			validate = security.ValidatePrivateControlFile
+		}
+		if env, err = validate(env); err != nil {
+			return nil, "", err
+		}
+	}
+	if files, err = ComposeFilePaths(m); err != nil {
+		return nil, "", err
+	}
+	for i, f := range files {
+		if files[i], err = security.ValidateControlFile(f); err != nil {
+			return nil, "", err
+		}
+	}
+	return files, env, nil
 }
 
 // ComposeEnv returns a deterministic environment without Compose

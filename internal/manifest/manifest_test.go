@@ -80,6 +80,42 @@ func TestComposeRunRejectsWritableOrSymlinkControls(t *testing.T) {
 	wantValueError(t, err, "regular file")
 }
 
+// The env file holds secrets: ValidateComposeControls refuses any
+// group/other bit, while ComposeCmd (also used by restore) accepts a
+// readable one as long as it is protected.
+func TestValidateComposeControlsRejectsReadableEnvFile(t *testing.T) {
+	m := testManifest(t, obj{"compose": obj{"files": list{"compose.yaml"}, "env_file": "compose.env"}})
+	envFile := filepath.Join(m["_dir"].(string), "compose.env")
+	if err := os.WriteFile(envFile, []byte("TOKEN=secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0o644, 0o640, 0o604} {
+		if err := os.Chmod(envFile, mode); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := ValidateComposeControls(m)
+		wantValueError(t, err, "group/others")
+		if r := errs.Remediation(err); r == nil || !reflect.DeepEqual(r.SuggestedCommand, []string{"sudo", "chmod", "600", "--", envFile}) {
+			t.Errorf("%o: remediation %+v", mode, r)
+		}
+		if _, err := ComposeCmd(m); err != nil {
+			t.Errorf("%o: ComposeCmd: %v", mode, err)
+		}
+	}
+	if err := os.Chmod(envFile, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ComposeCmd(m)
+	wantValueError(t, err, "group/world writable")
+	if err := os.Chmod(envFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, env, err := ValidateComposeControls(m)
+	if err != nil || env != envFile || !reflect.DeepEqual(files, []string{filepath.Join(m["_dir"].(string), "compose.yaml")}) {
+		t.Fatalf("%v %q %v", files, env, err)
+	}
+}
+
 func TestMissingEnvFileIsRejectedAndImplicitDotenvIsIgnored(t *testing.T) {
 	m := testManifest(t, nil)
 	if err := os.WriteFile(filepath.Join(m["_dir"].(string), ".env"), []byte("COMPOSE_FILE=/tmp/evil.yaml\n"), 0o600); err != nil {

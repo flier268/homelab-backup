@@ -49,23 +49,48 @@ func TestServicePermissionFix(t *testing.T) {
 	if code, fix, _ := get("PUT", "/api/manifest?dir=new", body); code != 422 || !reflect.DeepEqual(fix.FixCommands, chmod(compose)) {
 		t.Errorf("save: %d %+v", code, fix)
 	}
+	// The manifest's env_file gets chmod 600 when group/others can read it,
+	// with the other files of the same error; an unused .env is left alone.
+	env, unused := filepath.Join(dir, "app.env"), filepath.Join(dir, ".env")
+	for _, path := range []string{env, unused} {
+		os.WriteFile(path, []byte("TOKEN=secret\n"), 0o600)
+		os.Chmod(path, 0o644)
+	}
+	os.Chmod(compose, 0o664)
+	withEnv := fileWrite{body.Content + "compose: {env_file: app.env}\n"}
+	want := append(chmod(compose), shlex.Join([]string{"sudo", "chmod", "600", "--", env}))
+	if code, fix, _ := get("PUT", "/api/manifest?dir=new", withEnv); code != 422 || !reflect.DeepEqual(fix.FixCommands, want) {
+		t.Errorf("env with compose: %d %+v", code, fix)
+	}
+	os.Chmod(compose, 0o644)
+	if code, fix, _ := get("PUT", "/api/manifest?dir=new", withEnv); code != 422 || !reflect.DeepEqual(fix.FixCommands, want[1:]) {
+		t.Errorf("env: %d %+v", code, fix)
+	}
+	// An env file named only by the error is still covered.
+	_, err := security.ValidatePrivateControlFile(unused)
+	if fix := servicePermissionFix(err, f.services, dir, ""); !reflect.DeepEqual(fix.FixCommands, []string{shlex.Join([]string{"sudo", "chmod", "600", "--", unused})}) {
+		t.Errorf("named by the error: %+v", fix)
+	}
+	os.Remove(env)
+	os.Remove(unused)
+
 	os.Chmod(compose, 0o644)
 	if code, fix, _ := get("PUT", "/api/manifest?dir=new", body); code != 200 || fix.FixCommands != nil {
 		t.Errorf("fixed: %d %+v", code, fix)
 	}
 
-	// Nothing is suggested for a directory above services_root.
+	// Nothing is suggested for a directory above services_root.	// Nothing is suggested for a directory above services_root.
 	os.Chmod(f.dir, 0o777)
-	_, err := security.ValidateControlDirectory(dir, false)
-	if fix := servicePermissionFix(err, f.services, dir); fix.FixCommands != nil || !fix.ManualReview {
+	_, err = security.ValidateControlDirectory(dir, false)
+	if fix := servicePermissionFix(err, f.services, dir, ""); fix.FixCommands != nil || !fix.ManualReview {
 		t.Errorf("above: %v %+v", err, fix)
 	}
 	os.Chmod(f.dir, 0o700)
-	if fix := servicePermissionFix(errors.New("other"), f.services, dir); fix.FixCommands != nil || fix.ManualReview {
+	if fix := servicePermissionFix(errors.New("other"), f.services, dir, ""); fix.FixCommands != nil || fix.ManualReview {
 		t.Errorf("other error: %+v", fix)
 	}
 	outside := errs.NewRemediableCommand("x", "sudo", "chown", "root", "--", "/etc/x")
-	if fix := servicePermissionFix(outside, f.services, "/etc"); !reflect.DeepEqual(fix.FixCommands, []string{"sudo chown root -- /etc/x"}) {
+	if fix := servicePermissionFix(outside, f.services, "/etc", ""); !reflect.DeepEqual(fix.FixCommands, []string{"sudo chown root -- /etc/x"}) {
 		t.Errorf("outside: %+v", fix)
 	}
 }

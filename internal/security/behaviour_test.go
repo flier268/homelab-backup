@@ -439,6 +439,25 @@ func TestAtomicCopyFileProtectedSourceModeIgnoresSetgidParent(t *testing.T) {
 	}
 }
 
+// ValidatePrivateControlFile refuses any group/other bit.
+func TestValidatePrivateControlFile(t *testing.T) {
+	root := tempDir(t)
+	path := filepath.Join(root, "compose.env")
+	writeFile(t, path, "TOKEN=secret\n", 0o600)
+	if got, err := ValidatePrivateControlFile(path); err != nil || got != path {
+		t.Fatalf("%q %v", got, err)
+	}
+	if err := unix.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateControlFile(path); err != nil {
+		t.Fatalf("protected check: %v", err)
+	}
+	if _, err := ValidatePrivateControlFile(path); err == nil || !strings.Contains(err.Error(), "group/others") {
+		t.Fatalf("want a private error, got %v", err)
+	}
+}
+
 // ProtectedSourceMode keeps the source's mode without group/other write
 // and special bits, and its mtime, for both publication kinds.
 func TestAtomicCopyFileProtectedSourceMode(t *testing.T) {

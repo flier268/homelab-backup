@@ -136,6 +136,12 @@ func (w *workflow) markRunning() error {
 }
 
 func (w *workflow) prepareStage() (string, error) {
+	// The env file holds secrets: refuse it while group/others can read it.
+	if manifest.RequiresDocker(w.m) {
+		if _, _, err := manifest.ValidateComposeControls(w.m); err != nil {
+			return "", err
+		}
+	}
 	stage, err := stageService(w.c, w.m, w.allowLowSpace)
 	if err != nil {
 		return "", err

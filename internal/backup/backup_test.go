@@ -170,6 +170,25 @@ func TestBackupWorkflowUsesInjectedPortsAcrossCommitBoundary(t *testing.T) {
 
 // Argv, cwd and environment checked against the restic call of every
 // successful parity/golden/backup-*.txt scenario.
+// A group/other-readable env file fails the backup before staging, as a
+// recorded staging failure with the chmod suggestion.
+func TestReadableEnvFileFailsBackupBeforeStaging(t *testing.T) {
+	f := newWorkflow(t)
+	f.m["compose"] = map[string]any{"env_file": "compose.env"}
+	env := filepath.Join(str(f.m["_dir"]), "compose.env")
+	must(t, os.WriteFile(env, []byte("TOKEN=secret\n"), 0o600))
+	must(t, os.Chmod(env, 0o644))
+	err := BackupOne(f.config, f.m, false)
+	if err == nil || !strings.Contains(err.Error(), "group/others") || !strings.Contains(errs.Suggestion(err), "chmod 600") {
+		t.Fatalf("%v", err)
+	}
+	if slices.Contains(f.events, "stage") || f.last()["last_result"] != "failed" || len(f.failures) != 1 || f.failures[0].phase != "staging" {
+		t.Fatal(f.events, f.saved, f.failures)
+	}
+	must(t, os.Chmod(env, 0o600))
+	must(t, BackupOne(f.config, f.m, false))
+}
+
 func TestResticBackupCommandLine(t *testing.T) {
 	f := newWorkflow(t)
 	f.config["host_id"] = "parity-host"

@@ -1077,7 +1077,24 @@ func ApplyOne(c types.GlobalConfig, m types.ServiceManifest, root string, startS
 	var optional []actions.Failure
 	err = applyStopped(c, m, root, plan, targets, startServices, &optional)
 	warnOptionalRestoreFailures(optional)
+	warnReadableEnvFile(plan.Manifest)
 	return err
+}
+
+// warnReadableEnvFile warns when the env file left in place (often from an
+// older snapshot) can be read by group/others. Restore keeps the snapshot's
+// mode and still runs Compose with it, but the next backup refuses it.
+func warnReadableEnvFile(m types.ServiceManifest) {
+	env, err := manifest.ComposeEnvPath(m)
+	if err != nil || env == "" || !manifest.RequiresDocker(m) {
+		return
+	}
+	if _, err := security.ValidateControlFile(env); err != nil {
+		return
+	}
+	if _, err := security.ValidatePrivateControlFile(env); err != nil {
+		warn("%v; backups refuse it until it is private%s", err, errs.Suggestion(err))
+	}
 }
 
 func applyStopped(c types.GlobalConfig, m types.ServiceManifest, root string, plan *RestorePlan, targets []string, start bool, optional *[]actions.Failure) error {

@@ -24,6 +24,16 @@ sudo ./backupctl-linux-amd64 install   # aarch64 請改用 backupctl-linux-arm64
 
 既有的 `/etc/homelab-backup`、`/etc/homelab-backup-web`、`/var/lib/homelab-backup` state、Restic repository 與 systemd timers 都會沿用；若 `homelab-backup-web.service` 原本在執行，安裝器會自動重啟至新版本。之後的版本即可直接使用 `sudo backupctl upgrade`。
 
+## 升級至 1.4.6：`compose.env_file` 必須為 `0600`
+
+1.4.6 起要求服務 `backup.yaml` 的 `compose.env_file` 為 root-only `0600`，與 `repository_env_file` 相同。既有 env 檔若為 `0644` 等 group／other 可讀的權限，升級後該服務的備份、`validate` 與網頁 Compose 讀取都會失敗。升級後請執行 `sudo backupctl validate` 找出受影響的服務，再逐一修正：
+
+```bash
+sudo chmod 600 -- /srv/服務目錄/compose.env
+```
+
+還原不受此限制，也不會更改 env 檔權限；還原舊快照後若 env 檔不是 `0600`，會印出警告，請依提示修正，否則下次備份會失敗。
+
 ## 1.0 – 1.3 改版重點與遷移對照
 
 若你的環境是從 1.0（Python 版本）一路升級或對照舊手冊操作，請注意以下變更：

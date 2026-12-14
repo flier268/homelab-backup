@@ -205,6 +205,7 @@ Web UI 新建的 `backup.yaml` 會寫入 `mode: live`，並為偵測到的資料
   - Path source 還原會保留原始數字 UID/GID、mode、mtime、ACL 與 xattr。
   - Compose YAML 與 `compose.env_file` 等控制檔在還原時一律發布為 `root:root`，保留 snapshot 的 mode（去除 group／world write 與 setuid／setgid／sticky）與 mtime；使用 `--restore-manifest` 發布的 `backup.yaml` 固定為 root-only `0600`。
   - 所有 Compose YAML、`compose.env_file`、Restic 密碼、rclone 設定與 `repository_env_file` 必須是 root-owned、不可 group/world write 的普通檔案，且不可為 symlink。
+  - `compose.env_file` 與 `repository_env_file` 存放秘密，必須是 root-only `0600`（不可有任何 group／other 權限），否則備份、`validate` 與網頁讀取都會拒絕並提示 `sudo chmod 600 -- 路徑`。還原不檢查也不更改 env 檔權限，照常使用舊快照中的 env 檔，結束時若 env 檔不是 `0600` 會印出警告與修正指令。
   - Compose 不會自動載入隱含 `.env` 或外部 `COMPOSE_*` 環境變數；需要插值時必須在 manifest 明確指定：
 
     ```yaml

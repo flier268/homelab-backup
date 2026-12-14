@@ -130,7 +130,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action str
 	if err := validate(content); err != nil {
 		problem := writeProblem{Error: "the file is not valid; nothing was written", Problems: []string{err.Error() + errs.Suggestion(err)}}
 		if c, loadErr := s.loadConfig(); loadErr == nil && path != s.configPath {
-			problem.permissionFix = servicePermissionFix(err, str(c["services_root"]), filepath.Dir(path))
+			problem.permissionFix = servicePermissionFix(err, str(c["services_root"]), filepath.Dir(path), composeEnvFile(content))
 		}
 		writeJSON(w, http.StatusUnprocessableEntity, problem)
 		return false
@@ -297,7 +297,7 @@ func (s *Server) manifestPath(w http.ResponseWriter, r *http.Request) (types.Glo
 		return nil, "", false
 	}
 	if _, err := security.ValidateControlDirectory(dir, false); err != nil {
-		writeServiceError(w, http.StatusBadRequest, err, str(c["services_root"]), dir)
+		writeServiceError(w, http.StatusBadRequest, err, str(c["services_root"]), dir, "")
 		return nil, "", false
 	}
 	return c, filepath.Join(dir, "backup.yaml"), true
@@ -311,13 +311,13 @@ func (s *Server) handleManifestGet(w http.ResponseWriter, r *http.Request, _ str
 	root, dir := str(c["services_root"]), filepath.Dir(path)
 	data, etag, err := readEditable(path)
 	if err != nil {
-		writeServiceError(w, http.StatusInternalServerError, err, root, dir)
+		writeServiceError(w, http.StatusInternalServerError, err, root, dir, "")
 		return
 	}
 	doc := fileDoc{Path: path, Exists: etag != absentETag, Content: string(data), ETag: etag}
 	if !doc.Exists && hasCompose(dir) {
 		doc.Compose = ptr(detectCompose(dir))
-		doc.Compose.permissionFix = servicePermissionFix(doc.Compose.err, root, dir)
+		doc.Compose.permissionFix = servicePermissionFix(doc.Compose.err, root, dir, doc.Compose.EnvFile)
 	}
 	w.Header().Set("ETag", `"`+etag+`"`)
 	writeJSON(w, http.StatusOK, doc)
@@ -342,17 +342,22 @@ func (s *Server) handleManifestPut(w http.ResponseWriter, r *http.Request, _ str
 		if err != nil || !manifest.RequiresDocker(m) {
 			return err
 		}
-		paths, err := manifest.ComposeControlPaths(m)
-		if err != nil {
-			return err
-		}
-		for _, control := range paths {
-			if _, err := security.ValidateControlFile(control); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, _, err = manifest.ValidateComposeControls(m)
+		return err
 	})
+}
+
+// composeEnvFile returns compose.env_file of a backup.yaml candidate, ""
+// when it has none or is not a mapping.
+func composeEnvFile(data []byte) string {
+	doc, err := config.ParseYAML(string(data))
+	if err != nil {
+		return ""
+	}
+	root, _ := doc.(map[string]any)
+	compose, _ := root["compose"].(map[string]any)
+	env, _ := compose["env_file"].(string)
+	return env
 }
 
 // validateManifestCandidate checks the manifest structure and ensures its

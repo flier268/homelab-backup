@@ -252,6 +252,34 @@ func TestRebuildPublishesComposeAndManifestAfterDataPhase(t *testing.T) {
 	}
 }
 
+// Restore keeps a readable env file's mode and only warns about it.
+func TestRestoreWarnsAboutReadableEnvFile(t *testing.T) {
+	m, _ := rebuildFixture(t, t.TempDir())
+	m["compose"].(map[string]any)["env_file"] = "compose.env"
+	env := filepath.Join(str(m["_dir"]), "compose.env")
+	writeFile(t, env, "TOKEN=secret\n")
+	_, stderr := quiet(t)
+	warnReadableEnvFile(m)
+	if out := stderr.String(); !strings.HasPrefix(out, "WARNING: ") || !strings.Contains(out, "chmod 600 -- "+env) {
+		t.Fatalf("%q", out)
+	}
+	if info, err := os.Stat(env); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("mode changed: %v %v", info, err)
+	}
+	stderr.Reset()
+	if err := os.Chmod(env, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	warnReadableEnvFile(m)
+	if err := os.Remove(env); err != nil {
+		t.Fatal(err)
+	}
+	warnReadableEnvFile(m)
+	if stderr.Len() != 0 {
+		t.Fatalf("%q", stderr)
+	}
+}
+
 func TestFilesPlansDoNotCallDocker(t *testing.T) {
 	for _, deployment := range []string{"existing", "rebuild"} {
 		base := t.TempDir()
