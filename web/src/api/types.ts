@@ -461,13 +461,39 @@ export interface WebhookStatus {
   min_level: string
   events: string[]
   enabled: boolean
+  method?: string
+  content_type?: string
+  body?: string
+  /** If-Match of a write to this webhook (its settings and URL file). */
+  version: string
   url_file: SecretFile
+}
+
+/** POST and PUT /api/notifications/webhooks. */
+export interface WebhookSaved {
+  name: string
+  version: string
+}
+
+/** DELETE /api/notifications/webhooks/{name}. */
+export interface WebhookDeleted {
+  name: string
+  /** Why the URL file was kept although its deletion was asked for. */
+  url_file_error: string | null
 }
 
 export interface Notifications {
   config_error: string | null
   config_fix?: Remediation
+  /** null while config.yaml cannot be loaded. */
+  healthchecks: HealthchecksStatus | null
   webhooks: WebhookStatus[]
+}
+
+export interface HealthchecksStatus {
+  /** If-Match of a write, also while nothing is configured. */
+  version: string
+  url_file: SecretFile
 }
 
 export interface WebhookTestResult extends Remediation {

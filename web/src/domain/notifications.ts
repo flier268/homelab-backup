@@ -1,9 +1,9 @@
 // Webhook notifications: the event names, levels and webhook types that
-// alert.webhooks accepts (internal/alerting/webhook.go), and the
-// write-only URL files (internal/web/notifications.go).
+// alert.webhooks accepts (internal/alerting/webhook.go), and testing and
+// saving one webhook with its write-only URL (internal/web/notifications.go).
 
 import { apiRequest } from '../api/client'
-import type { Notifications, SecretWritten, WebhookTestResult } from '../api/types'
+import type { Notifications, WebhookDeleted, WebhookSaved, WebhookStatus, WebhookTestResult } from '../api/types'
 import type { NotificationLevel, WebhookConfig, WebhookMethod, WebhookType } from './types'
 
 export const NOTIFICATION_LEVELS: { value: NotificationLevel; label: string; tag: 'success' | 'warning' | 'danger' }[] = [
@@ -147,35 +147,131 @@ export async function loadNotifications(): Promise<Notifications> {
   return apiRequest<Notifications>('/api/notifications')
 }
 
-export async function writeWebhookURL(
-  name: string,
-  url: string,
-  headers: string,
-  version: string,
-): Promise<SecretWritten> {
-  return apiRequest<SecretWritten>(`/api/notifications/webhooks/${encodeURIComponent(name)}/url`, {
-    method: 'PUT',
-    body: { url, headers },
-    ifMatch: version,
+/** What the webhook form sends: the entry, and the secrets when entered. */
+export interface WebhookDraft {
+  webhook: WebhookConfig
+  /** Empty: keep the saved URL file. */
+  url: string
+  /** "Name: value" lines, stored with the URL. */
+  headers: string
+}
+
+const WEBHOOKS_PATH = '/api/notifications/webhooks'
+
+function webhookPath(name: string): string {
+  return `${WEBHOOKS_PATH}/${encodeURIComponent(name)}`
+}
+
+/** Sends a test notification with a saved webhook. */
+export async function testWebhook(name: string): Promise<WebhookTestResult> {
+  return apiRequest<WebhookTestResult>(`${webhookPath(name)}/test`, { method: 'POST' })
+}
+
+/**
+ * Sends a test notification with a webhook that is not saved; nothing is
+ * written. saved names the webhook being edited, whose URL is used while
+ * the draft has none.
+ */
+export async function testWebhookDraft(draft: WebhookDraft, saved = ''): Promise<WebhookTestResult> {
+  return apiRequest<WebhookTestResult>('/api/notifications/test', {
+    method: 'POST',
+    body: { ...draft, webhook: webhookEntry(draft.webhook), saved },
   })
 }
 
 /**
- * Sends a test notification. With draft, the server renders that unsaved
- * entry but still uses the url_file of the saved webhook of the same name.
+ * Adds a webhook, or replaces the saved one. Only this webhook is sent:
+ * the server leaves the rest of config.yaml as it is, and the version is
+ * the webhook's own, so other edits of the file are no conflict.
  */
-export async function testWebhook(name: string, draft?: WebhookConfig): Promise<WebhookTestResult> {
-  return apiRequest<WebhookTestResult>(`/api/notifications/webhooks/${encodeURIComponent(name)}/test`, {
-    method: 'POST',
-    ...(draft ? { body: { webhook: draftForTest(draft) } } : {}),
+export async function saveWebhook(
+  draft: WebhookDraft,
+  saved?: { name: string; version: string },
+): Promise<WebhookSaved> {
+  return apiRequest<WebhookSaved>(saved ? webhookPath(saved.name) : WEBHOOKS_PATH, {
+    method: saved ? 'PUT' : 'POST',
+    body: { ...draft, webhook: webhookEntry(draft.webhook) },
+    ...(saved ? { ifMatch: saved.version } : {}),
   })
 }
 
-/** The fields of a draft as config.yaml would hold them. */
-function draftForTest(hook: WebhookConfig): Record<string, unknown> {
+export async function deleteWebhook(
+  hook: { name: string; version: string },
+  withURLFile: boolean,
+): Promise<WebhookDeleted> {
+  return apiRequest<WebhookDeleted>(`${webhookPath(hook.name)}${withURLFile ? '?url_file=1' : ''}`, {
+    method: 'DELETE',
+    ifMatch: hook.version,
+  })
+}
+
+export const DEFAULT_HEALTHCHECKS_FILE = '/etc/homelab-backup/notify-url'
+
+const HEALTHCHECKS_PATH = '/api/notifications/healthchecks'
+
+/** Why this cannot be a healthchecks ping URL, or '' (as alerting.CheckHealthchecksURL). */
+export function healthchecksURLProblem(raw: string): string {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return '請輸入完整的 https 網址'
+  }
+  if (url.protocol !== 'https:') return 'healthchecks 網址必須使用 https'
+  const hosted = url.hostname === 'hc-ping.com' || url.hostname.endsWith('.hc-ping.com')
+  if (!hosted && !url.pathname.includes('/ping/')) return '這不是 healthchecks 的 ping 網址；其他服務請用「新增通知」'
+  if (url.search || url.hash) return '網址不能帶 ? 參數或 #'
+  return ''
+}
+
+/** Sends a log event, which keeps the check's state; '' tests the saved URL. */
+export async function testHealthchecks(url: string): Promise<WebhookTestResult> {
+  return apiRequest<WebhookTestResult>(`${HEALTHCHECKS_PATH}/test`, { method: 'POST', body: { url } })
+}
+
+export async function saveHealthchecks(url: string, urlFile: string, version: string): Promise<void> {
+  await apiRequest(HEALTHCHECKS_PATH, { method: 'PUT', body: { url, url_file: urlFile }, ifMatch: version })
+}
+
+export async function deleteHealthchecks(
+  version: string, withURLFile: boolean,
+): Promise<Pick<WebhookDeleted, 'url_file_error'>> {
+  return apiRequest(`${HEALTHCHECKS_PATH}${withURLFile ? '?url_file=1' : ''}`, { method: 'DELETE', ifMatch: version })
+}
+
+/** The alert.webhooks entry of a listed webhook. */
+export function webhookConfig(status: WebhookStatus): WebhookConfig {
+  return {
+    name: status.name,
+    type: status.type as WebhookType,
+    url_file: status.url_file.path ?? '',
+    min_level: status.min_level as NotificationLevel,
+    events: [...status.events],
+    enabled: status.enabled,
+    ...(status.method ? { method: status.method as WebhookMethod } : {}),
+    ...(status.content_type ? { content_type: status.content_type } : {}),
+    ...(status.body ? { body: status.body } : {}),
+  }
+}
+
+/** A name for a new webhook of this type that no other webhook has. */
+export function suggestWebhookName(type: WebhookType, taken: string[]): string {
+  if (!taken.includes(type)) return type
+  let n = 2
+  while (taken.includes(`${type}-${n}`)) n++
+  return `${type}-${n}`
+}
+
+/**
+ * The fields of a webhook as config.yaml holds them: without empty fields,
+ * defaults (enabled: true, no events) and custom-only fields of other types.
+ */
+export function webhookEntry(hook: WebhookConfig): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(hook)) {
     if (value === '' || value === undefined || value === null) continue
+    if (key === 'enabled' && value === true) continue
+    if (key === 'events' && Array.isArray(value) && value.length === 0) continue
     if (CUSTOM_ONLY_FIELDS.includes(key as never) && hook.type !== 'custom') continue
     out[key] = value
   }

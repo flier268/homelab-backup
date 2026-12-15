@@ -8,6 +8,8 @@ const props = defineProps<{
   before: string
   after: string
   saving?: boolean
+  /** Fields changed both here and on the server since the draft was opened. */
+  conflicts?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -35,6 +37,14 @@ const marks = { same: ' ', add: '+', remove: '-' } as const
       :closable="false"
       show-icon
       title="伺服器上的檔案有註解。表單會重新產生整份 YAML，儲存後這些註解會消失（紅色行）。舊版本會保留為 .bak 檔。"
+    />
+    <el-alert
+      v-if="conflicts?.length"
+      class="page-alert"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="`這些欄位在伺服器上也被改過，目前保留你的值，請確認：${conflicts.join('、')}`"
     />
     <p v-if="!changed" class="muted">內容與伺服器上的版本相同。</p>
     <div v-else class="diff-view" role="region" aria-label="差異">

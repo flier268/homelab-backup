@@ -107,7 +107,7 @@ var sourceRules = []struct {
 			"internal/config/yaml.go": 6, "internal/inventory/inventory.go": 4, "internal/manifest/compose.go": 1,
 			"internal/manifest/manifest.go": 2, "internal/restore/restore.go": 2, "internal/runner/docker.go": 1,
 			"internal/schedule/schedule.go": 1, "internal/storage/docker.go": 1, "internal/web/auth/factors.go": 2,
-			"internal/web/auth/password.go": 2, "internal/web/notifications.go": 1, "internal/web/rcloneproc.go": 1,
+			"internal/web/auth/password.go": 2, "internal/web/rcloneproc.go": 1,
 			"internal/web/rclonewizard.go": 3, "internal/web/schedules.go": 2, "internal/web/settings.go": 2,
 			"internal/web/snapshots.go": 1, "internal/web/storage.go": 2, "internal/web/tasks/store.go": 1,
 		},

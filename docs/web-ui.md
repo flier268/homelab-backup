@@ -27,7 +27,10 @@ ssh -N -L 8765:127.0.0.1:8765 使用者@備份主機
 - **還原**：列出已下載到 `restore_root` 的還原複本，可執行「套用」（覆寫服務資料，並可勾選套用後啟動 Compose stack，相當於 `restore apply --start`）或「刪除」（相當於 `restore clean`）。本機還沒有 `backup.yaml` 的服務會標示「缺少 backup.yaml」並提供「審核 backup.yaml」：先顯示快照裡 `_meta/backup.yaml` 的完整內容、安裝位置與 SHA-256，勾選已檢查並確認後才安裝（相當於 `restore install-manifest --sha256`，不會覆寫既有檔案），之後即可套用。
 - **排程**：集中查看並修改各服務的 `cron`、啟用狀態、`retry_after` 與 `max_lateness`，並預覽接下來 5 次執行時間（依伺服器時區計算）；儲存時只改寫 `schedule:` 區塊，保留 `backup.yaml` 其餘內容與註解。各服務的「立即執行」可手動備份，即使服務排程或 `homelab-backup.timer` 停用也能使用。
 - **儲存**：設定 Restic 密碼檔（只寫入密碼檔，不會變更現有 repository 金鑰，適合接回既有 repository）、`repository_env_file` 的環境變數憑證（S3、B2 等）及 `rclone` remote。這些秘密只能寫入，網頁讀不回內容，只會顯示已設定的 key 名稱或 remote 名稱。
-- **通知**：列出 `alert.webhooks` 中的每個 webhook，顯示類型、最低等級、會收到哪些事件與 URL 檔狀態；可寫入或取代 webhook 網址（只能寫入，讀不回內容，舊檔保留為 `.bak`）並「傳送測試通知」。每個 webhook 也可以一併寫入祕密 HTTP 標頭（例如 `Authorization`）。webhook 的新增、類型、篩選條件與自訂格式範本在設定編輯器的全域設定「告警與通知」區塊編輯，儲存後再到此頁寫入網址；之後編輯器中每個 webhook 的「傳送測試」會用畫面上尚未儲存的設定試送，方便調整範本。
+- **通知**：新增、測試、修改、停用與刪除 `alert.webhooks` 中的 webhook，全部在這一頁完成。填好類型與網址後可先「傳送測試通知」，測試只使用畫面上的內容，不會寫入任何檔案，備份進行中也能測試；確認收到後再儲存，會一次寫好網址檔（root 擁有、`0600`）與 `config.yaml` 中的這一個 webhook。網址與選填的 HTTP 標頭（例如 `Authorization`）是祕密，寫入後讀不回內容；編輯時網址留空即沿用原本的網址檔。
+  - 儲存只改寫這一個 webhook 的區塊，`config.yaml` 的其他設定與註解都會保留（被修改的 webhook 區塊內的註解除外），舊版本保留為 `.bak`。因此其他分頁同時修改別的設定不會互相覆蓋；同一個 webhook 若已在別處改過，則會拒絕寫入。
+  - **healthchecks** 也在這一頁設定：填入 ping 網址、測試後儲存，會寫好 `alert.notify_url_file` 與網址檔。測試送到 `/log` 端點，只在該檢查留下一筆 Log，不改變檢查狀態、也不觸發告警；沒有此端點的舊版自架服務會顯示測試失敗，仍可直接儲存。
+  - webhook 若以單行寫法（`webhooks: [{…}]`）撰寫，網頁無法就地修改，也不會寫入任何內容；請先在設定編輯器開啟 `config.yaml` 並儲存一次，改寫成一般格式（註解會消失）。
 - **rclone remote 精靈**：依 `rclone` 自己的非互動設定問題逐題引導填寫，支援所有 backend。需要 OAuth 的服務（如 OneDrive、Google Drive）開啟授權網址登入後，瀏覽器會停在打不開的 `http://localhost:53682/?code=…`，把整段網址貼回網頁即可，備份主機本身不需安裝瀏覽器。需要 `rclone` 1.56 以上；也可改貼 `rclone config show NAME` 的輸出。
 - **設定**：開啟內建設定檔編輯器（見下一節）。
 - **稽核紀錄**：可在設定頁前往查看登入、任務執行、設定與秘密檔寫入（記錄舊版本備份檔名，不記內容）與 timer 切換紀錄（`/var/lib/homelab-backup/web/audit.log`）。
@@ -74,7 +77,7 @@ sudo backupctl validate
 
 從網頁寫入設定檔時：
 
-1. 透過 ETag（`If-Match`）偵測併發變更：檔案載入後若已被 CLI 或其他瀏覽器修改，會拒絕覆寫。
+1. 透過 ETag（`If-Match`）偵測併發變更：檔案載入後若已被 CLI、其他分頁或瀏覽器修改，會拒絕覆寫並保留草稿。編輯 `config.yaml` 時可按「併入最新變更並比對」：別處改過的欄位採用伺服器上的值，只有你改過的欄位保留草稿，兩邊都改過的欄位保留草稿並列出供確認；webhook 與 healthchecks 一律以伺服器上的為準（在「通知」頁管理）。
 2. 內容必須通過伺服器端驗證才會寫入。
 3. 備份、檢查或維護任務正持有全域鎖時，寫入 `config.yaml`、服務的 `backup.yaml` 與儲存憑證會拒絕覆寫（瀏覽器會保留編輯器草稿並於鎖釋放後重試）；只改排程（啟用、停用或 cron）不需等待全域鎖，因為排程不影響快照內容與還原。
 4. 寫入前會將舊版本備份至同目錄的 `檔名.bak.時間`（保留最新 5 份），新檔以 `0600` 原子寫入。

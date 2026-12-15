@@ -129,7 +129,7 @@ sudo backupctl repo unlock          # 僅於確認無其他 restic 程序執行�
 
 ### Healthchecks 無狀態告警機制
 
-告警僅支援 healthchecks ping URL（`https://hc-ping.com/<uuid>` 或路徑含 `/ping/` 的自架服務），寫入 `alert.notify_url_file` 指向的檔案（root-owned `0600`、`https://`），並在 healthchecks 端建議將 period 設為 `6h`、grace 設為至少 `1h`。
+告警僅支援 healthchecks ping URL（`https://hc-ping.com/<uuid>` 或路徑含 `/ping/` 的自架服務），寫入 `alert.notify_url_file` 指向的檔案（root-owned `0600`、`https://`），可在網頁「通知」頁填寫網址、測試並儲存，檔案會自動建立；在 healthchecks 端建議將 period 設為 `6h`、grace 設為至少 `1h`。
 
 - `status --notify`（不等待全域鎖）是唯一會送出成功 ping 的指令，僅在一切正常時送出；若服務太久無成功備份（超過 `alert.max_success_age` 與「兩個排程週期 + 1 小時」之較大值）、全域鎖持有超過 `alert.max_lock_age`（預設 `13h`）、`status` 出錯、排程服務上次備份失敗或相關 systemd unit 仍處於 failed 狀態，則改送 `/fail` 並附上問題摘要。
 - 任一排程 service 失敗會即時觸發 `homelab-backup-notify@`，於 journal 記錄 `ALERT:` 並將 unit 名稱、結果與最後 30 行 journal 送至 `/fail`。

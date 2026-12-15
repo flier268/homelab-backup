@@ -33,7 +33,7 @@
 | `rclone_config` | 選填；僅 `rclone:` repository 需要。可以 `sudo rclone config --config /etc/homelab-backup/rclone/rclone.conf` 或於 Web UI 精靈建立，remote 名稱需與 `repository` 一致 |
 | `rclone.bwlimit` | 選填；傳給 rclone 的頻寬限制字串 |
 | `check.read_data_subset` | 建議設為 `5%` 等抽樣比例，供 `repo check` 驗證資料塊 |
-| `alert` | 選填；`max_success_age`、`max_lock_age`（預設 `13h`，高於 12 小時 unit timeout）、`notify_url_file`（root-owned `0600` 的 https healthchecks ping URL）與 `webhooks`（事件通知，見下方） |
+| `alert` | 選填；`max_success_age`、`max_lock_age`（預設 `13h`，高於 12 小時 unit timeout）、`notify_url_file`（root-owned `0600` 的 https healthchecks ping URL 檔，可在網頁「通知」頁設定）與 `webhooks`（事件通知，見下方） |
 
 注意事項：
 
@@ -117,7 +117,7 @@ X-Team: ops
 
 - webhook 收到「等級 ≥ `min_level`」且（有設定 `events` 時）列在 `events` 中的事件。預設 `warning` 只收到失敗與告警；設為 `info` 才會收到成功事件。
 - 同一次失敗可能產生多個事件：排程備份失敗會送出 `backup.failed`，接著 systemd 單元失敗再送出 `unit.failed`，`status.alert` 也會每 6 小時重複提醒直到恢復。可用 `events` 只保留需要的事件。
-- 網址是祕密，只寫在 `url_file`（每行第一個非空白行，`http://` 或 `https://`；建議使用 https），不會出現在 config.yaml、輸出或錯誤訊息中。可在網頁「通知」頁寫入，或手動建立：
+- 網址是祕密，只寫在 `url_file`（每行第一個非空白行，`http://` 或 `https://`；建議使用 https），不會出現在 config.yaml、輸出或錯誤訊息中。可在網頁「通知」頁設定（會自動建立檔案），或手動建立：
 
   ```bash
   sudo install -m 0600 -o root -g root /dev/null /etc/homelab-backup/webhook-ops-discord.url
@@ -125,7 +125,7 @@ X-Team: ops
   sudo backupctl notify test ops-discord     # 省略名稱則測試全部 webhook
   ```
 
-- 測試通知會忽略 `min_level`、`events` 與 `enabled`。網頁設定編輯器的每個 webhook 都有「傳送測試」按鈕，會以畫面上尚未儲存的設定（例如正在調整的範本）送到伺服器上已儲存的同名 webhook 的網址；通知頁也可對已儲存的設定測試。傳送失敗只會印出 `WARNING:`，不改變指令結束碼；每個 webhook 逾時 10 秒，多個 webhook 會同時送出。
+- 測試通知會忽略 `min_level`、`events` 與 `enabled`。網頁「通知」頁可以在儲存前測試：使用畫面上尚未儲存的設定與網址送出，不寫入任何檔案；已儲存的 webhook 也可直接測試。傳送失敗只會印出 `WARNING:`，不改變指令結束碼；每個 webhook 逾時 10 秒，多個 webhook 會同時送出。
 - `config export` 的封存不包含 `notify_url_file` 與 webhook 的 URL 檔；`config import` 會整個替換 `/etc/homelab-backup`，還原後請重新寫入網址。
 
 ## 服務目錄與識別

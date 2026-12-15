@@ -137,6 +137,10 @@ type Webhook struct {
 	Enabled bool
 	// Method, ContentType and Body (a text/template) are for TypeCustom.
 	Method, ContentType, Body string
+
+	// urlText, when not empty, is used instead of the content of URLFile
+	// (SendTestDraft: a URL that is not saved yet).
+	urlText string
 }
 
 // Wants reports whether the webhook receives ev.
@@ -504,48 +508,9 @@ func Emit(c types.GlobalConfig, ev Event) int {
 // name is ""), ignoring its filters. It returns one result per webhook, in
 // configuration order.
 func SendTest(c types.GlobalConfig, name string) ([]TestResult, error) {
-	return sendTest(c, name, nil)
-}
-
-// SendTestDraft sends a test notification with draft, an unsaved
-// alert.webhooks entry, to the URL file of the saved webhook of the same
-// name: the editor tests a template before config.yaml is saved, and the
-// URL file always comes from the saved configuration.
-func SendTestDraft(c types.GlobalConfig, draft map[string]any) (TestResult, error) {
-	name, _ := draft["name"].(string)
-	var saved *Webhook
-	for _, h := range Webhooks(c) {
-		if h.Name == name {
-			saved = &h
-			break
-		}
-	}
-	if saved == nil {
-		return TestResult{}, fmt.Errorf("no webhook named %s in the saved alert.webhooks; save config.yaml and set its URL first", errs.Quote(name))
-	}
-	entry := map[string]any{}
-	for k, v := range draft {
-		entry[k] = v
-	}
-	entry["url_file"] = saved.URLFile
-	hooks, err := ValidateWebhooks([]any{entry})
-	if err != nil {
-		return TestResult{}, err
-	}
-	results, err := sendTest(c, name, &hooks[0])
-	if err != nil {
-		return TestResult{}, err
-	}
-	return results[0], nil
-}
-
-func sendTest(c types.GlobalConfig, name string, draft *Webhook) ([]TestResult, error) {
 	var targets []Webhook
-	if draft != nil {
-		targets = []Webhook{*draft}
-	}
 	for _, h := range Webhooks(c) {
-		if draft == nil && (name == "" || h.Name == name) {
+		if name == "" || h.Name == name {
 			targets = append(targets, h)
 		}
 	}
@@ -555,6 +520,30 @@ func sendTest(c types.GlobalConfig, name string, draft *Webhook) ([]TestResult, 
 		}
 		return nil, fmt.Errorf("no webhook named %s in alert.webhooks", errs.Quote(name))
 	}
+	return sendTestTo(c, targets), nil
+}
+
+// SendTestDraft sends a test notification with draft, an alert.webhooks
+// entry that need not be saved. urlText is the content its URL file would
+// have (the URL, then header lines); nothing is written. When urlText is
+// "" the draft's url_file is read instead, so the caller must take that
+// path from the saved configuration.
+func SendTestDraft(c types.GlobalConfig, draft map[string]any, urlText string) (TestResult, error) {
+	hooks, err := ValidateWebhooks([]any{draft})
+	if err != nil {
+		return TestResult{}, err
+	}
+	h := hooks[0]
+	if urlText != "" {
+		if err := CheckURLFile(h.Type, urlText); err != nil {
+			return TestResult{}, fmt.Errorf("the webhook URL %w", err)
+		}
+		h.urlText = urlText
+	}
+	return sendTestTo(c, []Webhook{h})[0], nil
+}
+
+func sendTestTo(c types.GlobalConfig, targets []Webhook) []TestResult {
 	host := hostID(c)
 	ev := NewEvent(EventTest, fmt.Sprintf("homelab-backup on %s: test notification", host),
 		"This is a test notification from homelab-backup. If you can read it, the webhook works.", "")
@@ -563,7 +552,7 @@ func sendTest(c types.GlobalConfig, name string, draft *Webhook) ([]TestResult, 
 	for i, h := range targets {
 		out[i] = TestResult{Name: h.Name, Type: h.Type, Err: results[i]}
 	}
-	return out, nil
+	return out
 }
 
 // TestResult is the outcome of SendTest for one webhook.
@@ -594,7 +583,14 @@ func deliverAll(targets []Webhook, host string, ev Event) []error {
 }
 
 func deliver(h Webhook, host string, ev Event) error {
-	raw, headers, err := ReadWebhookURL(h)
+	var raw string
+	var headers map[string]string
+	var err error
+	if h.urlText != "" {
+		raw, headers, err = parseURLFile(h.Type, h.urlText)
+	} else {
+		raw, headers, err = ReadWebhookURL(h)
+	}
 	if err != nil {
 		return err
 	}

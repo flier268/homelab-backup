@@ -46,6 +46,7 @@ describe('WebhookCard', () => {
       min_level: 'warning',
       events: [],
       enabled: true,
+      version: 'v1',
       url_file: {
         field: 'url_file',
         path: '/etc/homelab-backup/webhook-ops.url',

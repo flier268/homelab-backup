@@ -93,6 +93,29 @@ async function reloadServerFile(): Promise<void> {
     else if (await showPermissionFix(message, fix)) await reloadServerFile()
   }
 }
+/**
+ * Another page or tab may have changed config.yaml while the editor was
+ * hidden: take that over, unless it touches what the draft changed (the
+ * save then reports it).
+ */
+async function syncGlobalConfig(): Promise<void> {
+  const opened = source.value
+  if (opened?.target.kind !== 'global' || !opened.exists) return
+  try {
+    const doc = await loadFile(opened.target)
+    if (source.value?.etag !== opened.etag || !doc.exists || doc.etag === opened.etag) return
+    const hadDraft = dirty.value
+    if (!server.mergeFromServer(doc, true).length && hadDraft) {
+      ElMessage.info('config.yaml 在別處更新過，已併入最新內容；你尚未儲存的修改仍保留。')
+    }
+  } catch {
+    // The save checks the version again and reports the problem.
+  }
+}
+watch(() => props.active, (active) => {
+  if (active) void syncGlobalConfig()
+})
+
 const activeServiceTab = ref<Exclude<EditorSection, 'global'>>('overview')
 const yamlInput = ref<HTMLInputElement>()
 
@@ -227,6 +250,7 @@ async function importYamlFile(event: Event): Promise<void> {
       <GlobalConfigEditor
         v-if="document.kind === 'global'"
         v-model="document.value"
+        :server="mode === 'server'"
       />
 
       <el-tabs
@@ -253,6 +277,7 @@ async function importYamlFile(event: Event): Promise<void> {
 
       <SavePanel
         :key="mode === 'server' ? serverPath : mode"
+        :merge="mode === 'server' && document.kind === 'global' ? server.mergeFromServer : undefined"
         :source="mode === 'server' ? source : null"
         @update:source="source = $event"
         :kind="document.kind"

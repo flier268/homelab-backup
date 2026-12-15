@@ -4,7 +4,8 @@ import type { FileTarget } from '../domain/files'
 import type { ServerSource } from './useFileSave'
 import { manifestFromCompose } from '../domain/compose'
 import { createGlobalConfig, createServiceManifest } from '../domain/defaults'
-import type { DocumentKind, EditorDocument } from '../domain/types'
+import { mergeGlobalConfig } from '../domain/configMerge'
+import type { DocumentKind, EditorDocument, GlobalConfig } from '../domain/types'
 import { validateDocument } from '../domain/validation'
 import {
   hasLegacyActionSyntax,
@@ -81,8 +82,29 @@ export function useEditorWorkspace(directory?: ComputedRef<string | undefined>) 
     }
   }
 
+  /**
+   * Merges the server's current config.yaml into the draft: what another
+   * tab or the CLI changed is taken over, what only the draft changed is
+   * kept. Returns the fields both changed, where the draft wins; with
+   * onlyClean such a merge is not applied. Throws when the server's text cannot be parsed.
+   */
+  function mergeFromServer(doc: FileDoc, onlyClean = false): string[] {
+    const source = opened.value
+    if (!source || document.value.kind !== 'global') return []
+    const parse = (text: string) => parseEditorDocument(text).value as GlobalConfig
+    const current = parse(doc.content)
+    const { value, conflicts } = mergeGlobalConfig(
+      source.exists ? parse(source.content) : null, parse(yaml.value), current,
+    )
+    if (onlyClean && conflicts.length) return conflicts
+    const baseline = serializeEditorDocument({ kind: 'global', value: current })
+    document.value = { kind: 'global', value }
+    opened.value = { ...source, etag: doc.etag, content: doc.content, exists: doc.exists, baseline }
+    return conflicts
+  }
+
   return {
     document, importError, importWarning, issues, yaml, source: opened, dirty,
-    create, importYaml, loadFromServer,
+    create, importYaml, loadFromServer, mergeFromServer,
   }
 }

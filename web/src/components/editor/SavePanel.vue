@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue'
+import type { FileDoc } from '../../api/types'
 import type { DocumentKind, ValidationIssue } from '../../domain/types'
 import { formatLockHolder, targetLabel } from '../../domain/files'
 import { showPermissionFix } from '../../domain/permissions'
@@ -14,6 +15,8 @@ const props = defineProps<{
   source: ServerSource | null
   dirty: boolean
   checking?: boolean
+  /** Merges the server's version into the draft (config.yaml). */
+  merge?: (doc: FileDoc) => string[]
 }>()
 
 const emit = defineEmits<{
@@ -26,9 +29,10 @@ const sourceRef = computed({
   get: () => props.source,
   set: (value) => emit('update:source', value),
 })
-const { failure, saving, waiting, save, rebase, saveWhenUnlocked, stopWaiting } = useFileSave(
+const { failure, saving, waiting, conflicts, save, rebase, saveWhenUnlocked, stopWaiting } = useFileSave(
   sourceRef,
   toRef(props, 'yaml'),
+  { merge: props.merge },
 )
 const diffOpen = ref(false)
 onBeforeUnmount(stopWaiting)
@@ -137,7 +141,7 @@ function download(): void {
           title="伺服器上的檔案在你載入後被修改過（CLI、其他編輯器或另一個瀏覽器）。你的草稿仍保留著。"
         >
           <div class="button-row top-gap">
-            <el-button size="small" type="primary" @click="useServerVersion">以最新版本比對後再儲存</el-button>
+            <el-button size="small" type="primary" @click="useServerVersion">{{ merge ? '併入最新變更並比對' : '以最新版本比對後再儲存' }}</el-button>
             <el-button size="small" @click="discardDraft">捨棄草稿並重新載入</el-button>
           </div>
         </el-alert>
@@ -209,6 +213,7 @@ function download(): void {
       :title="`寫入 ${targetLabel(source.target)}`"
       :before="source.content"
       :after="yaml"
+      :conflicts="conflicts"
       :saving="saving"
       @confirm="confirmSave"
     />

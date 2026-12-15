@@ -119,26 +119,34 @@ func TestURLFileHeadersAreSentAndValidated(t *testing.T) {
 	}
 }
 
-func TestSendTestDraftUsesTheSavedURLFile(t *testing.T) {
+func TestSendTestDraftNeedsNothingSaved(t *testing.T) {
 	got := fakeWebhooks(t, nil)
-	path := urlFile(t, "https://example.org/hook\n")
-	c := hooksConfig(map[string]any{"name": "c", "type": "generic", "url_file": path})
-	draft := map[string]any{"name": "c", "type": "custom", "url_file": "/etc/shadow", "body": "draft {{.event}}"}
-	result, err := SendTestDraft(c, draft)
+	c := hooksConfig()
+	path := urlFile(t, "https://example.org/saved\n")
+	draft := map[string]any{"name": "new", "type": "custom", "url_file": path, "body": "draft {{.event}}"}
+
+	// A typed URL wins over the file; its headers are sent too.
+	result, err := SendTestDraft(c, draft, "https://example.org/typed\nX-Key: k\n")
 	if err != nil || result.Err != nil || len(*got) != 1 || string((*got)[0].Body) != "draft test" ||
-		(*got)[0].URL != "https://example.org/hook" {
+		(*got)[0].URL != "https://example.org/typed" || (*got)[0].Header["X-Key"] != "k" {
 		t.Fatalf("%+v %v %+v", result, err, *got)
 	}
-	if _, err := SendTestDraft(c, map[string]any{"name": "new", "type": "discord"}); err == nil ||
-		!strings.Contains(err.Error(), "save config.yaml") {
-		t.Errorf("unsaved: %v", err)
+	// Without one the url_file is read.
+	if result, err = SendTestDraft(c, draft, ""); err != nil || result.Err != nil || (*got)[1].URL != "https://example.org/saved" {
+		t.Fatalf("%+v %v %+v", result, err, *got)
 	}
-	if _, err := SendTestDraft(c, customEntry(map[string]any{"body": "{{.nope}}"})); err == nil {
+	if _, err := SendTestDraft(c, draft, "ftp://secret.example.org/token"); err == nil || strings.Contains(err.Error(), "token") {
+		t.Errorf("invalid URL: %v", err)
+	}
+	if _, err := SendTestDraft(c, customEntry(map[string]any{"body": "{{.nope}}"}), ""); err == nil {
 		t.Error("invalid draft accepted")
 	}
 	_ = os.Remove(path)
-	result, err = SendTestDraft(c, draft)
+	result, err = SendTestDraft(c, draft, "")
 	if err != nil || result.Err == nil || !strings.Contains(result.Err.Error(), "URL file is missing") {
 		t.Errorf("%+v %v", result, err)
+	}
+	if len(*got) != 2 {
+		t.Errorf("sent %d requests", len(*got))
 	}
 }

@@ -11,10 +11,10 @@ import {
   RETIRED_ALERT_FIELDS, RETIRED_GLOBAL_FIELDS, RETIRED_SERVICE_FIELDS, SCHEDULE_FIELDS,
   SERVICE_FIELDS, SOURCES_FIELDS, VOLUME_SOURCE_FIELDS, WEBHOOK_FIELDS,
 } from './schemaKeys'
+import { webhookEntry } from './notifications'
 
 const GLOBAL_KEYS = new Set<string>([...GLOBAL_FIELDS, ...RETIRED_GLOBAL_FIELDS])
 const SERVICE_KEYS = new Set<string>([...SERVICE_FIELDS, ...RETIRED_SERVICE_FIELDS])
-const CUSTOM_ONLY_FIELDS = ['method', 'content_type', 'body']
 
 // Optional global fields an empty editor input removes instead of writing
 // an empty string, which backupctl rejects.
@@ -441,17 +441,7 @@ function pruneAlert(alert: GlobalConfig['alert']): Record<string, unknown> | und
     if (key === 'webhooks' || v === '' || v === undefined || v === null) continue
     kept[key] = v
   }
-  const webhooks = (alert.webhooks ?? []).map((hook) => {
-    const out: Record<string, unknown> = {}
-    for (const [key, v] of Object.entries(hook)) {
-      if (v === '' || v === undefined || v === null) continue
-      if (key === 'enabled' && v === true) continue
-      if (key === 'events' && Array.isArray(v) && v.length === 0) continue
-      if (CUSTOM_ONLY_FIELDS.includes(key) && hook.type !== 'custom') continue
-      out[key] = v
-    }
-    return out
-  })
+  const webhooks = (alert.webhooks ?? []).map(webhookEntry)
   if (webhooks.length) kept.webhooks = webhooks
   return Object.keys(kept).length ? kept : undefined
 }

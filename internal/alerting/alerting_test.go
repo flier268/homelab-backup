@@ -209,3 +209,39 @@ func TestInvalidUTF8BodyIsReplaced(t *testing.T) {
 		t.Fatalf("%q", (*got)[0].body)
 	}
 }
+
+// A test is a log event: it must not change the state of the check.
+func TestHealthchecksTestOnlyLogs(t *testing.T) {
+	status, reply := 200, "OK"
+	var paths []string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	}))
+	defer server.Close()
+	prev := client
+	client = server.Client()
+	t.Cleanup(func() { client = prev })
+	target := server.URL + "/ping/secret/"
+	if err := TestHealthchecks(target); err != nil || len(paths) != 1 || paths[0] != "/ping/secret/log" {
+		t.Fatalf("%v %v", err, paths)
+	}
+	for _, tc := range []struct {
+		status int
+		reply  string
+	}{{200, "OK (not found)"}, {200, "OK (rate limited)"}, {404, "not found"}} {
+		status, reply = tc.status, tc.reply
+		if err := TestHealthchecks(target); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+	for _, raw := range []string{"", "http://hc-ping.com/secret", "https://example.org/secret", "https://hc-ping.com/secret?create=1"} {
+		if err := TestHealthchecks(raw); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%q: %v", raw, err)
+		}
+	}
+	if len(paths) != 4 {
+		t.Errorf("sent %v", paths)
+	}
+}

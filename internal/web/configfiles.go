@@ -136,18 +136,11 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action str
 		return false
 	}
 	if requireGlobalLock {
-		lockPath := s.lockPath()
-		held, err := lock.Acquire(lockPath, lock.Options{NonBlocking: true})
-		if errors.Is(err, lock.ErrBusy) {
-			holder, _ := s.lockHolder(lockPath)
-			writeLockBusy(w, holder, " and reads this file")
+		release, ok := s.takeGlobalLock(w)
+		if !ok {
 			return false
 		}
-		if err != nil {
-			writeErrorFrom(w, http.StatusInternalServerError, "global lock: ", err)
-			return false
-		}
-		defer held.Release()
+		defer release()
 	}
 	detail := path
 	if existed {
@@ -170,6 +163,23 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, path, action str
 	}
 	s.audit.Record(clientAddress(r), action, detail)
 	return true
+}
+
+// takeGlobalLock takes the global lock without waiting; when it is busy it
+// writes the 409 and reports false.
+func (s *Server) takeGlobalLock(w http.ResponseWriter) (release func(), ok bool) {
+	lockPath := s.lockPath()
+	held, err := lock.Acquire(lockPath, lock.Options{NonBlocking: true})
+	if errors.Is(err, lock.ErrBusy) {
+		holder, _ := s.lockHolder(lockPath)
+		writeLockBusy(w, holder, " and reads this file")
+		return nil, false
+	}
+	if err != nil {
+		writeErrorFrom(w, http.StatusInternalServerError, "global lock: ", err)
+		return nil, false
+	}
+	return func() { held.Release() }, true
 }
 
 // backupName is a new NAME.bak.TIMESTAMP; names sort by age.

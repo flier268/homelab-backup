@@ -28,6 +28,12 @@ export interface FileSaveDeps {
   load: typeof loadFile
   save: typeof saveFile
   wait: (cancelled: () => boolean) => Promise<boolean>
+  /**
+   * Merges the server's current version into the draft (and the source)
+   * and returns the fields both sides changed. Without it the draft stays
+   * as it is after a 412.
+   */
+  merge?: (doc: FileDoc) => string[]
 }
 
 const defaults: FileSaveDeps = {
@@ -45,6 +51,8 @@ export function useFileSave(
   const failure = ref<SaveFailure | null>(null)
   const saving = ref(false)
   const waiting = ref(false)
+  /** Fields the draft and the server both changed (the draft's value is kept). */
+  const conflicts = ref<string[]>([])
   let cancelWait = false
 
   function adopt(doc: FileDoc): void {
@@ -66,6 +74,7 @@ export function useFileSave(
     failure.value = null
     try {
       adopt(await d.save(s.target, yaml.value, s.etag))
+      conflicts.value = []
       return true
     } catch (error) {
       failure.value = classifySaveError(error)
@@ -77,13 +86,16 @@ export function useFileSave(
 
   /**
    * After a 412: takes the server's current version as the base (so the
-   * diff shows what the draft changes in it) and keeps the draft.
+   * diff shows what the draft changes in it) and keeps the draft, merged
+   * with that version when the document supports it.
    */
   async function rebase(): Promise<void> {
     const s = source.value
     if (!s) return
     const doc = await d.load(s.target)
-    source.value = { ...s, etag: doc.etag, content: doc.content, exists: doc.exists }
+    conflicts.value = []
+    if (d.merge && doc.exists) conflicts.value = d.merge(doc)
+    else source.value = { ...s, etag: doc.etag, content: doc.content, exists: doc.exists }
     failure.value = null
   }
 
@@ -104,5 +116,5 @@ export function useFileSave(
     cancelWait = true
   }
 
-  return { failure, saving, waiting, save, rebase, saveWhenUnlocked, stopWaiting }
+  return { failure, saving, waiting, conflicts, save, rebase, saveWhenUnlocked, stopWaiting }
 }
