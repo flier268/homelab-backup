@@ -21,6 +21,11 @@ import (
 	"github.com/flier268/homelab-backup/internal/stdio"
 )
 
+// workFactor is log2 of the scrypt cost of a new archive's passphrase: 18,
+// age's default, takes about a second and 256 MiB of memory, also to open
+// the archive. Tests lower it.
+var workFactor = 18
+
 // Create writes an archive beside output and publishes it only after every layer closes.
 func Create(inputs []string, output string) error {
 	if len(inputs) == 0 || output == "" {
@@ -60,6 +65,7 @@ func Create(inputs []string, output string) error {
 	if err != nil {
 		return err
 	}
+	recipient.SetWorkFactor(workFactor)
 	outputDir := filepath.Dir(output)
 	outputDirInfo, err := os.Stat(outputDir)
 	if err != nil {

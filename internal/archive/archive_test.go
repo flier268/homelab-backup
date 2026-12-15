@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,42 @@ import (
 )
 
 const testPassword = "archive test passphrase"
+
+// testWorkFactor keeps key derivation at 1 MiB: with the real cost the
+// tests that create and open archives need more memory than a small Docker
+// VM has, and the kernel kills them.
+const testWorkFactor = 10
+
+// realWorkFactor is the value backupctl uses, read before TestMain lowers it.
+var realWorkFactor = workFactor
+
+func TestMain(m *testing.M) {
+	workFactor = testWorkFactor
+	os.Exit(m.Run())
+}
+
+// A lower cost would make the passphrase of every new archive easier to
+// guess, and no other test would notice.
+func TestWorkFactorIsNotLowered(t *testing.T) {
+	if realWorkFactor < 18 {
+		t.Fatalf("workFactor = %d, want at least 18 (age's default)", realWorkFactor)
+	}
+}
+
+// Create must apply workFactor: age writes it in the header's scrypt line.
+func TestCreateAppliesWorkFactor(t *testing.T) {
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "input"), filepath.Join(dir, "archive.age")
+	must(t, os.WriteFile(input, []byte("x"), 0600))
+	usePassphrases(t, testPassword, testPassword)
+	must(t, Create([]string{input}, output))
+	data, err := os.ReadFile(output)
+	must(t, err)
+	lines := strings.SplitN(string(data), "\n", 3)
+	if fields := strings.Fields(lines[1]); len(fields) != 4 || fields[1] != "scrypt" || fields[3] != strconv.Itoa(testWorkFactor) {
+		t.Fatalf("age header line %q, want work factor %d", lines[1], testWorkFactor)
+	}
+}
 
 func usePassphrases(t *testing.T, values ...string) {
 	t.Helper()
@@ -208,7 +245,7 @@ func writeFixture(t *testing.T, headers ...tar.Header) string {
 	t.Cleanup(func() { f.Close() })
 	recipient, err := age.NewScryptRecipient(testPassword)
 	must(t, err)
-	recipient.SetWorkFactor(10)
+	recipient.SetWorkFactor(testWorkFactor)
 	encrypted, err := age.Encrypt(f, recipient)
 	must(t, err)
 	gz := gzip.NewWriter(encrypted)
